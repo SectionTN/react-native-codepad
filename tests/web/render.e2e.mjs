@@ -485,6 +485,64 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('no text node of a 2M-character line is longer than TEXT_CHUNK', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'a=b(c,d);'.repeat(222223));
+      const { longest, total } = await page.evaluate(() => {
+        const el = document.querySelector('#a [data-line="0"]');
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let longest = 0;
+        let total = 0;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          longest = Math.max(longest, n.data.length);
+          total += n.data.length;
+        }
+        return { longest, total };
+      });
+      assert.equal(total, 2000007);
+      assert.ok(longest <= 4096, `longest text node ${longest}`);
+      await page.close();
+    });
+
+    test('a click and a selection across a chunk edge land on the right columns', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'a=b(c,d);'.repeat(1200), { softWrap: true });
+      const edge = await page.evaluate(async () => {
+        const v = window.views.a;
+        const edge = document.querySelector('#a [data-line="0"]').firstChild.data.length;
+        v.apply(() => v.core.setSelection(edge, edge));
+        v.revealSelection();
+        await window.codepad.frames(3);
+        return edge;
+      });
+      assert.ok(edge < 10800, `one text node holds ${edge} units`);
+      await clickAt(page, 'a', 0, edge + 2);
+      assert.equal(await page.evaluate(() => window.views.a.core.selection.head), edge + 2);
+      await clickAt(page, 'a', 0, edge - 2);
+      assert.equal(await page.evaluate(() => window.views.a.core.selection.head), edge - 2);
+      const { painted, expected } = await page.evaluate(async (edge) => {
+        const v = window.views.a;
+        v.apply(() => v.core.setSelection(edge - 3, edge + 3));
+        await window.codepad.frames(2);
+        const widths = [...document.querySelectorAll('#a [data-selection] > div')].map(
+          (d) => d.getBoundingClientRect().width,
+        );
+        const range = document.createRange();
+        const first = document.querySelector('#a [data-line="0"]').firstChild;
+        range.setStart(first, 0);
+        range.setEnd(first, 6);
+        return {
+          painted: widths.reduce((a, b) => a + b, 0),
+          expected: range.getBoundingClientRect().width,
+        };
+      }, edge);
+      assert.ok(
+        Math.abs(painted - expected) < 2,
+        `selection ${painted} px, six columns ${expected} px`,
+      );
+      await page.close();
+    });
+
     test('typing past the right edge keeps the caret in view without soft wrap', async () => {
       const { page } = await open();
       await editor(page, 'a', 'x');

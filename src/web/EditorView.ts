@@ -10,6 +10,7 @@ import type {
   Suggestions,
   Theme,
 } from '../types';
+import { chunksOf } from './chunks';
 import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
 import type { CoreModule } from './core/module';
@@ -127,7 +128,7 @@ type LineMarks = { line: number; desc: string; box: HTMLElement };
 
 // One run of a painted line: key is empty for bare text, else the span's resolved style.
 type PaintRun = { key: string; text: string; style: CssTokenStyle | null };
-type PaintedRun = { key: string; node: Text | HTMLSpanElement };
+type PaintedRun = { key: string; parts: Text[] };
 
 // An underline's part on one line, as columns of that line.
 type LineUnderline = { d: Extract<Decoration, { kind: 'underline' }>; a: number; b: number };
@@ -1781,33 +1782,41 @@ export class EditorView {
       }
     }
     if (at < text.length) runs.push({ key: '', text: text.slice(at), style: null });
+    const pieces = runs.map((run) => chunksOf(run.text));
     const old = this.painted.get(el);
-    if (old && old.length === runs.length && old.every((r, i) => r.key === runs[i]?.key)) {
+    const same =
+      old !== undefined &&
+      old.length === runs.length &&
+      old.every((r, i) => r.key === runs[i]?.key && r.parts.length === pieces[i]?.length);
+    if (same) {
       for (let i = 0; i < runs.length; i++) {
-        const node = (old[i] as PaintedRun).node;
-        const value = (runs[i] as PaintRun).text;
-        if (node.textContent !== value) node.textContent = value;
+        const parts = (old[i] as PaintedRun).parts;
+        const values = pieces[i] as string[];
+        for (let j = 0; j < parts.length; j++) {
+          const part = parts[j] as Text;
+          if (part.data !== values[j]) part.data = values[j] as string;
+        }
       }
       return;
     }
     const painted: PaintedRun[] = [];
     el.replaceChildren();
-    for (const run of runs) {
-      let node: Text | HTMLSpanElement;
+    runs.forEach((run, i) => {
+      const parts = (pieces[i] as string[]).map((piece) => document.createTextNode(piece));
       if (run.key === '') {
-        node = document.createTextNode(run.text);
+        el.append(...parts);
       } else {
-        node = document.createElement('span');
-        node.textContent = run.text;
+        const span = document.createElement('span');
+        span.append(...parts);
         if (run.style) {
-          node.style.color = run.style.color;
-          if (run.style.bold) node.style.fontWeight = 'bold';
-          if (run.style.italic) node.style.fontStyle = 'italic';
+          span.style.color = run.style.color;
+          if (run.style.bold) span.style.fontWeight = 'bold';
+          if (run.style.italic) span.style.fontStyle = 'italic';
         }
+        el.append(span);
       }
-      el.append(node);
-      painted.push({ key: run.key, node });
-    }
+      painted.push({ key: run.key, parts });
+    });
     this.painted.set(el, painted);
   }
 
