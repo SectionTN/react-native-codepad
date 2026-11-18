@@ -24,7 +24,7 @@ class Layout {
   int32_t widest_line = 0;
 
   int32_t line_count() const { return line_count_; }
-  int32_t total_rows() const { return row_start(line_count_); }
+  int32_t total_rows() const { return total_; }
   // Zero for a line outside the map.
   int32_t rows(int32_t line) const;
   int32_t gap_rows(int32_t line) const;
@@ -79,6 +79,8 @@ class Layout {
 
  private:
   void ensure(int32_t up_to) const;
+  // Extends the prefix sums only until one passes row.
+  void ensure_row(int32_t row) const;
 
   cp_layout_config config_{1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   int32_t scroll_x_ = 0;
@@ -87,6 +89,8 @@ class Layout {
   std::vector<int32_t> rows_ = std::vector<int32_t>(16, 1);
   std::vector<int32_t> gaps_ = std::vector<int32_t>(16, 0);
   std::vector<int32_t> gap_lines_;
+  // Rows plus gap rows of every line, kept by every write of rows_ or gaps_.
+  int32_t total_ = 1;
   // Prefix sums of rows plus gaps, valid below clean_lines_.
   mutable std::vector<int32_t> starts_ = std::vector<int32_t>(17, 0);
   mutable int32_t clean_lines_ = 0;

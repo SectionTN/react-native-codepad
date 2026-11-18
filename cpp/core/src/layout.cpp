@@ -24,10 +24,10 @@ int32_t Layout::row_start(int32_t line) const {
 }
 
 int32_t Layout::line_at_row(int32_t row) const {
-  ensure(line_count_);
-  int32_t r = std::clamp(row, 0, std::max(starts_[line_count_] - 1, 0));
+  int32_t r = std::clamp(row, 0, std::max(total_ - 1, 0));
+  ensure_row(r);
   int32_t lo = 0;
-  int32_t hi = line_count_ - 1;
+  int32_t hi = std::min(clean_lines_ - 1, line_count_ - 1);
   while (lo < hi) {
     int32_t mid = static_cast<int32_t>((static_cast<uint32_t>(lo) + static_cast<uint32_t>(hi) + 1) >> 1);
     if (starts_[mid] <= r) {
@@ -50,6 +50,7 @@ int32_t Layout::set_rows(int32_t line, int32_t count) {
   int32_t old = rows_[line];
   if (old != count) {
     rows_[line] = count;
+    total_ += count - old;
     clean_lines_ = std::min(clean_lines_, line + 1);
   }
   return old;
@@ -70,11 +71,15 @@ void Layout::set_gaps(const std::vector<cp_decoration> &items) {
     if (in_map(line) && gaps_[line] != count) dirty = std::min(dirty, line);
   }
   if (dirty == line_count_) return;
-  for (int32_t line : gap_lines_) gaps_[line] = 0;
+  for (int32_t line : gap_lines_) {
+    total_ -= gaps_[line];
+    gaps_[line] = 0;
+  }
   gap_lines_.clear();
   for (const auto &[line, count] : next) {
     if (in_map(line) && count > 0) {
       gaps_[line] = count;
+      total_ += count;
       gap_lines_.push_back(line);
     }
   }
@@ -87,6 +92,8 @@ void Layout::replace_lines(int32_t first, int32_t old_count, int32_t new_count) 
   new_count = std::max(new_count, 0);
   int32_t tail = line_count_ - first - old_count;
   int32_t next = line_count_ - old_count + new_count;
+  for (int32_t i = first; i < first + old_count; i++) total_ -= rows_[i] + gaps_[i];
+  total_ += new_count;
   if (static_cast<size_t>(next) > rows_.size()) {
     size_t size = std::max(static_cast<size_t>(next), rows_.size() * 2);
     rows_.resize(size, 1);
@@ -123,6 +130,8 @@ void Layout::replace_lines(int32_t first, int32_t old_count, int32_t new_count) 
 
 void Layout::reset_rows() {
   std::fill(rows_.begin(), rows_.begin() + line_count_, 1);
+  total_ = line_count_;
+  for (int32_t line : gap_lines_) total_ += gaps_[line];
   clean_lines_ = 0;
 }
 
@@ -132,6 +141,7 @@ void Layout::reset(int32_t line_count) {
   rows_.assign(size, 1);
   gaps_.assign(size, 0);
   gap_lines_.clear();
+  total_ = line_count_;
   clean_lines_ = 0;
 }
 
@@ -261,6 +271,11 @@ void Layout::ensure(int32_t up_to) const {
     starts_[i] = starts_[i - 1] + rows_[i - 1] + gaps_[i - 1];
     clean_lines_++;
   }
+}
+
+void Layout::ensure_row(int32_t row) const {
+  ensure(0);
+  while (clean_lines_ <= line_count_ && starts_[clean_lines_ - 1] <= row) ensure(clean_lines_);
 }
 
 }  // namespace codepad
