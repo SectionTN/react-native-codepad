@@ -10,6 +10,8 @@ CodePad 0.1 is on npm, with the core package and nineteen language packages rele
 
 Both editors are complete, and they run on one C++ core shared by Android and iOS. Android is tested on the JVM and on an emulator, and its numbers are in the [performance guide](/guides/performance/). iOS runs the same shared tests under `swift test` and XCTest on the simulator. Numbers from a physical iPhone are still missing.
 
+The [web editor](/guides/web/) runs the same core in the browser and ships with version 0.2.
+
 ## Before 1.0
 
 The work planned before `1.0.0`, in order:
@@ -17,7 +19,6 @@ The work planned before `1.0.0`, in order:
 1. [Autocomplete](https://github.com/SectionTN/react-native-codepad/issues/3) with provider hooks, and an [LSP client](https://github.com/SectionTN/react-native-codepad/issues/6) on top of it.
 2. [Code folding](https://github.com/SectionTN/react-native-codepad/issues/5) and a [minimap](https://github.com/SectionTN/react-native-codepad/issues/7).
 3. [Multiple cursors](https://github.com/SectionTN/react-native-codepad/issues/8), [diagnostics](https://github.com/SectionTN/react-native-codepad/issues/4), [font ligatures](https://github.com/SectionTN/react-native-codepad/issues/9) and [correct bidi editing](https://github.com/SectionTN/react-native-codepad/issues/10). [Decorations](/guides/decorations/) already draw the underlines that diagnostics need. Until then, the arrow keys move through right-to-left text in the order it is stored, not in the order it shows on screen.
-4. A [web target](https://github.com/SectionTN/react-native-codepad/issues/11).
 
 `1.0.0` is the first stable release, with this list done on both platforms.
 

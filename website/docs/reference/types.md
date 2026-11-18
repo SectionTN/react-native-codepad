@@ -32,3 +32,5 @@ sidebar_position: 4
 Colors take `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`. A theme color that doesn't parse paints magenta on Android and logs a warning. On iOS an editor color that doesn't parse takes the matching `githubLight` color, a token color takes the `githubLight` text color, and nothing is logged. A decoration whose color doesn't parse is dropped on both platforms.
 
 The `Codepad` object has one method, `availableLanguages(): string[]`, which returns the language ids installed in the app.
+
+`configureWeb({ assetsUrl }: { assetsUrl?: string }): void` sets the address the web editor loads its files from, `/codepad/` by default. It does nothing on Android and iOS. The [web guide](/guides/web/) explains when to call it.
