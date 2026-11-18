@@ -97,9 +97,10 @@ function frame(): void {
   if (probe) probe.pumps.push(performance.now() - start);
   if (left > 0) requestPump();
   else postEngine();
-  if (failures.length)
+  // Each error on its own, so the page reports every view that failed.
+  for (const failure of failures)
     queueMicrotask(() => {
-      throw failures[0];
+      throw failure;
     });
 }
 

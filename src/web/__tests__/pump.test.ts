@@ -5,7 +5,7 @@ import { generateJavaScript } from '../../../example/src/bench/generate';
 import { builtCore, loadCore, loadGrammar, pumpAll, ROOT } from '../../../tests/web/core';
 import { EditorCore } from '../core/EditorCore';
 import type { CoreModule } from '../core/module';
-import { registerTask, setPumpCore } from '../pump';
+import { registerTask, registerView, setPumpCore } from '../pump';
 
 const dir = builtCore('lib/web', 'yarn build:web');
 const javascript = join(ROOT, 'languages/javascript/web/javascript.wasm');
@@ -125,5 +125,38 @@ describe('engine tasks', () => {
       ['a', 'c'],
       ['a', 'b', 'c'],
     ]);
+  });
+});
+
+describe('frames', () => {
+  test('two views throwing in one frame surface both errors', () => {
+    const g = globalThis as { requestAnimationFrame?: (cb: () => void) => number };
+    const saved = g.requestAnimationFrame;
+    const frames: (() => void)[] = [];
+    g.requestAnimationFrame = (cb) => frames.push(cb);
+    const thrown: string[] = [];
+    const microtask = jest.spyOn(globalThis, 'queueMicrotask').mockImplementation((fn) => {
+      try {
+        fn();
+      } catch (e) {
+        thrown.push((e as Error).message);
+      }
+    });
+    const throwing = (name: string) => ({
+      urgent: false,
+      pending: () => false,
+      draw: () => {
+        throw new Error(name);
+      },
+    });
+    const removals = [registerView(throwing('a')), registerView(throwing('b'))];
+    try {
+      for (const frame of frames.splice(0)) frame();
+      expect(thrown).toEqual(['a', 'b']);
+    } finally {
+      for (const remove of removals) remove();
+      microtask.mockRestore();
+      g.requestAnimationFrame = saved;
+    }
   });
 });
