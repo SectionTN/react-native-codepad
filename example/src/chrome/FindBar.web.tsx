@@ -42,7 +42,9 @@ export function FindBar({ scheme, editor, onStatus, onClose }: FindBarProps) {
 
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 8, alignItems: 'center' },
+  // 16px keeps Safari from zooming the page when a field takes the focus.
   field: {
+    fontSize: 16,
     minWidth: 120,
     paddingHorizontal: 8,
     paddingVertical: 4,
