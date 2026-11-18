@@ -1,4 +1,5 @@
 import type { Decoration } from '../../types';
+import type { Span } from '../input/units';
 import { type CoreModule, type Heap, heapOf, withCString } from './module';
 
 export type Selection = { anchor: number; head: number };
@@ -324,6 +325,14 @@ export class EditorCore {
 
   selectWordAt(offset: number): void {
     this.m._cp_editor_select_word_at(this.handle, clampUnsigned(offset));
+  }
+
+  // The word around the offset, as a double click selects it.
+  wordAt(offset: number): Span {
+    const out = this.heap.output(8);
+    this.m._cp_doc_word_at(this.handle, clampUnsigned(offset), out, out + 4);
+    const span = this.heap.readInts(out, 2);
+    return { start: (span[0] as number) >>> 0, end: (span[1] as number) >>> 0 };
   }
 
   // The bracket at the caret and its partner. A snapshot at the document's revision skips strings and comments.

@@ -55,6 +55,7 @@ export interface CoreModule {
   _cp_doc_line_start(ed: Ptr, line: number): number;
   _cp_doc_line_end(ed: Ptr, line: number): number;
   _cp_doc_line_at(ed: Ptr, offset: number): number;
+  _cp_doc_word_at(ed: Ptr, offset: number, start: Ptr, end: Ptr): void;
   _cp_doc_copy(ed: Ptr, start: number, end: number, out: Ptr, cap: number): number;
   // Structs come back through a pointer passed first.
   _cp_doc_position(out: Ptr, ed: Ptr, offset: number): void;

@@ -102,8 +102,14 @@ for (const engine of [chromium, webkit]) {
 
     // Clicks the left edge of a column in a drawn line.
     async function clickAt(page, id, line, column) {
+      const { x, y } = await pointAt(page, id, line, column);
+      await page.mouse.click(x, y);
+    }
+
+    // The page point just right of a column's left edge in a drawn line.
+    async function pointAt(page, id, line, column) {
       await page.waitForSelector(`#${id} [data-line="${line}"]`, { state: 'attached' });
-      const { x, y } = await page.evaluate(
+      return page.evaluate(
         ([id, line, column]) => {
           const el = document.querySelector(`#${id} [data-line="${line}"]`);
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -123,7 +129,29 @@ for (const engine of [chromium, webkit]) {
         },
         [id, line, column],
       );
-      await page.mouse.click(x, y);
+    }
+
+    const selectionOf = (page, id) =>
+      page.evaluate((id) => {
+        const { anchor, head } = window.views[id].core.selection;
+        return [anchor, head];
+      }, id);
+
+    // Presses at one column, moves to each point in turn and releases, with the click count of the press.
+    async function dragThrough(page, from, points, clickCount = 1) {
+      await page.mouse.move(from.x, from.y);
+      for (let n = 1; n < clickCount; n++) {
+        await page.mouse.down({ clickCount: n });
+        await page.mouse.up({ clickCount: n });
+      }
+      await page.mouse.down({ clickCount });
+      const seen = [];
+      for (const p of points) {
+        await page.mouse.move(p.x, p.y, { steps: 4 });
+        seen.push(await selectionOf(page, 'a'));
+      }
+      await page.mouse.up({ clickCount });
+      return seen;
     }
 
     const textOf = (page, id) => page.evaluate((id) => window.views[id].core.text(), id);
@@ -357,6 +385,215 @@ for (const engine of [chromium, webkit]) {
       });
       await page.mouse.click(x, y);
       assert.deepEqual(await page.evaluate(() => window.counts), { focus: 1, blur: 0 });
+      await page.close();
+    });
+
+    test('a drag selects from the press to the release', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl\nmnopqr');
+      const from = await pointAt(page, 'a', 0, 2);
+      await dragThrough(page, from, [await pointAt(page, 'a', 2, 4)]);
+      assert.deepEqual(await selectionOf(page, 'a'), [2, 18]);
+      await page.keyboard.type('X');
+      assert.equal(await textOf(page, 'a'), 'abXqr');
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('Shift+click extends from the anchor', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      await clickAt(page, 'a', 0, 1);
+      await page.keyboard.down('Shift');
+      await clickAt(page, 'a', 1, 3);
+      assert.deepEqual(await selectionOf(page, 'a'), [1, 10]);
+      await clickAt(page, 'a', 0, 4);
+      await page.keyboard.up('Shift');
+      assert.deepEqual(await selectionOf(page, 'a'), [1, 4]);
+      await page.close();
+    });
+
+    test('a double click selects the word and a drag after it extends by words', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma\ndelta');
+      const from = await pointAt(page, 'a', 0, 7);
+      const seen = await dragThrough(
+        page,
+        from,
+        [from, await pointAt(page, 'a', 0, 13), await pointAt(page, 'a', 0, 2)],
+        2,
+      );
+      assert.deepEqual(seen, [
+        [6, 10],
+        [6, 16],
+        [10, 0],
+      ]);
+      await page.close();
+    });
+
+    test('a triple click selects the line with its newline and a drag after it extends by lines', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'one\ntwo\nthree\nfour');
+      const from = await pointAt(page, 'a', 1, 1);
+      const seen = await dragThrough(
+        page,
+        from,
+        [from, await pointAt(page, 'a', 3, 2), await pointAt(page, 'a', 0, 1)],
+        3,
+      );
+      assert.deepEqual(seen, [
+        [4, 8],
+        [4, 18],
+        [8, 0],
+      ]);
+      await page.close();
+    });
+
+    test("a click left of a wrapped line's second row puts the caret at that row's start", async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'word '.repeat(60), { softWrap: true });
+      const { x, y, start } = await page.evaluate(() => {
+        const el = document.querySelector('#a [data-line="0"]');
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const first = el.getBoundingClientRect().top;
+        let at = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (let i = 0; i < node.data.length; i++) {
+            const range = document.createRange();
+            range.setStart(node, i);
+            range.setEnd(node, i + 1);
+            const r = range.getBoundingClientRect();
+            if (r.top >= first + r.height / 2) {
+              const host = document.getElementById('a').getBoundingClientRect();
+              return { x: host.left + 4, y: r.top + r.height / 2, start: at + i };
+            }
+          }
+          at += node.data.length;
+        }
+        return null;
+      });
+      assert.ok(start > 0);
+      await page.mouse.click(x, y);
+      assert.deepEqual(await selectionOf(page, 'a'), [start, start]);
+      await page.close();
+    });
+
+    test('a drag held below the editor autoscrolls and the selection follows', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', lines(300));
+      const from = await pointAt(page, 'a', 0, 1);
+      const box = await page.evaluate(() => document.getElementById('a').getBoundingClientRect());
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x, box.bottom + 30, { steps: 4 });
+      await page.waitForFunction(() => window.views.a.visibleLines().first > 20);
+      const shown = await page.evaluate(() => window.views.a.visibleLines());
+      const [anchor, head] = await selectionOf(page, 'a');
+      await page.mouse.up();
+      const line = await page.evaluate((head) => window.views.a.core.lineAt(head), head);
+      assert.equal(anchor, 1);
+      assert.ok(line >= shown.last - 2 && line <= shown.last + 2, JSON.stringify({ line, shown }));
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a drag released outside the window ends it and a later move selects nothing', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl\nmnopqr');
+      const from = await pointAt(page, 'a', 0, 1);
+      const to = await pointAt(page, 'a', 1, 2);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 4 });
+      await page.mouse.move(to.x, -20, { steps: 2 });
+      await page.mouse.up();
+      const ended = await selectionOf(page, 'a');
+      const later = await pointAt(page, 'a', 2, 5);
+      await page.mouse.move(later.x, later.y, { steps: 4 });
+      assert.deepEqual(await selectionOf(page, 'a'), ended);
+      await page.close();
+    });
+
+    test('a drag over an Arabic word selects exactly its letters', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abc مرحبا xyz');
+      const word = await page.evaluate(() => {
+        const el = document.querySelector('#a [data-line="0"]');
+        const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.setStart(node, 4);
+        range.setEnd(node, 9);
+        const r = range.getBoundingClientRect();
+        return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+      });
+      await dragThrough(page, { x: word.right - 1, y: word.y }, [{ x: word.left + 1, y: word.y }]);
+      const [anchor, head] = await selectionOf(page, 'a');
+      assert.deepEqual([Math.min(anchor, head), Math.max(anchor, head)], [4, 9]);
+      await page.close();
+    });
+
+    test('a press during an animated scrollToLine stops it', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(300));
+      const at = await pointAt(page, 'a', 2, 1);
+      await page.mouse.move(at.x, at.y);
+      await page.evaluate(() => window.views.a.scrollToLine(250, true));
+      await page.mouse.down();
+      await page.mouse.up();
+      const out = await page.evaluate(async () => {
+        await new Promise((r) => setTimeout(r, 400));
+        const scroller = document.querySelector('#a [data-scroller]');
+        return { end: scroller.scrollTop, target: window.views.a.layout.rowHeight * 250 };
+      });
+      assert.ok(out.end < out.target * 0.9, JSON.stringify(out));
+      await page.close();
+    });
+
+    test('with scrollEnabled false a drag below the page fold scrolls the page', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'c', lines(300), { scrollEnabled: false });
+      const from = await pointAt(page, 'c', 0, 1);
+      const fold = await page.evaluate(() => window.innerHeight);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x, fold + 20, { steps: 4 });
+      await page.waitForFunction(() => window.scrollY > 200);
+      const out = await page.evaluate(() => {
+        const v = window.views.c;
+        const fold = [...document.querySelectorAll('#c [data-line]')].find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top <= window.innerHeight - 1 && r.bottom > window.innerHeight - 1;
+        });
+        const { anchor, head } = v.core.selection;
+        return { anchor, line: v.core.lineAt(head), fold: Number(fold?.dataset.line) };
+      });
+      await page.mouse.up();
+      assert.equal(out.anchor, 1);
+      assert.ok(Math.abs(out.line - out.fold) <= 2, JSON.stringify(out));
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a touch tap still places the caret and focuses', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      const at = await pointAt(page, 'a', 1, 3);
+      const result = await page.evaluate(async ({ x, y }) => {
+        const target = document.elementFromPoint(x, y);
+        const init = {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 7,
+          pointerType: 'touch',
+          isPrimary: true,
+        };
+        target.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x, clientY: y }));
+        target.dispatchEvent(new PointerEvent('pointerup', { ...init, clientX: x, clientY: y }));
+        await window.codepad.frames(2);
+        const v = window.views.a;
+        return { head: v.core.selection.head, focused: v.focused };
+      }, at);
+      assert.deepEqual(result, { head: 10, focused: true });
       await page.close();
     });
 
