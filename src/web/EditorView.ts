@@ -2117,10 +2117,7 @@ export class EditorView {
     for (const [line, entry] of this.cache) {
       if (line < first) moved.push([line, entry]);
       else if (line >= first + oldCount) moved.push([line + delta, entry]);
-      else if (oldCount === 1 && newCount === 1) {
-        entry.stale = true;
-        moved.push([line, entry]);
-      } else entry.el.remove();
+      else entry.el.remove();
     }
     this.cache.clear();
     this.attached.clear();
