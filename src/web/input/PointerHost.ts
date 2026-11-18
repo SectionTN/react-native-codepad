@@ -27,7 +27,9 @@ export type PointerHooks = {
   handleAt(x: number, y: number): HandleKind | null;
   moveHandle(kind: HandleKind, x: number, y: number): void;
   endHandleDrag(): void;
-  showMenu?(): void;
+  // At a page point for a right click, else at the selection.
+  showMenu(at?: { x: number; y: number }): void;
+  hideMenu(): void;
 };
 
 type Drag = { unit: 'char' | 'word' | 'line'; anchor: Span; x: number; y: number };
@@ -61,6 +63,7 @@ export class PointerHost {
         );
       },
       placeCaret: (offset) => {
+        hooks.hideMenu();
         hooks.select(offset, offset);
         hooks.showInsertion();
         this.focusOnUp = true;
@@ -76,7 +79,7 @@ export class PointerHost {
       },
       moveHandle: (kind, x, y) => hooks.moveHandle(kind, x, y),
       endHandleDrag: () => hooks.endHandleDrag(),
-      showMenu: () => hooks.showMenu?.(),
+      showMenu: () => hooks.showMenu(),
       postLongPress: (ms) => {
         clearTimeout(this.longPressTimer);
         this.longPressTimer = setTimeout(() => this.gestures.longPress(), ms);
@@ -105,6 +108,7 @@ export class PointerHost {
   press(e: MouseEvent): void {
     if ((this.pointerType && this.pointerType !== 'mouse') || e.button !== 0) return;
     if (this.drag) this.end();
+    this.hooks.hideMenu();
     if (this.hooks.inGap(e.clientY)) return;
     const offset = this.hooks.offsetAt(e.clientX, e.clientY, false);
     if (offset === null) {
@@ -209,9 +213,21 @@ export class PointerHost {
     if (e.target === this.scroller) this.cancel(e);
   };
 
-  // Chrome opens its own menu and selection about 500 ms into a long press.
-  private readonly contextMenu = (e: Event) => {
-    if (this.pointerType !== 'mouse') e.preventDefault();
+  // Chrome opens its own menu and selection about 500 ms into a long press. A right click opens ours at the pointer.
+  private readonly contextMenu = (e: MouseEvent) => {
+    if (this.pointerType !== 'mouse') {
+      e.preventDefault();
+      return;
+    }
+    if (this.hooks.inGap(e.clientY)) return;
+    e.preventDefault();
+    const offset = this.hooks.offsetAt(e.clientX, e.clientY, false);
+    const { anchor, head } = this.hooks.selection();
+    const outside =
+      offset !== null && (offset < Math.min(anchor, head) || offset > Math.max(anchor, head));
+    if (outside) this.hooks.select(offset, offset);
+    this.hooks.focus();
+    this.hooks.showMenu({ x: e.clientX, y: e.clientY });
   };
 
   private readonly touchMove = (e: TouchEvent) => {

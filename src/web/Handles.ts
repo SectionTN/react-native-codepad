@@ -4,8 +4,9 @@ import type { HandleKind } from './input/GestureMachine';
 export type HandleEnds = { insertion?: Rect; start?: Rect; end?: Rect };
 
 const SIZE = 22;
-// A finger-sized hit area under the row, centered on the shape.
-const HIT = 44;
+// A finger-sized hit area under the row, centered on the shape, and how far handles reach below it.
+export const HANDLE_HEIGHT = 44;
+const HIT = HANDLE_HEIGHT;
 // Where each shape's tip sits along its width.
 const TIP: Record<HandleKind, number> = { insertion: 0.5, start: 1, end: 0 };
 const SHAPES: Record<HandleKind, { path: string; height: number }> = {

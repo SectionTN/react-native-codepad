@@ -15,8 +15,9 @@ import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
 import type { CoreModule } from './core/module';
 import { measureBaseline, solidTop, waveAmplitude, wavePath } from './decorations';
+import { EditMenu } from './EditMenu';
 import { type DecodedFrame, decodeFrame } from './frame';
-import { type HandleEnds, Handles } from './Handles';
+import { HANDLE_HEIGHT, type HandleEnds, Handles } from './Handles';
 import { CaretMover, type LineGeometry } from './input/CaretMover';
 import type { HandleKind } from './input/GestureMachine';
 import { InputHost } from './input/InputHost';
@@ -256,6 +257,9 @@ export class EditorView {
   };
   private readonly pointer: PointerHost;
   private readonly handles: Handles;
+  private readonly menu: EditMenu;
+  // Where a right click opened the menu, which then stays at the pointer.
+  private menuAt: { x: number; y: number } | null = null;
   // True while the last pointer down on the editor was touch or pen: only then do handles show.
   private touchMode = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   private insertionShown = false;
@@ -271,7 +275,7 @@ export class EditorView {
     const beside =
       target === s && e.clientX < r.left + s.clientWidth && e.clientY < r.top + s.clientHeight;
     const inside = this.textLayer.contains(target) || this.gutter.contains(target) || beside;
-    if (e.button !== 0 || !inside) return;
+    if ((e.button !== 0 && e.button !== 2) || !inside) return;
     e.preventDefault();
     this.pointer.press(e);
   };
@@ -310,6 +314,8 @@ export class EditorView {
       keyDown: (e) => this.keyDown(e),
       clipboard: (cut) => this.clipboard(cut),
       focusChanged: (focused) => {
+        // Chrome blurs the textarea during a long press, and the release focuses it again.
+        if (!focused && !this.pointer.holdsTouch) this.hideMenu();
         this.safely(() => (focused ? this.o.onFocus?.() : this.o.onBlur?.()));
         this.invalidate();
       },
@@ -342,8 +348,26 @@ export class EditorView {
       endHandleDrag: () => {
         this.handleDrag = null;
         this.handles.dragging = false;
-        this.invalidate();
+        this.showMenu();
       },
+      showMenu: (at) => this.showMenu(at),
+      hideMenu: () => this.hideMenu(),
+    });
+    this.menu = new EditMenu({
+      canCut: () => !this.o.readOnly && this.selectedText() !== '',
+      canCopy: () => this.selectedText() !== '',
+      canPaste: () =>
+        !this.o.readOnly &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.clipboard?.readText === 'function',
+      cut: () => {
+        if (!this.input.execute('cut')) this.clipboardFailed(this.cutSelection());
+      },
+      copy: () => {
+        if (!this.input.execute('copy')) this.clipboardFailed(this.copySelection());
+      },
+      paste: () => this.clipboardFailed(this.pasteClipboard()),
+      selectAll: () => this.apply(() => this.core.selectAll()),
     });
     this.handles = new Handles(this.textLayer);
     // The browser keeps panning and pinch zoom, the editor takes taps and long presses.
@@ -436,7 +460,10 @@ export class EditorView {
     if (outside) this.session.external();
     edit();
     const changes = this.core.takeChanges();
-    if (changes.length) this.hideInsertion();
+    if (changes.length) {
+      this.hideInsertion();
+      this.hideMenu();
+    }
     for (const change of changes) {
       this.search.onChange(change);
       this.changed(change, changes.length);
@@ -534,6 +561,7 @@ export class EditorView {
     const { anchor, head } = this.core.selection;
     const fixed = kind === 'start' ? Math.max(anchor, head) : Math.min(anchor, head);
     this.handleDrag = { dy: y - this.handles.top(kind), fixed };
+    this.hideMenu();
     this.handles.dragging = true;
     return kind;
   }
@@ -550,6 +578,59 @@ export class EditorView {
     }
     this.apply(() => this.core.setSelection(offset, offset));
     this.showInsertion();
+  }
+
+  private showMenu(at?: { x: number; y: number }): void {
+    this.menuAt = at ?? null;
+    this.menu.show();
+    this.invalidate();
+  }
+
+  private hideMenu(): void {
+    if (!this.menu.shown) return;
+    this.menu.hide();
+    this.menuAt = null;
+  }
+
+  // The menu's anchor in page coordinates: a right click's pointer, else the ends in view and, as Android, the handles under them.
+  private menuAnchor(from: number, to: number, rootBox: DOMRect, handles: boolean): Rect | null {
+    if (this.menuAt) return { ...this.menuAt, width: 0, height: 0 };
+    const view = this.visibleBox();
+    let out: Rect | null = null;
+    for (const offset of from === to ? [from] : [from, to]) {
+      const r = this.caretRect(offset, rootBox);
+      if (!r) continue;
+      const x = r.x + rootBox.left;
+      const y = r.y + rootBox.top;
+      if (y + r.height <= view.top || y >= view.bottom || x < view.left - 1 || x > view.right + 1)
+        continue;
+      if (!out) {
+        out = { x, y, width: 1, height: r.height };
+        continue;
+      }
+      const left = Math.min(out.x, x);
+      const top = Math.min(out.y, y);
+      const right = Math.max(out.x + out.width, x + 1);
+      const bottom = Math.max(out.y + out.height, y + r.height);
+      out = { x: left, y: top, width: right - left, height: bottom - top };
+    }
+    if (out && handles) out.height += HANDLE_HEIGHT;
+    return out;
+  }
+
+  // The editor's box where it meets the visual viewport, which the keyboard can shrink and pan.
+  private menuArea(rootBox: DOMRect): Rect {
+    const vv = typeof visualViewport === 'undefined' ? null : visualViewport;
+    const top = Math.max(rootBox.top, vv ? vv.offsetTop : 0);
+    const bottom = Math.min(rootBox.bottom, vv ? vv.offsetTop + vv.height : innerHeight);
+    const left = Math.max(rootBox.left, vv ? vv.offsetLeft : 0);
+    const right = Math.min(rootBox.right, vv ? vv.offsetLeft + vv.width : innerWidth);
+    return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  }
+
+  // A menu action the clipboard refused, reported without failing the page.
+  private clipboardFailed(action: Promise<void>): void {
+    action.catch((e) => console.warn('[codepad]', e));
   }
 
   // The handles a touch shows, each at its end's row in the text layer, read before the draw writes.
@@ -684,6 +765,7 @@ export class EditorView {
 
   // Runs an edit or a move from a key or the ref, then shows the caret.
   private perform(edit: () => void): void {
+    this.hideMenu();
     this.revealing = true;
     this.apply(edit);
   }
@@ -829,6 +911,9 @@ export class EditorView {
     const writeMatches = this.planMatches(rootBox, from, to);
     const writeBrackets = this.planBrackets();
     const ends = this.handleEnds(from, to, rootBox, box);
+    const shownHandles = Object.values(ends).some(Boolean);
+    const menuAnchor = this.menu.shown ? this.menuAnchor(from, to, rootBox, shownHandles) : null;
+    const menuArea = this.menu.shown ? this.menuArea(rootBox) : null;
     const layout = this.layout;
     const handleArea = {
       width: Math.max(
@@ -874,6 +959,15 @@ export class EditorView {
     writeMatches();
     writeBrackets();
     this.handles.place(ends, this.css.cursor, handleArea);
+    if (menuArea) {
+      const css = this.css;
+      const theme = {
+        background: css.background,
+        foreground: css.foreground,
+        border: css.gutterForeground,
+      };
+      this.menu.place(menuAnchor, menuArea, theme);
+    }
   }
 
   // The page boxes of the document range on the lines that are drawn.
@@ -1316,8 +1410,8 @@ export class EditorView {
         }
       }
     }
-    // A clipped long line follows the window, so a page scroll draws again.
-    this.listenToPage(!this.o.scrollEnabled || clipped);
+    // A clipped long line and the menu follow the window, so a page scroll draws again.
+    this.listenToPage(!this.o.scrollEnabled || clipped || this.menu.shown);
     const css = this.css;
     const wanted = new Map<number, string>();
     for (const [line, list] of parts) {
@@ -1527,6 +1621,7 @@ export class EditorView {
     this.offRegistered();
     this.input.destroy();
     this.pointer.destroy();
+    this.menu.destroy();
     this.scroller.removeEventListener('mousedown', this.onMouseDownEvent);
     this.listenToPage(false);
     this.offViewport();

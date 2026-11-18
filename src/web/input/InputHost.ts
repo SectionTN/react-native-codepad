@@ -151,6 +151,16 @@ export class InputHost {
     this.textarea.remove();
   }
 
+  // Runs the browser's copy or cut on the textarea, whose events put the editor's selection on the clipboard. False when the browser refuses.
+  execute(command: 'copy' | 'cut'): boolean {
+    if (!this.focused) this.focus();
+    try {
+      return document.execCommand(command);
+    } catch {
+      return false;
+    }
+  }
+
   // The textarea holds only a window, so the clipboard takes the editor's whole selection.
   private clip(e: ClipboardEvent, cut: boolean): void {
     const text = this.hooks.clipboard(cut);

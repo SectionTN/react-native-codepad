@@ -805,6 +805,231 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // The edit menu that shows: its labels in order, its page box, and how many menus show.
+    const menuOf = (page) =>
+      page.evaluate(() => {
+        const shown = [...document.querySelectorAll('[data-codepad-menu]')].filter(
+          (el) => getComputedStyle(el).display !== 'none',
+        );
+        if (shown.length === 0) return null;
+        const r = shown[0].getBoundingClientRect();
+        return {
+          labels: [...shown[0].querySelectorAll('button')].map((b) => b.textContent),
+          box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+          count: shown.length,
+        };
+      });
+    async function pressMenu(page, label) {
+      const p = await page.evaluate((label) => {
+        const button = [...document.querySelectorAll('[data-codepad-menu] button')].find(
+          (b) => b.textContent === label && getComputedStyle(b.parentElement).display !== 'none',
+        );
+        const r = button.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }, label);
+      await page.mouse.click(p.x, p.y);
+      await settle(page);
+    }
+    // The left of a menu centred on x and kept inside editor a's box.
+    const centredLeft = (page, menu, x) =>
+      page.evaluate(
+        ([width, x]) => {
+          const r = document.getElementById('a').getBoundingClientRect();
+          return Math.max(r.left, Math.min(x - width / 2, r.right - width));
+        },
+        [menu.box.right - menu.box.left, x],
+      );
+    // Records the text every copy or cut event carries, after the editor wrote it.
+    const recordClipboard = (page) =>
+      page.evaluate(() => {
+        window.copied = [];
+        for (const type of ['copy', 'cut'])
+          document.addEventListener(type, (e) =>
+            window.copied.push(e.clipboardData.getData('text/plain')),
+          );
+      });
+
+    test('a long press shows Cut, Copy, Paste and Select all in that order', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.deepEqual((await menuOf(page))?.labels, ['Cut', 'Copy', 'Paste', 'Select all']);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a tap on the insertion handle shows the menu', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      assert.equal(await menuOf(page), null);
+      const tip = (await tips(page, 'a')).insertion;
+      await tap(page, 'a', { x: tip.x, y: tip.y + 10 });
+      assert.deepEqual((await menuOf(page))?.labels, ['Paste', 'Select all']);
+      assert.deepEqual(await selectionOf(page, 'a'), [3, 3]);
+      await page.close();
+    });
+
+    test('readOnly shows only Copy and Select all and the textarea stays readonly', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma', { readOnly: true });
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.deepEqual((await menuOf(page))?.labels, ['Copy', 'Select all']);
+      assert.equal(await page.evaluate(() => document.querySelector('#a textarea').readOnly), true);
+      await page.close();
+    });
+
+    test("the menu's Copy puts all 3000 selected lines on the clipboard", async () => {
+      const { page } = await open();
+      if (engine === chromium)
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const text = lines(3000);
+      await editor(page, 'a', text);
+      await recordClipboard(page);
+      await longPress(page, 'a', await pointAt(page, 'a', 1, 1));
+      await pressMenu(page, 'Select all');
+      await pressMenu(page, 'Copy');
+      assert.deepEqual(await page.evaluate(() => window.copied), [text]);
+      if (engine === chromium)
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text);
+      assert.equal(await menuOf(page), null);
+      await page.close();
+    });
+
+    test("the menu's Cut removes the selection in one undo step", async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await recordClipboard(page);
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      await pressMenu(page, 'Cut');
+      assert.equal(await textOf(page, 'a'), 'alpha  gamma');
+      assert.deepEqual(await page.evaluate(() => window.copied), ['beta']);
+      assert.equal(await menuOf(page), null);
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.equal(await textOf(page, 'a'), 'alpha beta gamma');
+      await page.close();
+    });
+
+    test('Select all keeps the menu and moves it', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(40));
+      await longPress(page, 'a', await pointAt(page, 'a', 6, 1));
+      const before = await menuOf(page);
+      await pressMenu(page, 'Select all');
+      const after = await menuOf(page);
+      assert.deepEqual(await selectionOf(page, 'a'), [0, lines(40).length]);
+      assert.ok(
+        after !== null && after.box.top !== before.box.top,
+        JSON.stringify({ before, after }),
+      );
+      await page.close();
+    });
+
+    test('the menu follows the selection on scroll and hides when it scrolls out', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(300));
+      await longPress(page, 'a', await pointAt(page, 'a', 8, 1));
+      const before = await menuOf(page);
+      const row = await page.evaluate(() => window.views.a.layout.rowHeight);
+      const scroll = (rows) =>
+        page.evaluate(async (y) => {
+          document.querySelector('#a [data-scroller]').scrollTop = y;
+          await window.codepad.frames(3);
+        }, rows * row);
+      await scroll(2);
+      const moved = await menuOf(page);
+      assert.ok(
+        Math.abs(before.box.top - moved.box.top - 2 * row) <= 1,
+        JSON.stringify({ before, moved }),
+      );
+      await scroll(20);
+      assert.equal(await menuOf(page), null);
+      await page.close();
+    });
+
+    test('the menu over line 0 opens below the selection', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma\nsecond');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      const menu = await menuOf(page);
+      const line = await page.evaluate(() =>
+        document.querySelector('#a [data-line="0"]').getBoundingClientRect().toJSON(),
+      );
+      assert.ok(menu.box.top >= line.bottom, JSON.stringify({ menu, line }));
+      await page.close();
+    });
+
+    test('the menu anchors to the end in view when the other end is scrolled out', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(300));
+      await longPress(page, 'a', await pointAt(page, 'a', 2, 1));
+      const end = await page.evaluate(async () => {
+        const v = window.views.a;
+        const head = v.core.lineStart(12) + 3;
+        v.apply(() => v.core.setSelection(v.core.lineStart(2), head));
+        document.querySelector('#a [data-scroller]').scrollTop = v.layout.rowHeight * 5;
+        await window.codepad.frames(3);
+        const box = document.getElementById('a').firstElementChild.getBoundingClientRect();
+        const r = v.caretRect(head);
+        return { x: r.x + box.left, top: r.y + box.top };
+      });
+      const menu = await menuOf(page);
+      assert.ok(Math.abs(menu.box.left - (await centredLeft(page, menu, end.x))) <= 1);
+      assert.ok(Math.abs(menu.box.bottom + 8 - end.top) <= 1, JSON.stringify({ menu, end }));
+      await page.close();
+    });
+
+    test('a right click shows the menu at the pointer', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'one\ntwo\nthree\nfour\nfive\nthis line runs on past the middle');
+      const at = await pointAt(page, 'a', 5, 30);
+      await page.mouse.click(at.x, at.y, { button: 'right' });
+      await settle(page);
+      const menu = await menuOf(page);
+      assert.deepEqual(menu?.labels, ['Paste', 'Select all']);
+      const width = menu.box.right - menu.box.left;
+      assert.ok(Math.abs(menu.box.left - (at.x - width / 2)) <= 1, JSON.stringify({ menu, at }));
+      assert.ok(Math.abs(menu.box.bottom + 8 - at.y) <= 1, JSON.stringify({ menu, at }));
+      assert.deepEqual(await selectionOf(page, 'a'), [54, 54]);
+      await page.close();
+    });
+
+    test("showing the menu in one editor hides the other's and its Copy copies its own text", async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await editor(page, 'b', 'delta epsilon');
+      await recordClipboard(page);
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      await longPress(page, 'b', await pointAt(page, 'b', 0, 8));
+      assert.equal((await menuOf(page))?.count, 1);
+      await pressMenu(page, 'Copy');
+      assert.deepEqual(await page.evaluate(() => window.copied), ['epsilon']);
+      await page.close();
+    });
+
+    test('a typed key hides the menu', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.notEqual(await menuOf(page), null);
+      await page.keyboard.type('x');
+      await settle(page);
+      assert.equal(await textOf(page, 'a'), 'alpha x gamma');
+      assert.equal(await menuOf(page), null);
+      await page.close();
+    });
+
+    test('Paste is missing when navigator.clipboard is', async () => {
+      const { page } = await open();
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }),
+      );
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.deepEqual((await menuOf(page))?.labels, ['Cut', 'Copy', 'Select all']);
+      await page.close();
+    });
+
     test('typing after replaceRange, setText and undo lands at the core caret', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abc');
