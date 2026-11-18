@@ -1194,15 +1194,18 @@ export class EditorView {
   }
 
   findNext(): Promise<SearchHit | null> {
+    if (this.destroyed) return Promise.resolve(null);
     return this.whenFresh(() => this.find(true));
   }
 
   findPrevious(): Promise<SearchHit | null> {
+    if (this.destroyed) return Promise.resolve(null);
     return this.whenFresh(() => this.find(false));
   }
 
   // Replaces the selected match and selects the next one. False when the selection is not a match.
   replaceCurrent(text: string): Promise<boolean> {
+    if (this.destroyed) return Promise.resolve(false);
     return this.whenFresh(() => {
       let replaced = false as boolean;
       this.apply(() => {
@@ -1215,6 +1218,7 @@ export class EditorView {
 
   // Every match replaced as one undo step. Resolves with the count.
   replaceAll(text: string): Promise<number> {
+    if (this.destroyed) return Promise.resolve(0);
     return this.whenFresh(() => {
       let count = 0;
       this.apply(() => {

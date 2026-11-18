@@ -1030,6 +1030,27 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('findNext on a destroyed view resolves null', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'one two one');
+      const out = await page.evaluate(async () => {
+        const v = window.views.a;
+        await v.setSearch({ text: 'one' });
+        v.destroy();
+        const late = new Promise((r) => setTimeout(() => r('pending'), 1000));
+        const settle = (p) => Promise.race([p, late]);
+        return [
+          await settle(v.findNext()),
+          await settle(v.findPrevious()),
+          await settle(v.replaceCurrent('x')),
+          await settle(v.replaceAll('x')),
+        ];
+      });
+      assert.deepEqual(out, [null, null, false, 0]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('typing after replaceRange, setText and undo lands at the core caret', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abc');
