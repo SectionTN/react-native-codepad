@@ -454,6 +454,37 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a typed letter keeps the span elements of its line when the spans keep their styles', async () => {
+      const { page } = await open();
+      await page.evaluate(() => window.codepad.ensureLanguage('python'));
+      await editor(page, 'a', 'def a():\n    return b\n');
+      await page.evaluate(async () => {
+        window.views.a.setLanguage('python');
+        await window.codepad.until(() => window.views.a.core.snapshot !== 0);
+      });
+      await clickAt(page, 'a', 1, 12);
+      await page.evaluate(() => {
+        window.keptSpans = [...document.querySelectorAll('#a [data-line="1"] span')];
+      });
+      await page.keyboard.type('x');
+      const kept = await page.evaluate(async () => {
+        const v = window.views.a;
+        await window.codepad.until(() => v.core.snapshot !== 0 && v.core.revision > 0);
+        await window.codepad.frames(3);
+        const now = [...document.querySelectorAll('#a [data-line="1"] span')];
+        return {
+          count: [window.keptSpans.length, now.length],
+          same: now.every((s, i) => s === window.keptSpans[i]),
+          last: now.at(-1)?.textContent,
+        };
+      });
+      assert.equal(await textOf(page, 'a'), 'def a():\n    return bx\n');
+      assert.deepEqual(kept.count, [2, 2]);
+      assert.equal(kept.last, 'bx');
+      assert.equal(kept.same, true);
+      await page.close();
+    });
+
     test('typing past the right edge keeps the caret in view without soft wrap', async () => {
       const { page } = await open();
       await editor(page, 'a', 'x');

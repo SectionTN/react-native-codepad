@@ -23,7 +23,7 @@ import { WebInputSession } from './input/WebInputSession';
 import { ensureInjected, ensureLanguage, onRegistered } from './loader';
 import { probeKey, probing, registerView, requestPump } from './pump';
 import { firstEndingAfter, SearchController } from './search';
-import { type CssTheme, cssTheme } from './theme';
+import { type CssTheme, type CssTokenStyle, cssTheme } from './theme';
 
 export type ViewOptions = {
   theme: Theme;
@@ -125,6 +125,10 @@ type Entry = {
 // One layer's marks on a line, in a box placed where the line is, kept while the line and its marks stay the same.
 type LineMarks = { line: number; desc: string; box: HTMLElement };
 
+// One run of a painted line: key is empty for bare text, else the span's resolved style.
+type PaintRun = { key: string; text: string; style: CssTokenStyle | null };
+type PaintedRun = { key: string; node: Text | HTMLSpanElement };
+
 // An underline's part on one line, as columns of that line.
 type LineUnderline = { d: Extract<Decoration, { kind: 'underline' }>; a: number; b: number };
 
@@ -211,6 +215,8 @@ export class EditorView {
   private drawnWindow = { first: 0, last: -1 };
   // The scroller's position as the draw last read or wrote it.
   private readonly shownScroll = { x: 0, y: 0 };
+  // Each line element's runs as last painted.
+  private readonly painted = new WeakMap<HTMLDivElement, PaintedRun[]>();
   private drawnGaps: GapRect[] = [];
   private reportedGaps = '[]';
   private readonly selectionLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
@@ -1756,31 +1762,53 @@ export class EditorView {
     return div('position:absolute;direction:ltr;');
   }
 
-  // Fills a line element with its text, one span per styled run.
+  // Fills a line element with its text, one span per styled run. Runs that keep their styles only get new text.
   private paint(el: HTMLDivElement, text: string, spans: Int32Array | null): void {
     el.style.whiteSpace = this.o.softWrap ? 'pre-wrap' : 'pre';
     el.style.overflowWrap = this.o.softWrap ? 'anywhere' : 'normal';
-    el.replaceChildren();
+    const runs: PaintRun[] = [];
     let at = 0;
     if (spans) {
       for (let i = 0; i + 2 < spans.length; i += 3) {
         const start = Math.max(at, spans[i] as number);
         const end = Math.min(text.length, spans[i + 1] as number);
         if (end <= start) continue;
-        if (start > at) el.append(text.slice(at, start));
+        if (start > at) runs.push({ key: '', text: text.slice(at, start), style: null });
         const style = this.css.token(styleName(this.m, spans[i + 2] as number));
-        const span = document.createElement('span');
-        span.textContent = text.slice(start, end);
-        if (style) {
-          span.style.color = style.color;
-          if (style.bold) span.style.fontWeight = 'bold';
-          if (style.italic) span.style.fontStyle = 'italic';
-        }
-        el.append(span);
+        const key = style ? `s ${style.color} ${style.bold ? 1 : 0}${style.italic ? 1 : 0}` : 's';
+        runs.push({ key, text: text.slice(start, end), style });
         at = end;
       }
     }
-    if (at < text.length) el.append(text.slice(at));
+    if (at < text.length) runs.push({ key: '', text: text.slice(at), style: null });
+    const old = this.painted.get(el);
+    if (old && old.length === runs.length && old.every((r, i) => r.key === runs[i]?.key)) {
+      for (let i = 0; i < runs.length; i++) {
+        const node = (old[i] as PaintedRun).node;
+        const value = (runs[i] as PaintRun).text;
+        if (node.textContent !== value) node.textContent = value;
+      }
+      return;
+    }
+    const painted: PaintedRun[] = [];
+    el.replaceChildren();
+    for (const run of runs) {
+      let node: Text | HTMLSpanElement;
+      if (run.key === '') {
+        node = document.createTextNode(run.text);
+      } else {
+        node = document.createElement('span');
+        node.textContent = run.text;
+        if (run.style) {
+          node.style.color = run.style.color;
+          if (run.style.bold) node.style.fontWeight = 'bold';
+          if (run.style.italic) node.style.fontStyle = 'italic';
+        }
+      }
+      el.append(node);
+      painted.push({ key: run.key, node });
+    }
+    this.painted.set(el, painted);
   }
 
   // Moves the cache along an edit and keeps the edited line's spans shifted until the parse catches up.
