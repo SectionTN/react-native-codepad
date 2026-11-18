@@ -1,8 +1,7 @@
 import { requestPump } from '../pump';
+import { GestureMachine, type HandleKind } from './GestureMachine';
 import { extendUnits, type Span } from './units';
 
-// How far a touch may move, in pixels, and still count as a tap.
-const TAP_SLOP = 8;
 // The largest autoscroll step, in pixels a frame.
 const AUTOSCROLL_MAX = 40;
 
@@ -17,36 +16,89 @@ export type PointerHooks = {
   inGap(y: number): boolean;
   focus(): void;
   stopLineScroll(): void;
+  // The kind of every pointer that goes down on the editor, which decides whether handles show.
+  pointerDown(kind: string): void;
   // The part of the editor the page shows, where a held drag starts to autoscroll.
   visibleBox(): Box;
   // Scrolls by the step, true when anything moved.
   autoscroll(dx: number, dy: number): boolean;
   dragEnded(): void;
+  showInsertion(): void;
+  handleAt(x: number, y: number): HandleKind | null;
+  moveHandle(kind: HandleKind, x: number, y: number): void;
+  endHandleDrag(): void;
+  showMenu?(): void;
 };
 
 type Drag = { unit: 'char' | 'word' | 'line'; anchor: Span; x: number; y: number };
 
-// The mouse selects by drag, double and triple click and Shift+click. A touch or pen tap places the caret.
+// The mouse selects by drag, double and triple click and Shift+click. Touch and pen run the gesture machine.
 export class PointerHost {
   private drag: Drag | null = null;
   // The pointer of the last press, read by the mousedown that follows it.
   private pointerType = '';
   private pointerId = -1;
-  private tap: { id: number; x: number; y: number } | null = null;
+  // The touch or pen pointer the machine follows.
+  private touchId = -1;
+  private wordAnchor: Span = { start: 0, end: 0 };
+  // Set by a tap or a long press, so the release focuses inside a user gesture and the keyboard opens.
+  private focusOnUp = false;
+  private longPressTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly gestures: GestureMachine;
 
   constructor(
     private readonly scroller: HTMLElement,
     private readonly hooks: PointerHooks,
   ) {
+    this.gestures = new GestureMachine({
+      offsetAt: (x, y) => hooks.offsetAt(x, y, true) ?? hooks.selection().head,
+      inGap: (_x, y) => hooks.inGap(y),
+      handleAt: (x, y) => hooks.handleAt(x, y),
+      insideSelection: (offset) => {
+        const { anchor, head } = hooks.selection();
+        return (
+          anchor !== head && offset >= Math.min(anchor, head) && offset <= Math.max(anchor, head)
+        );
+      },
+      placeCaret: (offset) => {
+        hooks.select(offset, offset);
+        hooks.showInsertion();
+        this.focusOnUp = true;
+      },
+      selectWord: (offset) => {
+        this.wordAnchor = hooks.wordAt(offset);
+        hooks.select(this.wordAnchor.start, this.wordAnchor.end);
+        this.focusOnUp = true;
+      },
+      extendWords: (offset) => {
+        const [anchor, head] = extendUnits(this.wordAnchor, hooks.wordAt(offset));
+        hooks.select(anchor, head);
+      },
+      moveHandle: (kind, x, y) => hooks.moveHandle(kind, x, y),
+      endHandleDrag: () => hooks.endHandleDrag(),
+      showMenu: () => hooks.showMenu?.(),
+      postLongPress: (ms) => {
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = setTimeout(() => this.gestures.longPress(), ms);
+      },
+      cancelLongPress: () => clearTimeout(this.longPressTimer),
+    });
     scroller.addEventListener('pointerdown', this.down);
     scroller.addEventListener('pointermove', this.move);
     scroller.addEventListener('pointerup', this.up);
     scroller.addEventListener('pointercancel', this.cancel);
-    scroller.addEventListener('lostpointercapture', this.cancel);
+    scroller.addEventListener('lostpointercapture', this.lost);
+    scroller.addEventListener('contextmenu', this.contextMenu);
+    scroller.addEventListener('touchmove', this.touchMove, { passive: false });
   }
 
+  // True while a mouse drag or a touch the editor holds runs, which write the textarea once at their end.
   get dragging(): boolean {
-    return this.drag !== null;
+    return this.drag !== null || this.gestures.holdsTouch;
+  }
+
+  get holdsTouch(): boolean {
+    return this.gestures.holdsTouch;
   }
 
   // A mouse press on the text, from mousedown, whose detail is the click count.
@@ -70,11 +122,7 @@ export class PointerHost {
       drag = { unit, anchor: span, x: e.clientX, y: e.clientY };
     }
     this.drag = drag;
-    try {
-      this.scroller.setPointerCapture(this.pointerId);
-    } catch {
-      // The pointer is gone already, the next move without a button ends the drag.
-    }
+    this.capture(this.pointerId);
     if (drag.unit === 'char') this.hooks.select(drag.anchor.start, offset);
     else this.hooks.select(drag.anchor.start, drag.anchor.end);
     this.hooks.focus();
@@ -94,27 +142,35 @@ export class PointerHost {
 
   destroy(): void {
     this.drag = null;
+    clearTimeout(this.longPressTimer);
     this.scroller.removeEventListener('pointerdown', this.down);
     this.scroller.removeEventListener('pointermove', this.move);
     this.scroller.removeEventListener('pointerup', this.up);
     this.scroller.removeEventListener('pointercancel', this.cancel);
-    this.scroller.removeEventListener('lostpointercapture', this.cancel);
+    this.scroller.removeEventListener('lostpointercapture', this.lost);
+    this.scroller.removeEventListener('contextmenu', this.contextMenu);
+    this.scroller.removeEventListener('touchmove', this.touchMove);
   }
 
   private readonly down = (e: PointerEvent) => {
     this.hooks.stopLineScroll();
     this.pointerType = e.pointerType;
     this.pointerId = e.pointerId;
-    if (e.pointerType !== 'mouse' && e.isPrimary)
-      this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    this.hooks.pointerDown(e.pointerType);
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
+    this.touchId = e.pointerId;
+    this.focusOnUp = false;
+    this.capture(e.pointerId);
+    this.gestures.down(e.clientX, e.clientY, e.timeStamp);
   };
 
   private readonly move = (e: PointerEvent) => {
-    const t = this.tap;
-    if (t && e.pointerId === t.id && Math.hypot(e.clientX - t.x, e.clientY - t.y) > TAP_SLOP)
-      this.tap = null;
+    if (e.pointerType !== 'mouse') {
+      if (e.pointerId === this.touchId) this.gestures.move(e.clientX, e.clientY, e.timeStamp);
+      return;
+    }
     const d = this.drag;
-    if (!d || e.pointerType !== 'mouse') return;
+    if (!d) return;
     // The button came up outside the window, where the page saw no release.
     if ((e.buttons & 1) === 0) {
       this.end();
@@ -131,18 +187,51 @@ export class PointerHost {
       if (this.drag) this.end();
       return;
     }
-    const t = this.tap;
-    this.tap = null;
-    if (!t || e.pointerId !== t.id || this.hooks.inGap(e.clientY)) return;
-    const offset = this.hooks.offsetAt(e.clientX, e.clientY, false);
-    if (offset !== null) this.hooks.select(offset, offset);
-    this.hooks.focus();
+    if (e.pointerId !== this.touchId) return;
+    const held = this.gestures.holdsTouch;
+    this.gestures.up(e.clientX, e.clientY, e.timeStamp);
+    this.endTouch(held);
   };
 
   private readonly cancel = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse' && this.drag) this.end();
-    else if (this.tap?.id === e.pointerId) this.tap = null;
+    if (e.pointerType === 'mouse') {
+      if (this.drag) this.end();
+      return;
+    }
+    if (e.pointerId !== this.touchId) return;
+    const held = this.gestures.holdsTouch;
+    this.gestures.cancel();
+    this.endTouch(held);
   };
+
+  // Capture moves from the pressed element to the scroller, and that element's loss must not end the drag.
+  private readonly lost = (e: PointerEvent) => {
+    if (e.target === this.scroller) this.cancel(e);
+  };
+
+  // Chrome opens its own menu and selection about 500 ms into a long press.
+  private readonly contextMenu = (e: Event) => {
+    if (this.pointerType !== 'mouse') e.preventDefault();
+  };
+
+  private readonly touchMove = (e: TouchEvent) => {
+    if (this.gestures.holdsTouch && e.cancelable) e.preventDefault();
+  };
+
+  private endTouch(held: boolean): void {
+    this.touchId = -1;
+    if (held) this.hooks.dragEnded();
+    if (this.focusOnUp) this.hooks.focus();
+    this.focusOnUp = false;
+  }
+
+  private capture(pointerId: number): void {
+    try {
+      this.scroller.setPointerCapture(pointerId);
+    } catch {
+      // The pointer is gone already: a mouse drag then ends on the next move without a button.
+    }
+  }
 
   private extend(d: Drag): void {
     const head = this.hooks.offsetAt(d.x, d.y, true);

@@ -597,6 +597,214 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // A touch pointer event at a page point: the down on the element there, the rest on the scroller, as capture does.
+    const touch = (page, id, type, p) =>
+      page.evaluate(
+        ([id, type, p]) => {
+          const scroller = document.querySelector(`#${id} [data-scroller]`);
+          const target = type === 'pointerdown' ? document.elementFromPoint(p.x, p.y) : scroller;
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 9,
+              pointerType: 'touch',
+              isPrimary: true,
+              clientX: p.x,
+              clientY: p.y,
+            }),
+          );
+        },
+        [id, type, p],
+      );
+    const settle = (page) => page.evaluate(() => window.codepad.frames(2));
+    async function tap(page, id, p) {
+      await touch(page, id, 'pointerdown', p);
+      await touch(page, id, 'pointerup', p);
+      await settle(page);
+    }
+    async function longPress(page, id, p) {
+      await touch(page, id, 'pointerdown', p);
+      await page.waitForTimeout(550);
+      await touch(page, id, 'pointerup', p);
+      await settle(page);
+    }
+    // Each shown handle's tip, the point it hangs from, in page coordinates.
+    const tips = (page, id) =>
+      page.evaluate((id) => {
+        const out = {};
+        for (const el of document.querySelectorAll(`#${id} [data-handle]`)) {
+          if (getComputedStyle(el).display === 'none') continue;
+          const r = el.querySelector('svg').getBoundingClientRect();
+          const kind = el.dataset.handle;
+          const x = kind === 'start' ? r.right : kind === 'end' ? r.left : (r.left + r.right) / 2;
+          out[kind] = { x, y: r.top };
+        }
+        return out;
+      }, id);
+    // Drags a handle, held 10 px under its tip, until the text point it reads is at.
+    async function dragHandle(page, id, kind, at) {
+      const tip = (await tips(page, id))[kind];
+      const row = await page.evaluate((id) => window.views[id].layout.rowHeight, id);
+      const from = { x: tip.x, y: tip.y + 10 };
+      const to = { x: at.x, y: at.y + row / 2 + 10 };
+      await touch(page, id, 'pointerdown', from);
+      for (let i = 1; i <= 4; i++)
+        await touch(page, id, 'pointermove', {
+          x: from.x + ((to.x - from.x) * i) / 4,
+          y: from.y + ((to.y - from.y) * i) / 4,
+        });
+      await touch(page, id, 'pointerup', to);
+      await settle(page);
+    }
+
+    test('a tap shows the insertion handle and it hides after 4 s', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      const at = await pointAt(page, 'a', 1, 3);
+      await tap(page, 'a', at);
+      const shown = await tips(page, 'a');
+      assert.deepEqual(Object.keys(shown), ['insertion']);
+      const caret = await page.evaluate(() => {
+        const v = window.views.a;
+        const box = document.getElementById('a').firstElementChild.getBoundingClientRect();
+        const r = v.caretRect(v.core.selection.head);
+        return { x: r.x + box.left, y: r.y + r.height + box.top };
+      });
+      assert.ok(Math.abs(shown.insertion.x - caret.x) <= 1, JSON.stringify({ shown, caret }));
+      assert.ok(Math.abs(shown.insertion.y - caret.y) <= 1, JSON.stringify({ shown, caret }));
+      await page.waitForTimeout(4200);
+      await settle(page);
+      assert.deepEqual(await tips(page, 'a'), {});
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a long press selects the word and shows both handles', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.deepEqual(await selectionOf(page, 'a'), [6, 10]);
+      const shown = await tips(page, 'a');
+      assert.deepEqual(Object.keys(shown).sort(), ['end', 'start']);
+      const word = await page.evaluate(() => {
+        const v = window.views.a;
+        const box = document.getElementById('a').firstElementChild.getBoundingClientRect();
+        return { start: v.caretRect(6).x + box.left, end: v.caretRect(10).x + box.left };
+      });
+      assert.ok(Math.abs(shown.start.x - word.start) <= 1, JSON.stringify({ shown, word }));
+      assert.ok(Math.abs(shown.end.x - word.end) <= 1, JSON.stringify({ shown, word }));
+      assert.equal(await page.evaluate(() => window.views.a.focused), true);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('dragging the end handle past the start handle swaps the ends', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      await dragHandle(page, 'a', 'end', await pointAt(page, 'a', 0, 2));
+      assert.deepEqual(await selectionOf(page, 'a'), [6, 2]);
+      const shown = await tips(page, 'a');
+      const ends = await page.evaluate(() => {
+        const v = window.views.a;
+        const box = document.getElementById('a').firstElementChild.getBoundingClientRect();
+        return { start: v.caretRect(2).x + box.left, end: v.caretRect(6).x + box.left };
+      });
+      assert.ok(Math.abs(shown.start.x - ends.start) <= 1, JSON.stringify({ shown, ends }));
+      assert.ok(Math.abs(shown.end.x - ends.end) <= 1, JSON.stringify({ shown, ends }));
+      await page.close();
+    });
+
+    test('a mouse down hides the handles a touch showed', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma\nsecond');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.equal(Object.keys(await tips(page, 'a')).length, 2);
+      await clickAt(page, 'a', 1, 2);
+      await settle(page);
+      assert.deepEqual(await tips(page, 'a'), {});
+      await page.close();
+    });
+
+    test('a desktop drag shows no handles', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      await dragThrough(page, await pointAt(page, 'a', 0, 1), [await pointAt(page, 'a', 1, 3)]);
+      await settle(page);
+      assert.deepEqual(await selectionOf(page, 'a'), [1, 10]);
+      assert.deepEqual(await tips(page, 'a'), {});
+      await page.close();
+    });
+
+    test('the handle of an end scrolled out of view hides', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(300));
+      await longPress(page, 'a', await pointAt(page, 'a', 1, 1));
+      await page.evaluate(async () => {
+        const v = window.views.a;
+        v.apply(() => v.core.setSelection(v.core.lineStart(1), v.core.lineStart(12) + 2));
+        document.querySelector('#a [data-scroller]').scrollTop = v.layout.rowHeight * 4;
+        await window.codepad.frames(3);
+      });
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['end']);
+      await page.close();
+    });
+
+    test('the handles of a selection over an Arabic word stand at its logical ends', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abc مرحبا xyz');
+      const word = await page.evaluate(() => {
+        const el = document.querySelector('#a [data-line="0"]');
+        const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.setStart(node, 4);
+        range.setEnd(node, 9);
+        const r = range.getBoundingClientRect();
+        return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+      });
+      await tap(page, 'a', await pointAt(page, 'a', 0, 1));
+      await page.evaluate(async () => {
+        const v = window.views.a;
+        v.apply(() => v.core.setSelection(4, 9));
+        await window.codepad.frames(2);
+      });
+      const shown = await tips(page, 'a');
+      assert.ok(Math.abs(shown.start.x - word.left) <= 1, JSON.stringify({ shown, word }));
+      assert.ok(Math.abs(shown.end.x - word.right) <= 1, JSON.stringify({ shown, word }));
+      await page.close();
+    });
+
+    test('dragging the end handle onto a letter of an Arabic word ends the selection at that letter', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abc مرحبا xyz');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 1));
+      assert.deepEqual(await selectionOf(page, 'a'), [0, 3]);
+      const letter = await page.evaluate(() => {
+        const el = document.querySelector('#a [data-line="0"]');
+        const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.setStart(node, 6);
+        range.setEnd(node, 7);
+        const r = range.getBoundingClientRect();
+        return { x: r.right - r.width / 4, y: r.top + r.height / 2 };
+      });
+      await dragHandle(page, 'a', 'end', letter);
+      assert.deepEqual(await selectionOf(page, 'a'), [0, 6]);
+      await page.close();
+    });
+
+    test('under readOnly a long press selects and a handle drag leaves the text alone', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma', { readOnly: true });
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      assert.deepEqual(await selectionOf(page, 'a'), [6, 10]);
+      await dragHandle(page, 'a', 'end', await pointAt(page, 'a', 0, 13));
+      assert.deepEqual(await selectionOf(page, 'a'), [6, 13]);
+      assert.equal(await textOf(page, 'a'), 'alpha beta gamma');
+      await page.close();
+    });
+
     test('typing after replaceRange, setText and undo lands at the core caret', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abc');
