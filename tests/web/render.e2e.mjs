@@ -1099,6 +1099,105 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a key pressed while a mouse drag is held types at the caret it moved to', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      const at = await pointAt(page, 'a', 0, 1);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.type('X');
+      await page.mouse.up();
+      assert.equal(await textOf(page, 'a'), 'abcdef\nghiXjkl');
+      await page.close();
+    });
+
+    test('a letter typed during a mouse drag replaces the dragged selection', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl');
+      const from = await pointAt(page, 'a', 0, 1);
+      const to = await pointAt(page, 'a', 1, 3);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 4 });
+      await page.keyboard.type('X');
+      await page.mouse.up();
+      assert.equal(await textOf(page, 'a'), 'aXjkl');
+      await page.close();
+    });
+
+    test('under avoidKeyboard a viewport resize after a tap keeps the insertion handle', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'abcdef\nghijkl', { avoidKeyboard: true });
+      await tap(page, 'a', await pointAt(page, 'a', 1, 3));
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
+      await page.evaluate(() => window.visualViewport.dispatchEvent(new Event('resize')));
+      await settle(page);
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
+      await page.close();
+    });
+
+    test('a page scroll after a tap keeps the insertion handle', async () => {
+      const { page } = await open();
+      await editor(page, 'c', lines(300), { scrollEnabled: false });
+      await tap(page, 'c', await pointAt(page, 'c', 2, 3));
+      assert.deepEqual(Object.keys(await tips(page, 'c')), ['insertion']);
+      await page.evaluate(async () => {
+        window.scrollBy(0, 40);
+        await window.codepad.frames(3);
+      });
+      assert.deepEqual(Object.keys(await tips(page, 'c')), ['insertion']);
+      await page.close();
+    });
+
+    test('Select all in the middle of a long file keeps the menu on screen', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(400));
+      await page.evaluate(async () => {
+        window.views.a.scrollToLine(200);
+        await window.codepad.frames(3);
+      });
+      await longPress(page, 'a', await pointAt(page, 'a', 203, 1));
+      await pressMenu(page, 'Select all');
+      const menu = await menuOf(page);
+      const box = await page.evaluate(() =>
+        document.getElementById('a').getBoundingClientRect().toJSON(),
+      );
+      assert.ok(menu !== null, 'the menu shows');
+      assert.ok(
+        menu.box.top >= box.top && menu.box.bottom <= box.bottom,
+        JSON.stringify({ menu, box }),
+      );
+      await page.close();
+    });
+
+    test('a selection from the top row to the bottom row keeps the menu inside the viewport', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(100));
+      const box = await page.evaluate(() =>
+        document.getElementById('a').getBoundingClientRect().toJSON(),
+      );
+      const shown = await page.evaluate(() => window.views.a.visibleLines());
+      await longPress(page, 'a', await pointAt(page, 'a', shown.first, 1));
+      await page.evaluate(
+        async ([first, last]) => {
+          const v = window.views.a;
+          v.apply(() => v.core.setSelection(v.core.lineStart(first), v.core.lineEnd(last)));
+          await window.codepad.frames(3);
+        },
+        [shown.first, shown.last - 1],
+      );
+      const menu = await menuOf(page);
+      assert.ok(menu !== null, 'the menu shows');
+      assert.ok(
+        menu.box.top >= box.top && menu.box.bottom <= box.bottom,
+        JSON.stringify({ menu, box }),
+      );
+      await page.close();
+    });
+
     test('typing after replaceRange, setText and undo lands at the core caret', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abc');

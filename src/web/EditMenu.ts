@@ -97,6 +97,8 @@ export class EditMenu {
     const { width, height } = this.size;
     let top = anchor.y - GAP - height;
     if (top < visible.y) top = anchor.y + anchor.height + GAP;
+    // With room neither above nor below, the menu sits as high as it can inside the visible area, as Android's toolbar.
+    if (top + height > visible.y + visible.height) top = visible.y;
     const centre = anchor.x + anchor.width / 2;
     const left = Math.max(
       visible.x,

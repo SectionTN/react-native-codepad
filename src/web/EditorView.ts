@@ -182,10 +182,15 @@ export class EditorView {
   private frameIntsCap = 0;
   private frameText = 0;
   private frameTextCap = 0;
+  // The editor's own scroll hides the insertion handle, as Android's onScrolled. The page's scroll and the keyboard only redraw.
   private readonly onScrollEvent = () => {
     if (!this.handleDrag) this.hideInsertion();
     this.invalidate();
   };
+  private readonly onPageEvent = () => this.invalidate();
+  // A pointer drag writes the textarea once at its end, or before the next key when one comes first.
+  private pointerSelecting = false;
+  private textareaStale = false;
   private offViewport: () => void = () => {};
   // The keyboard's overlap with the editor, part of the bottom inset under avoidKeyboard.
   private keyboard = 0;
@@ -328,7 +333,7 @@ export class EditorView {
     this.pointer = new PointerHost(this.scroller, {
       offsetAt: (x, y, clamp) => this.offsetAt(x, y, clamp),
       selection: () => this.core.selection,
-      select: (anchor, head) => this.apply(() => this.core.setSelection(anchor, head)),
+      select: (anchor, head) => this.pointerSelect(anchor, head),
       wordAt: (offset) => this.core.wordAt(offset),
       lineUnit: (offset) => lineUnit(this.core, offset),
       inGap: (y) => this.inGap(y),
@@ -339,7 +344,7 @@ export class EditorView {
       visibleBox: () => this.visibleBox(),
       autoscroll: (dx, dy) => this.autoscroll(dx, dy),
       dragEnded: () => {
-        if (!this.destroyed) this.input.write(this.session.sync());
+        if (!this.destroyed) this.syncTextarea();
       },
       pointerDown: (kind) => this.pointerDown(kind),
       showInsertion: () => this.showInsertion(),
@@ -410,7 +415,7 @@ export class EditorView {
     if (before.scrollEnabled !== this.o.scrollEnabled) this.listenToPage(!this.o.scrollEnabled);
     if (before.avoidKeyboard !== this.o.avoidKeyboard) {
       this.offViewport();
-      this.offViewport = this.o.avoidKeyboard ? watchViewport(this.onScrollEvent) : () => {};
+      this.offViewport = this.o.avoidKeyboard ? watchViewport(this.onPageEvent) : () => {};
     }
     this.input.setSuggestions(this.o.suggestions);
     this.input.setReadOnly(this.o.readOnly);
@@ -472,8 +477,8 @@ export class EditorView {
     const moved = s.anchor !== this.lastSelection.anchor || s.head !== this.lastSelection.head;
     if (moved) this.lastSelection = s;
     if (moved && !this.movingVertically) this.mover.reset();
-    // A drag writes the textarea once, when it ends.
-    if (outside && !this.pointer.dragging) this.input.write(this.session.sync());
+    if (outside && this.pointerSelecting) this.textareaStale = true;
+    else if (outside) this.syncTextarea();
     this.invalidate();
     // Listeners run last, so one that throws leaves the editor and the textarea in step.
     for (const change of changes) this.safely(() => this.o.onChange?.(change));
@@ -532,6 +537,21 @@ export class EditorView {
     return moved;
   }
 
+  // A selection from a mouse drag or a held touch, which skips the textarea write until the gesture ends.
+  private pointerSelect(anchor: number, head: number): void {
+    this.pointerSelecting = this.pointer.dragging;
+    try {
+      this.apply(() => this.core.setSelection(anchor, head));
+    } finally {
+      this.pointerSelecting = false;
+    }
+  }
+
+  private syncTextarea(): void {
+    this.textareaStale = false;
+    this.input.write(this.session.sync());
+  }
+
   private pointerDown(kind: string): void {
     const touch = kind !== 'mouse';
     if (!touch) this.hideInsertion();
@@ -573,10 +593,10 @@ export class EditorView {
     const offset = this.offsetAt(x, y - drag.dy - this.rowHeight / 2, true);
     if (offset === null) return;
     if (kind !== 'insertion') {
-      this.apply(() => this.core.setSelection(drag.fixed, offset));
+      this.pointerSelect(drag.fixed, offset);
       return;
     }
-    this.apply(() => this.core.setSelection(offset, offset));
+    this.pointerSelect(offset, offset);
     this.showInsertion();
   }
 
@@ -615,6 +635,17 @@ export class EditorView {
       out = { x: left, y: top, width: right - left, height: bottom - top };
     }
     if (out && handles) out.height += HANDLE_HEIGHT;
+    // A selection that runs past both edges of the view keeps its menu, clamped to the view as Android does.
+    if (!out && from < to) {
+      const { first, last } = this.visibleLines();
+      if (from <= this.core.lineEnd(last) && to >= this.core.lineStart(first))
+        out = {
+          x: view.left,
+          y: view.top,
+          width: view.right - view.left,
+          height: view.bottom - view.top,
+        };
+    }
     return out;
   }
 
@@ -739,6 +770,8 @@ export class EditorView {
   // A hardware key the editor runs itself. True when the browser must not act on it.
   private keyDown(e: KeyboardEvent): boolean {
     if (this.destroyed) return false;
+    // A key during a drag acts on the selection the drag made, so the textarea takes it first.
+    if (this.textareaStale) this.syncTextarea();
     const command = keyCommand(e, MAC);
     if (!command) return false;
     switch (command.kind) {
@@ -1694,11 +1727,11 @@ export class EditorView {
     if (on === this.listening) return;
     this.listening = on;
     const method = on ? 'addEventListener' : 'removeEventListener';
-    window[method]('scroll', this.onScrollEvent, {
+    window[method]('scroll', this.onPageEvent, {
       capture: true,
       passive: true,
     } as AddEventListenerOptions);
-    window[method]('resize', this.onScrollEvent);
+    window[method]('resize', this.onPageEvent);
   }
 
   private applyOptions(metrics: boolean): void {
