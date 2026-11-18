@@ -1071,6 +1071,34 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a historyUndo aimed at another field undoes the focused editor and leaves the field', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'abc');
+      await clickAt(page, 'a', 0, 3);
+      await page.keyboard.type('x');
+      const out = await page.evaluate(() => {
+        const field = document.createElement('input');
+        field.value = 'fed';
+        document.body.append(field);
+        const ta = document.querySelector('#a textarea');
+        const e = new InputEvent('beforeinput', {
+          inputType: 'historyUndo',
+          bubbles: true,
+          cancelable: true,
+        });
+        field.dispatchEvent(e);
+        return {
+          prevented: e.defaultPrevented,
+          text: window.views.a.core.text(),
+          field: field.value,
+          focused: document.activeElement === ta,
+        };
+      });
+      assert.deepEqual(out, { prevented: true, text: 'abc', field: 'fed', focused: true });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('typing after replaceRange, setText and undo lands at the core caret', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abc');

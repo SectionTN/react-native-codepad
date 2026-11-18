@@ -26,7 +26,7 @@ export class InputHost {
   // iOS reports the selection as 0,0 for a moment after focus, so selection changes wait a frame.
   private settling = false;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly listeners: [EventTarget, string, EventListener][] = [];
+  private readonly listeners: [EventTarget, string, EventListener, boolean][] = [];
 
   constructor(
     root: HTMLElement,
@@ -51,6 +51,19 @@ export class InputHost {
       }
       this.session.beforeInput(this.state());
     });
+    // WebKit aims a shake undo at the field the user last typed in, even while this textarea has the focus.
+    this.on(
+      document,
+      'beforeinput',
+      (e) => {
+        const type = (e as InputEvent).inputType;
+        if (type !== 'historyUndo' && type !== 'historyRedo') return;
+        if (e.target === ta || document.activeElement !== ta) return;
+        e.preventDefault();
+        this.hooks.history(type === 'historyUndo');
+      },
+      true,
+    );
     this.on(ta, 'input', (e) => {
       const ie = e as InputEvent;
       this.write(
@@ -147,7 +160,8 @@ export class InputHost {
 
   destroy(): void {
     clearTimeout(this.settleTimer);
-    for (const [target, type, fn] of this.listeners) target.removeEventListener(type, fn);
+    for (const [target, type, fn, capture] of this.listeners)
+      target.removeEventListener(type, fn, capture);
     this.textarea.remove();
   }
 
@@ -169,8 +183,8 @@ export class InputHost {
     e.preventDefault();
   }
 
-  private on(target: EventTarget, type: string, fn: EventListener): void {
-    target.addEventListener(type, fn);
-    this.listeners.push([target, type, fn]);
+  private on(target: EventTarget, type: string, fn: EventListener, capture = false): void {
+    target.addEventListener(type, fn, capture);
+    this.listeners.push([target, type, fn, capture]);
   }
 }
