@@ -1030,6 +1030,26 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a hidden tab finishes a first parse', async () => {
+      const { page, errors } = await open();
+      const parsed = await page.evaluate(async () => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        window.requestAnimationFrame = () => 0;
+        const { EditorView, loadCore } = window.codepad;
+        const v = new EditorView(document.getElementById('a'), await loadCore(), 'let x = 1;\n');
+        v.setLanguage('javascript');
+        const end = performance.now() + 3000;
+        while (performance.now() < end) {
+          if (v.core.snapshot !== 0) return true;
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        return false;
+      });
+      assert.equal(parsed, true);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('findNext on a destroyed view resolves null', async () => {
       const { page, errors } = await open();
       await editor(page, 'a', 'one two one');

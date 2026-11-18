@@ -62,9 +62,19 @@ export function registerView(view: View): () => void {
 
 // One shared frame: every view draws, then the engine runs after the paint unless a view is urgent.
 export function requestPump(): void {
+  // A hidden tab gets no frames, so the engine starts its queued work on posted tasks.
+  if (tabHidden()) postEngine();
+  requestFrame();
+}
+
+function requestFrame(): void {
   if (scheduled) return;
   scheduled = true;
   requestAnimationFrame(frame);
+}
+
+function tabHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
 }
 
 function frame(): void {
@@ -160,8 +170,9 @@ function runEngine(): void {
     if (entry.task.step(Math.max(1, budget))) left++;
   }
   if (probe) probe.tasks.push(performance.now() - start);
-  if ([...views].some((v) => v.pending())) requestPump();
+  if ([...views].some((v) => v.pending())) requestFrame();
   if (left === 0) return;
-  if (performance.now() - lastFrame < ENGINE_BEFORE_FRAME_MS) postEngine();
-  else requestPump();
+  // Without frames there is no paint to wait for.
+  if (performance.now() - lastFrame < ENGINE_BEFORE_FRAME_MS || tabHidden()) postEngine();
+  else requestFrame();
 }
