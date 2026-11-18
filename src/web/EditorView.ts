@@ -209,6 +209,8 @@ export class EditorView {
   private placedAt = '';
   private baseline = 0;
   private drawnWindow = { first: 0, last: -1 };
+  // The scroller's position as the draw last read or wrote it.
+  private readonly shownScroll = { x: 0, y: 0 };
   private drawnGaps: GapRect[] = [];
   private reportedGaps = '[]';
   private readonly selectionLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
@@ -1498,14 +1500,26 @@ export class EditorView {
 
   // The scroll the core draws at: the editor's own, or with scrolling off where the page shows the editor.
   private scrollPosition(): [number, number] {
-    if (this.o.scrollEnabled) return [this.scroller.scrollLeft, this.scroller.scrollTop];
+    this.shownScroll.x = this.scroller.scrollLeft;
+    if (this.o.scrollEnabled) {
+      this.shownScroll.y = this.scroller.scrollTop;
+      return [this.shownScroll.x, this.shownScroll.y];
+    }
     const top = this.root.getBoundingClientRect().top;
-    return [this.scroller.scrollLeft, Math.max(0, Math.round(-top))];
+    return [this.shownScroll.x, Math.max(0, Math.round(-top))];
   }
 
+  // A scroll write lays the page out at once, so an axis the draw did not move is left alone.
   private syncScroll(): void {
-    if (this.o.scrollEnabled) this.scroller.scrollTop = this.layout.scrollY;
-    this.scroller.scrollLeft = this.layout.scrollX;
+    const { scrollX: x, scrollY: y } = this.layout;
+    if (this.o.scrollEnabled && y !== this.shownScroll.y) {
+      this.scroller.scrollTop = y;
+      this.shownScroll.y = y;
+    }
+    if (x !== this.shownScroll.x) {
+      this.scroller.scrollLeft = x;
+      this.shownScroll.x = x;
+    }
   }
 
   private snapshotInfo(snapshot: number): { revision: number; basedOn: number } {
