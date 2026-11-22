@@ -573,10 +573,17 @@ export class EditorView {
   }
 
   private showInsertion(): void {
-    clearTimeout(this.insertionTimer);
     this.insertionShown = true;
-    this.insertionTimer = setTimeout(() => this.hideInsertion(), INSERTION_HANDLE_MS);
+    this.fadeInsertionLater();
     this.invalidate();
+  }
+
+  // The handle fades 4 s on, but not while its menu is open: the menu stands under it and would jump up.
+  private fadeInsertionLater(): void {
+    clearTimeout(this.insertionTimer);
+    this.insertionTimer = setTimeout(() => {
+      if (!this.menu.shown) this.hideInsertion();
+    }, INSERTION_HANDLE_MS);
   }
 
   private hideInsertion(): void {
@@ -622,6 +629,7 @@ export class EditorView {
     if (!this.menu.shown) return;
     this.menu.hide();
     this.menuAt = null;
+    if (this.insertionShown) this.fadeInsertionLater();
   }
 
   // The menu's anchor in page coordinates: a right click's pointer, else the ends in view and, as Android, the handles under them.

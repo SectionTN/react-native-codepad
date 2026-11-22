@@ -870,6 +870,26 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('the insertion handle stays while its menu is open, so the menu stays put', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      const tip = (await tips(page, 'a')).insertion;
+      await tap(page, 'a', { x: tip.x, y: tip.y + 10 });
+      const before = (await menuOf(page))?.box;
+      await page.waitForTimeout(4200);
+      await settle(page);
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
+      assert.deepEqual((await menuOf(page))?.box, before);
+      // Once the menu closes, the handle fades 4 s later.
+      await page.evaluate(() => window.views.a.blur());
+      await page.waitForTimeout(4200);
+      await settle(page);
+      assert.equal(await menuOf(page), null);
+      assert.deepEqual(await tips(page, 'a'), {});
+      await page.close();
+    });
+
     test('readOnly shows only Copy and Select all and the textarea stays readonly', async () => {
       const { page } = await open();
       await editor(page, 'a', 'alpha beta gamma', { readOnly: true });
