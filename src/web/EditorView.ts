@@ -14,7 +14,13 @@ import { chunksOf } from './chunks';
 import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
 import type { CoreModule } from './core/module';
-import { measureBaseline, solidTop, waveAmplitude, wavePath } from './decorations';
+import {
+  measureBaseline,
+  measureTextBox,
+  type UnderlineLink,
+  underlineLayer,
+  underlinePieces,
+} from './decorations';
 import { EditMenu } from './EditMenu';
 import { type DecodedFrame, decodeFrame } from './frame';
 import { HANDLE_HEIGHT, type HandleEnds, Handles } from './Handles';
@@ -90,7 +96,6 @@ export const DEFAULT_OPTIONS: ViewOptions = {
 
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 const SNAPSHOT_INFO_INTS = 7;
-const SVG = 'http://www.w3.org/2000/svg';
 // How long an animated scrollToLine runs, as ScrollController.kt.
 const LINE_SCROLL_MS = 250;
 // How long the insertion handle shows after a tap, as Android.
@@ -128,6 +133,8 @@ type Entry = {
   text: string;
   // Edited since its last draw: the element is reused, but the frame reads the line again.
   stale?: boolean;
+  // The underlines painted into it, as described by underlinesByLine.
+  underlines: string;
 };
 
 // One layer's marks on a line, in a box placed where the line is, kept while the line and its marks stay the same.
@@ -135,10 +142,19 @@ type LineMarks = { line: number; desc: string; box: HTMLElement };
 
 // One run of a painted line: key is empty for bare text, else the span's resolved style.
 type PaintRun = { key: string; text: string; style: CssTokenStyle | null };
-type PaintedRun = { key: string; parts: Text[] };
+// A painted run with the underline spans it sits in, keyed by their ids and looks.
+type PaintPiece = PaintRun & { chain?: UnderlineLink<LineUnderline>[]; mark?: string };
+type PaintedRun = { key: string; mark: string; parts: Text[] };
 
 // An underline's part on one line, as columns of that line.
 type LineUnderline = { d: Extract<Decoration, { kind: 'underline' }>; a: number; b: number };
+
+// The underlines on each drawn line, with a description that changes when what a line paints does.
+type LineUnderlines = {
+  key: string;
+  lines: Map<number, LineUnderline[]>;
+  descs: Map<number, string>;
+};
 
 // The edited line's previous spans moved along an edit that stayed inside it, kept until a parse lands.
 type Kept = { line: number; revision: number; spans: Int32Array | null; tail: Int32Array | null };
@@ -202,9 +218,8 @@ export class EditorView {
   });
   readonly session: WebInputSession;
   private readonly input: InputHost;
-  // The app's line backgrounds over the active line, and its underlines under the text.
+  // The app's line backgrounds over the active line. Underlines are painted with the text.
   private readonly lineBackgroundLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
-  private readonly underlineLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
   // Search matches under the selection, the selected match in the active color.
   private readonly matchLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
   private readonly bracketLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
@@ -218,16 +233,14 @@ export class EditorView {
   };
   private readonly matchMarks = new Map<Entry, LineMarks>();
   private readonly search: SearchController;
-  private readonly underlineMarks = new Map<Entry, LineMarks>();
-  private underlines: { key: string; lines: Map<number, LineUnderline[]> } = {
-    key: '',
-    lines: new Map(),
-  };
+  private underlines: LineUnderlines = { key: '', lines: new Map(), descs: new Map() };
   private readonly backgroundEls: HTMLElement[] = [];
   // Bumped when the theme, the font or the text's place changes, so every overlay is planned again.
   private overlayVersion = 0;
   private placedAt = '';
   private baseline = 0;
+  // A text span's box in its row, where underline backgrounds are placed from.
+  private textBox = { top: 0, bottom: 0 };
   private drawnWindow = { first: 0, last: -1 };
   // The scroller's position as the draw last read or wrote it.
   private readonly shownScroll = { x: 0, y: 0 };
@@ -304,7 +317,6 @@ export class EditorView {
       this.matchLayer,
       this.bracketLayer,
       this.selectionLayer,
-      this.underlineLayer,
       this.placeholderEl,
       this.composingLayer,
       this.caretEl,
@@ -1019,16 +1031,25 @@ export class EditorView {
     return out;
   }
 
-  // The page boxes of columns a to b of a drawn line.
+  // The page boxes of columns a to b of a drawn line, read per text node so an underline span's padded box is left out.
   private columnRects(entry: Entry, a: number, b: number): DOMRect[] {
     const range = document.createRange();
-    const [sn, so] = textPoint(entry.el, a);
-    const [en, eo] = textPoint(entry.el, b);
-    range.setStart(sn, so);
-    range.setEnd(en, eo);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+    const rects: DOMRect[] = [];
+    for (const { node, at } of textRuns(entry.el)) {
+      const end = at + node.data.length;
+      if (end <= a || at >= b) continue;
+      range.setStart(node, Math.max(a, at) - at);
+      range.setEnd(node, Math.min(b, end) - at);
+      for (const r of range.getClientRects()) if (r.width > 0) rects.push(r);
+    }
     // An empty part of a line inside the selection still shows a little.
-    if (rects.length === 0) rects.push(range.getBoundingClientRect());
+    if (rects.length === 0) {
+      const [sn, so] = textPoint(entry.el, a);
+      const [en, eo] = textPoint(entry.el, b);
+      range.setStart(sn, so);
+      range.setEnd(en, eo);
+      rects.push(range.getBoundingClientRect());
+    }
     return rects;
   }
 
@@ -1305,7 +1326,7 @@ export class EditorView {
     return this.drawnGaps.some((g) => y >= g.rect.y && y < g.rect.y + g.rect.height);
   }
 
-  // Reads the underlines' boxes on the lines where they changed and returns the writes, so the draw keeps one read phase.
+  // Plans the line backgrounds and the lines to paint again for their underlines, and returns the writes.
   private planDecorations(): () => void {
     const items = this.core.decorations();
     const { first, last } = this.drawnWindow;
@@ -1321,30 +1342,15 @@ export class EditorView {
         d.color,
       ]);
     }
-    const byLine = this.underlinesByLine(items, first, last);
-    const wanted = new Map<number, string>();
+    // A drawn line whose underlines changed while its text did not is painted again.
+    const { lines, descs } = this.underlinesByLine(items, first, last);
+    const repaint: [Entry, LineUnderline[], string][] = [];
     for (let line = first; line <= last; line++) {
-      const list = byLine.get(line);
-      if (!list) continue;
-      const parts = list.map(
-        (u) => `${u.a},${u.b},${u.d.color},${u.d.style},${u.d.thickness},${u.d.offset}`,
-      );
-      wanted.set(line, `${this.overlayVersion}|${parts.join(';')}`);
+      const entry = this.cache.get(line);
+      if (!entry || entry.stale || !this.attached.has(line)) continue;
+      const desc = descs.get(line) ?? '';
+      if (entry.underlines !== desc) repaint.push([entry, lines.get(line) ?? [], desc]);
     }
-    const writeUnderlines = this.planLines(
-      this.underlineLayer,
-      this.underlineMarks,
-      wanted,
-      (line, entry, lineBox) => {
-        const out: Element[] = [];
-        for (const u of byLine.get(line) ?? []) {
-          for (const r of this.rowSpans(entry, u.a, u.b, lineBox)) {
-            out.push(this.underline(u.d, r.left, r.right, r.top));
-          }
-        }
-        return out;
-      },
-    );
     return () => {
       // Each background keeps its element, so a wider line or a moved one is a style write.
       const els = this.backgroundEls;
@@ -1363,18 +1369,17 @@ export class EditorView {
         put(el, 'height', height);
         put(el, 'background', color);
       });
-      writeUnderlines();
+      for (const [entry, under, desc] of repaint) {
+        this.paint(entry.el, entry.text, entry.spans, under);
+        entry.underlines = desc;
+      }
     };
   }
 
   // The underlines on each drawn line as columns of that line, for the current decorations and text.
-  private underlinesByLine(
-    items: Decoration[],
-    first: number,
-    last: number,
-  ): Map<number, LineUnderline[]> {
+  private underlinesByLine(items: Decoration[], first: number, last: number): LineUnderlines {
     const key = `${this.core.decorationsVersion}:${this.core.revision}:${first}:${last}`;
-    if (key === this.underlines.key) return this.underlines.lines;
+    if (key === this.underlines.key) return this.underlines;
     const lines = new Map<number, LineUnderline[]>();
     for (const d of items) {
       if (d.kind !== 'underline') continue;
@@ -1389,8 +1394,17 @@ export class EditorView {
         else lines.set(line, [{ d, a, b }]);
       }
     }
-    this.underlines = { key, lines };
-    return lines;
+    const descs = new Map<number, string>();
+    for (const [line, list] of lines) {
+      descs.set(
+        line,
+        list
+          .map((u) => `${u.a},${u.b},${u.d.color},${u.d.style},${u.d.thickness},${u.d.offset}`)
+          .join(';'),
+      );
+    }
+    this.underlines = { key, lines, descs };
+    return this.underlines;
   }
 
   // Reads the matches' boxes on the lines where they changed and returns the writes, the selected match in the active color.
@@ -1506,61 +1520,6 @@ export class EditorView {
     const left = rootBox.left + this.layout.textAreaLeft;
     const right = left + this.layout.textAreaWidth;
     return [start + columnEndingAfter(runs, left), start + columnEndingAfter(runs, right) + 1];
-  }
-
-  // Columns a to b of a drawn line merged to one box per row, relative to the line's top left.
-  private rowSpans(
-    entry: Entry,
-    a: number,
-    b: number,
-    lineBox: DOMRect,
-  ): { left: number; right: number; top: number }[] {
-    const rows = new Map<number, { left: number; right: number; top: number }>();
-    for (const r of this.columnRects(entry, a, b)) {
-      if (r.width <= 0) continue;
-      const row = Math.floor((r.top + r.height / 2 - lineBox.top) / this.rowHeight);
-      const left = r.left - lineBox.left;
-      const right = r.right - lineBox.left;
-      const seen = rows.get(row);
-      if (seen) {
-        seen.left = Math.min(seen.left, left);
-        seen.right = Math.max(seen.right, right);
-      } else rows.set(row, { left, right, top: row * this.rowHeight });
-    }
-    return [...rows.values()];
-  }
-
-  // One underline piece on a row, solid as a bar or wavy as a clipped path, as DecorationPainter.kt draws them.
-  private underline(
-    d: Extract<Decoration, { kind: 'underline' }>,
-    left: number,
-    right: number,
-    rowTop: number,
-  ): Element {
-    const thickness = d.thickness ?? 1;
-    const offset = d.offset ?? 2;
-    if (d.style !== 'wavy') {
-      const bar = div(
-        `position:absolute;left:${left}px;top:${solidTop(rowTop, this.baseline, offset)}px;width:${right - left}px;height:${Math.max(1, Math.round(thickness))}px;background:${d.color};`,
-      );
-      bar.dataset.underline = '';
-      return bar;
-    }
-    // The wave's centre sits a thickness below a solid line's top, and the box clips it like native.
-    const pad = waveAmplitude(thickness) + thickness;
-    const centre = rowTop + this.baseline + offset + thickness;
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('width', String(right - left));
-    svg.setAttribute('height', String(2 * pad));
-    svg.style.cssText = `position:absolute;left:${left}px;top:${centre - pad}px;overflow:hidden;`;
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', wavePath(0, right - left, pad, thickness));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', d.color);
-    path.setAttribute('stroke-width', String(thickness));
-    svg.append(path);
-    svg.dataset.underline = '';
-    return svg;
   }
 
   // Scrolls the least that shows the caret, by its line's row while the line is not drawn. True when it scrolled.
@@ -1761,6 +1720,7 @@ export class EditorView {
     if (metrics) {
       this.charWidth = measureChar(this.root);
       this.baseline = measureBaseline(this.root);
+      this.textBox = measureTextBox(this.root);
       this.layout.rowHeight = this.rowHeight;
       this.layout.wrap = o.softWrap;
       this.relayout();
@@ -1901,15 +1861,22 @@ export class EditorView {
     const revision = consistent ? frame.revision : -1;
     const pairs: number[] = [];
     const fresh: [number, Entry][] = [];
+    const under = this.underlinesByLine(this.core.decorations(), frame.first, frame.last);
     for (const run of frame.runs) {
       for (let line = run.lo; line <= run.hi; line++) {
         const data = run.lines[line - run.lo];
         if (!data) continue;
         const entry = this.cache.get(line);
+        const desc = under.descs.get(line) ?? '';
         let spans: Int32Array | null = null;
         if (consistent) {
           spans = data.spans.length > 0 ? data.spans : null;
-          if (entry && entry.text === data.text && sameSpans(entry.spans, spans)) {
+          if (
+            entry &&
+            entry.text === data.text &&
+            sameSpans(entry.spans, spans) &&
+            entry.underlines === desc
+          ) {
             entry.revision = revision;
             entry.stale = false;
             continue;
@@ -1919,10 +1886,10 @@ export class EditorView {
         }
         const el = entry?.el ?? this.makeLine();
         el.dataset.line = String(line);
-        this.paint(el, data.text, spans);
+        this.paint(el, data.text, spans, under.lines.get(line));
         // The width it wraps at, before prepare reads its height.
         el.style.width = this.o.softWrap ? `${this.layout.wrapWidth}px` : '';
-        const next = { el, revision, spans, text: data.text };
+        const next: Entry = { el, revision, spans, text: data.text, underlines: desc };
         this.cache.delete(line);
         this.cache.set(line, next);
         if (!el.isConnected) this.textLayer.append(el);
@@ -2059,31 +2026,45 @@ export class EditorView {
     return div('position:absolute;direction:ltr;');
   }
 
-  // Fills a line element with its text, one span per styled run. Runs that keep their styles only get new text.
-  private paint(el: HTMLDivElement, text: string, spans: Int32Array | null): void {
+  // Fills a line element with its text, one span per styled run, inside a span per underline over it. Runs that keep their styles only get new text.
+  private paint(
+    el: HTMLDivElement,
+    text: string,
+    spans: Int32Array | null,
+    under: LineUnderline[] = [],
+  ): void {
     el.style.whiteSpace = this.o.softWrap ? 'pre-wrap' : 'pre';
     el.style.overflowWrap = this.o.softWrap ? 'anywhere' : 'normal';
-    const runs: PaintRun[] = [];
+    const styled: PaintRun[] = [];
     let at = 0;
     if (spans) {
       for (let i = 0; i + 2 < spans.length; i += 3) {
         const start = Math.max(at, spans[i] as number);
         const end = Math.min(text.length, spans[i + 1] as number);
         if (end <= start) continue;
-        if (start > at) runs.push({ key: '', text: text.slice(at, start), style: null });
+        if (start > at) styled.push({ key: '', text: text.slice(at, start), style: null });
         const style = this.css.token(styleName(this.m, spans[i + 2] as number));
         const key = style ? `s ${style.color} ${style.bold ? 1 : 0}${style.italic ? 1 : 0}` : 's';
-        runs.push({ key, text: text.slice(start, end), style });
+        styled.push({ key, text: text.slice(start, end), style });
         at = end;
       }
     }
-    if (at < text.length) runs.push({ key: '', text: text.slice(at), style: null });
+    if (at < text.length) styled.push({ key: '', text: text.slice(at), style: null });
+    const runs: PaintPiece[] =
+      under.length > 0
+        ? underlinePieces(styled, under).map((p) => ({ ...p, mark: underlineMark(p.chain) }))
+        : styled;
     const pieces = runs.map((run) => chunksOf(run.text));
     const old = this.painted.get(el);
     const same =
       old !== undefined &&
       old.length === runs.length &&
-      old.every((r, i) => r.key === runs[i]?.key && r.parts.length === pieces[i]?.length);
+      old.every((r, i) => {
+        const run = runs[i] as PaintPiece;
+        return (
+          r.key === run.key && r.mark === (run.mark ?? '') && r.parts.length === pieces[i]?.length
+        );
+      });
     if (same) {
       for (let i = 0; i < runs.length; i++) {
         const parts = (old[i] as PaintedRun).parts;
@@ -2097,10 +2078,22 @@ export class EditorView {
     }
     const painted: PaintedRun[] = [];
     el.replaceChildren();
+    // The underline spans open at this piece, outermost first, by the id each piece names.
+    let open: { id: number; span: HTMLSpanElement }[] = [];
     runs.forEach((run, i) => {
       const parts = (pieces[i] as string[]).map((piece) => document.createTextNode(piece));
+      const chain = run.chain ?? [];
+      let keep = 0;
+      while (keep < open.length && open[keep]?.id === chain[keep]?.id) keep++;
+      open = open.slice(0, keep);
+      for (const link of chain.slice(keep)) {
+        const span = this.underlineSpan(link.u);
+        (open.at(-1)?.span ?? el).append(span);
+        open.push({ id: link.id, span });
+      }
+      const host: HTMLElement = open.at(-1)?.span ?? el;
       if (run.key === '') {
-        el.append(...parts);
+        host.append(...parts);
       } else {
         const span = document.createElement('span');
         span.append(...parts);
@@ -2109,11 +2102,35 @@ export class EditorView {
           if (run.style.bold) span.style.fontWeight = 'bold';
           if (run.style.italic) span.style.fontStyle = 'italic';
         }
-        el.append(span);
+        host.append(span);
       }
-      painted.push({ key: run.key, parts });
+      painted.push({ key: run.key, mark: run.mark ?? '', parts });
     });
     this.painted.set(el, painted);
+  }
+
+  // A span drawing one underline as its background. Padding grows its box to reach the line, and each wrapped row starts the wave again, as native.
+  private underlineSpan(u: LineUnderline): HTMLSpanElement {
+    const box = this.textBox;
+    const layer = underlineLayer(
+      u.d.color,
+      u.d.style,
+      u.d.thickness ?? 1,
+      u.d.offset ?? 2,
+      this.baseline,
+      box.top,
+    );
+    const above = Math.max(0, Math.ceil(-layer.top));
+    const below = Math.max(0, Math.ceil(layer.bottom - (box.bottom - box.top)));
+    const span = document.createElement('span');
+    span.dataset.underline = '';
+    // The padding must not take taps from the next line.
+    span.style.cssText = `pointer-events:none;box-decoration-break:clone;-webkit-box-decoration-break:clone;background-repeat:${layer.repeat};background-size:${layer.size};`;
+    span.style.backgroundImage = layer.image;
+    span.style.backgroundPosition = `0 ${layer.top + above}px`;
+    if (above > 0) span.style.paddingTop = `${above}px`;
+    if (below > 0) span.style.paddingBottom = `${below}px`;
+    return span;
   }
 
   // Moves the cache along an edit and keeps the edited line's spans shifted until the parse catches up.
@@ -2196,6 +2213,13 @@ export class EditorView {
     if (line === kept.line + 1) return kept.tail;
     return null;
   }
+}
+
+// The spans a piece sits in by id and look, so a repaint keeps those spans only when both hold.
+function underlineMark(chain: UnderlineLink<LineUnderline>[]): string {
+  return chain
+    .map(({ id, u }) => `${id} ${u.d.color} ${u.d.style} ${u.d.thickness} ${u.d.offset}`)
+    .join(',');
 }
 
 // The non-empty text nodes of a line element with the column each starts at.

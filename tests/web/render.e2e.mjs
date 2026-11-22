@@ -1404,7 +1404,21 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
-    // The box of a line element and the underline bars, relative to the editor's root.
+    // Each underline as drawn, one box per row, relative to the editor's root.
+    const bars = (page, id) =>
+      page.evaluate(async (id) => {
+        await window.codepad.frames(2);
+        const root = document.getElementById(id).firstElementChild.getBoundingClientRect();
+        return window.codepad.underlineBars(id).map((b) => ({
+          ...b,
+          top: b.top - root.top,
+          bottom: b.bottom - root.top,
+          left: b.left - root.left,
+          right: b.right - root.left,
+        }));
+      }, id);
+
+    // The box of a line element, relative to the editor's root.
     const boxes = (page, id, selector) =>
       page.evaluate(
         async ([id, selector]) => {
@@ -1432,22 +1446,30 @@ for (const engine of [chromium, webkit]) {
           -1,
         ),
       );
-      const bars = await boxes(page, 'a', '[data-underline]');
+      const drawn = await bars(page, 'a');
       const [line] = await boxes(page, 'a', '[data-line="0"]');
-      const row = await page.evaluate(() => window.views.a.layout.rowHeight);
-      assert.ok(bars.length >= 2, `${bars.length} bars`);
-      for (const b of bars) {
+      const [row, baseline] = await page.evaluate(() => [
+        window.views.a.layout.rowHeight,
+        window.views.a.baseline,
+      ]);
+      assert.ok(drawn.length >= 2, `${drawn.length} bars`);
+      // The default offset puts the bar 2 px under the baseline on a whole pixel, as native.
+      assert.ok(
+        Math.abs(drawn[0].top - line.top - Math.round(baseline + 2)) < 0.5,
+        JSON.stringify({ bar: drawn[0], line, baseline }),
+      );
+      for (const b of drawn) {
         assert.ok(b.top > line.top && b.bottom <= line.bottom + 1, JSON.stringify({ b, line }));
         assert.ok(
           b.left >= line.left - 1 && b.right <= line.right + 1,
           JSON.stringify({ b, line }),
         );
-        assert.equal(Math.round(b.top - bars[0].top) % row, 0);
+        assert.equal(Math.round(b.top - drawn[0].top) % row, 0);
       }
       await page.close();
     });
 
-    test('a wavy underline draws one path per row clipped to its range', async () => {
+    test('a wavy underline draws one wave across its range', async () => {
       const { page } = await open();
       await editor(page, 'a', 'let total = 1');
       await page.evaluate(() =>
@@ -1456,23 +1478,61 @@ for (const engine of [chromium, webkit]) {
           -1,
         ),
       );
-      const [wave] = await boxes(page, 'a', 'svg[data-underline]');
-      const width = await page.evaluate(() => {
-        const el = document.querySelector('#a [data-line="0"]');
-        const range = document.createRange();
-        range.setStart(el.firstChild, 4);
-        range.setEnd(el.firstChild, 9);
-        return range.getBoundingClientRect().width;
-      });
-      assert.ok(wave, 'no wave');
+      // The width of columns a to b of line 0, and the line's top and baseline, from the text itself.
+      const text = (a, b) =>
+        page.evaluate(
+          ([a, b]) => {
+            const el = document.querySelector('#a [data-line="0"]');
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            let at = 0;
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              if (a >= at && a <= at + n.data.length) range.setStart(n, a - at);
+              if (b >= at && b <= at + n.data.length) range.setEnd(n, b - at);
+              at += n.data.length;
+            }
+            const root = document.getElementById('a').firstElementChild.getBoundingClientRect();
+            return {
+              width: range.getBoundingClientRect().width,
+              top: el.getBoundingClientRect().top - root.top,
+              baseline: window.views.a.baseline,
+            };
+          },
+          [a, b],
+        );
+      let drawn = await bars(page, 'a');
+      let range = await text(4, 9);
+      assert.equal(drawn.length, 1, JSON.stringify(drawn));
+      assert.ok(drawn[0].wavy, 'not a wave');
       assert.ok(
-        Math.abs(wave.right - wave.left - width) <= 1,
-        `${wave.right - wave.left} for ${width}`,
+        Math.abs(drawn[0].width - range.width) <= 1,
+        `${drawn[0].width} for ${range.width}`,
       );
-      assert.equal(
-        await page.evaluate(() => document.querySelectorAll('#a svg[data-underline] path').length),
-        1,
+      // One wavelength of the native wave at thickness 1, its box from a thickness below the bar's top less the swing and the stroke.
+      assert.equal(drawn[0].wavelength, 4.375);
+      assert.ok(
+        Math.abs(drawn[0].top - range.top - (range.baseline + 2 + 1 - 1.875)) < 0.5,
+        JSON.stringify({ bar: drawn[0], range }),
       );
+      // A short solid underline inside a long wavy one leaves the wave in one piece.
+      await page.evaluate(() =>
+        window.views.a.setDecorations(
+          [
+            { kind: 'underline', range: { start: 0, end: 13 }, color: 'blue', style: 'wavy' },
+            { kind: 'underline', range: { start: 4, end: 9 }, color: 'red' },
+          ],
+          -1,
+        ),
+      );
+      drawn = await bars(page, 'a');
+      range = await text(0, 13);
+      const waves = drawn.filter((b) => b.wavy);
+      assert.equal(waves.length, 1, JSON.stringify(drawn));
+      assert.ok(
+        Math.abs(waves[0].width - range.width) <= 1,
+        `${waves[0].width} for ${range.width}`,
+      );
+      assert.equal(drawn.length, 2, JSON.stringify(drawn));
       await page.close();
     });
 
@@ -1496,6 +1556,121 @@ for (const engine of [chromium, webkit]) {
         return n;
       });
       assert.ok(calls < 5000, `lineStart calls ${calls}`);
+      await page.close();
+    });
+
+    test('a typed letter on an underlined line adds no underline element outside its line', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'let total = 1\nlet count = 2');
+      const seen = await page.evaluate(async () => {
+        const v = window.views.a;
+        v.setDecorations(
+          [
+            { kind: 'underline', range: { start: 4, end: 9 }, color: '#ff0000' },
+            { kind: 'underline', range: { start: 18, end: 23 }, color: '#0000ff', style: 'wavy' },
+          ],
+          v.core.revision,
+        );
+        await window.codepad.frames(2);
+        const outside = [];
+        const observer = new MutationObserver((list) => {
+          for (const m of list) {
+            for (const n of m.addedNodes) {
+              if (n.nodeType !== 1 || n.closest('[data-line]')) continue;
+              if (n.matches('[data-underline]') || n.querySelector('[data-underline]'))
+                outside.push(n.outerHTML.slice(0, 60));
+            }
+          }
+        });
+        observer.observe(document.getElementById('a'), { childList: true, subtree: true });
+        v.apply(() => v.core.replace(0, 0, 'x'));
+        await window.codepad.frames(2);
+        observer.disconnect();
+        return {
+          outside,
+          inLines: document.querySelectorAll('#a [data-line] [data-underline]').length,
+        };
+      });
+      assert.deepEqual(seen, { outside: [], inLines: 2 });
+      await page.close();
+    });
+
+    test('a selection over an underlined word draws every box the height of the text', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'let total = 1');
+      const bottoms = await page.evaluate(async () => {
+        const v = window.views.a;
+        const underline = { start: 4, end: 9 };
+        v.setDecorations(
+          [{ kind: 'underline', range: underline, color: '#0000ff', style: 'wavy', thickness: 2 }],
+          v.core.revision,
+        );
+        await window.codepad.frames(2);
+        v.apply(() => v.core.setSelection(0, 13));
+        await window.codepad.frames(2);
+        return [...document.querySelectorAll('#a [data-selection] > div')].map(
+          (d) => d.getBoundingClientRect().bottom,
+        );
+      });
+      assert.ok(bottoms.length > 0, 'no selection');
+      assert.ok(
+        Math.max(...bottoms) - Math.min(...bottoms) < 0.5,
+        `selection bottoms ${bottoms.join(', ')}`,
+      );
+      await page.close();
+    });
+
+    test('a tap at the top of a line under a low underline lands on that line', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'aaaa\nbbbb');
+      const offset = await page.evaluate(async () => {
+        const v = window.views.a;
+        v.setDecorations(
+          [
+            {
+              kind: 'underline',
+              range: { start: 0, end: 4 },
+              color: '#0000ff',
+              style: 'wavy',
+              thickness: 3,
+              offset: 6,
+            },
+          ],
+          v.core.revision,
+        );
+        await window.codepad.frames(2);
+        // The upper line painted last, as a line scrolled in from above is, so its box lies over the next.
+        const upper = document.querySelector('#a [data-line="0"]');
+        upper.parentElement.append(upper);
+        const lower = document.querySelector('#a [data-line="1"]').getBoundingClientRect();
+        return v.textOffsetAt(lower.left + 12, lower.top + 1);
+      });
+      assert.ok(offset >= 5, `offset ${offset}`);
+      await page.close();
+    });
+
+    test('a tap inside an underlined word puts the caret there', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'let total = 1');
+      await page.evaluate(async () => {
+        const v = window.views.a;
+        v.setDecorations(
+          [
+            { kind: 'underline', range: { start: 4, end: 9 }, color: '#ff0000', style: 'wavy' },
+            { kind: 'underline', range: { start: 6, end: 8 }, color: '#0000ff' },
+          ],
+          v.core.revision,
+        );
+        await window.codepad.frames(2);
+      });
+      for (const column of [5, 7]) {
+        await clickAt(page, 'a', 0, column);
+        const head = await page.evaluate(async () => {
+          await window.codepad.frames(2);
+          return window.views.a.core.selection.head;
+        });
+        assert.equal(head, column);
+      }
       await page.close();
     });
 
@@ -1852,7 +2027,7 @@ for (const engine of [chromium, webkit]) {
         const off = () => {
           const match = document.querySelector('#a [data-match]').getBoundingClientRect();
           const bracket = document.querySelector('#a [data-bracket]').getBoundingClientRect();
-          const line = document.querySelector('#a [data-underline]').getBoundingClientRect();
+          const [line] = window.codepad.underlineBars('a');
           const ab = textBox(1, 3);
           const open = textBox(0, 1);
           const under = textBox(5, 7);
@@ -1909,7 +2084,7 @@ for (const engine of [chromium, webkit]) {
         const marks = (s) =>
           [...document.querySelectorAll(`#a ${s}`)].map((m) => m.getBoundingClientRect());
         const matches = marks('[data-match]');
-        const unders = marks('[data-underline]');
+        const unders = window.codepad.underlineBars('a');
         let missing = 0;
         let wantMatches = 0;
         let wantUnders = 0;
@@ -1977,7 +2152,8 @@ for (const engine of [chromium, webkit]) {
         await window.codepad.frames(3);
         return [before.length, all().filter((m) => m.__kept).length];
       });
-      assert.deepEqual(kept, [18, 15]);
+      // The edited line's matches move with its text. Its underline is painted with the text and stays.
+      assert.deepEqual(kept, [18, 16]);
       assert.deepEqual(await marksOnText(page), ON_TEXT);
       await page.close();
     });

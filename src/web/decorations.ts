@@ -23,9 +23,104 @@ export function wavePath(left: number, right: number, centre: number, thickness:
   return d;
 }
 
-// The top of a solid underline: offset below the baseline, on a whole pixel like a browser draws it.
-export function solidTop(rowTop: number, baseline: number, offset: number): number {
-  return Math.round(rowTop + baseline + offset);
+// The top of a solid underline below its row's top: offset below the baseline, on a whole pixel like a browser draws it.
+export function solidTop(baseline: number, offset: number): number {
+  return Math.round(baseline + offset);
+}
+
+// One underline drawn as a background layer of the span over its text, placed from the span's top.
+export type UnderlineLayer = {
+  image: string;
+  size: string;
+  position: string;
+  repeat: string;
+  // Where the layer starts and ends below the span's top, so the span can grow its box to show it.
+  top: number;
+  bottom: number;
+};
+
+export function underlineLayer(
+  color: string,
+  style: 'solid' | 'wavy' | undefined,
+  thickness: number,
+  offset: number,
+  baseline: number,
+  boxTop: number,
+): UnderlineLayer {
+  if (style !== 'wavy') {
+    const height = Math.max(1, Math.round(thickness));
+    const y = solidTop(baseline, offset) - boxTop;
+    return {
+      image: `linear-gradient(${color},${color})`,
+      size: `100% ${height}px`,
+      position: `0 ${y}px`,
+      repeat: 'no-repeat',
+      top: y,
+      bottom: y + height,
+    };
+  }
+  // One wavelength per tile, its centre a thickness below a solid line's top as native draws it.
+  const pad = waveAmplitude(thickness) + thickness;
+  const period = 2 * waveHalf(thickness);
+  const top = baseline + offset + thickness - pad - boxTop;
+  const path = wavePath(0, period, pad, thickness);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${period}" height="${2 * pad}"><path d="${path}" fill="none" stroke="${color}" stroke-width="${thickness}"/></svg>`;
+  return {
+    image: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
+    size: `${period}px ${2 * pad}px`,
+    position: `0 ${top}px`,
+    repeat: 'repeat-x',
+    top,
+    bottom: top + 2 * pad,
+  };
+}
+
+// An underline span a piece sits in. Pieces with the same id share one span.
+export type UnderlineLink<U> = { id: number; u: U };
+
+// Runs cut at every underline edge, each with the underline spans it sits in, outermost first. An underline stays one span while the ones inside it close first, so its wave keeps its phase. A partial overlap reopens the one that goes on.
+export function underlinePieces<R extends { text: string }, U extends { a: number; b: number }>(
+  runs: R[],
+  under: U[],
+): (R & { chain: UnderlineLink<U>[] })[] {
+  const cuts = [...new Set(under.flatMap((u) => [u.a, u.b]))].sort((x, y) => x - y);
+  const out: (R & { chain: UnderlineLink<U>[] })[] = [];
+  let open: UnderlineLink<U>[] = [];
+  let next = 0;
+  let at = 0;
+  for (const run of runs) {
+    const end = at + run.text.length;
+    let from = at;
+    for (const to of [...cuts.filter((c) => c > at && c < end), end]) {
+      const over = under.filter((u) => u.a < to && u.b > from);
+      let keep = 0;
+      while (keep < open.length && over.includes((open[keep] as UnderlineLink<U>).u)) keep++;
+      open = open.slice(0, keep);
+      // The longer ones open outside, and the same text nests in list order so the later one draws on top.
+      const opening = over
+        .filter((u) => !open.some((l) => l.u === u))
+        .sort((x, y) => y.b - x.b || under.indexOf(x) - under.indexOf(y));
+      for (const u of opening) open.push({ id: next++, u });
+      out.push({ ...run, text: run.text.slice(from - at, to - at), chain: open });
+      from = to;
+    }
+    at = end;
+  }
+  return out;
+}
+
+// A span's box in a row, from the row's top: the area an inline background paints in.
+export function measureTextBox(root: HTMLElement): { top: number; bottom: number } {
+  const line = document.createElement('div');
+  line.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;';
+  const span = document.createElement('span');
+  span.textContent = '0';
+  line.append(span);
+  root.append(line);
+  const top = line.getBoundingClientRect().top;
+  const box = span.getBoundingClientRect();
+  line.remove();
+  return { top: box.top - top, bottom: box.bottom - top };
 }
 
 // From a row's top to its text baseline, in the root's font and line height.

@@ -42,7 +42,34 @@
         const boxes = lineBoxes(id);
         return boxes.slice(1).filter((b, i) => b.top < boxes[i].bottom - 0.5).length;
       }
-      window.codepad = { EditorView, ensureLanguage, frames, githubLight, loadCore, overlaps, until };
+      // Each underline under a host as drawn: one page box per row its span covers, from the span's background.
+      function underlineBars(id) {
+        return [...document.querySelectorAll(`#${id} [data-underline]`)].flatMap((span) => {
+          const style = getComputedStyle(span);
+          const y = Number.parseFloat(style.backgroundPositionY);
+          const [width, height] = style.backgroundSize.split(' ').map(Number.parseFloat);
+          const wavy = style.backgroundImage.includes('svg');
+          return [...span.getClientRects()].map((r) => ({
+            left: r.left,
+            right: r.right,
+            width: r.width,
+            top: r.top + y,
+            bottom: r.top + y + height,
+            wavy,
+            wavelength: wavy ? width : 0,
+          }));
+        });
+      }
+      window.codepad = {
+        EditorView,
+        ensureLanguage,
+        frames,
+        githubLight,
+        loadCore,
+        overlaps,
+        underlineBars,
+        until,
+      };
       window.ready = true;
     </script>
   </body>
