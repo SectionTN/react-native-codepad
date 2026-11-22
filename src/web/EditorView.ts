@@ -2022,8 +2022,9 @@ export class EditorView {
     }
   }
 
+  // An empty line keeps a row of height, so a tap on it hits it and not the nearest text.
   private makeLine(): HTMLDivElement {
-    return div('position:absolute;direction:ltr;');
+    return div(`position:absolute;direction:ltr;min-height:${this.rowHeight}px;`);
   }
 
   // Fills a line element with its text, one span per styled run, inside a span per underline over it. Runs that keep their styles only get new text.

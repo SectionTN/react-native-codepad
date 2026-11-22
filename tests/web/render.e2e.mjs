@@ -1649,6 +1649,29 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a click on an empty line puts the caret on it', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'import re\n\nTOKEN = 1\n\n\nend');
+      for (const line of [1, 3, 4]) {
+        const { x, y } = await page.evaluate((line) => {
+          const v = window.views.a;
+          const first = document.querySelector('#a [data-line="0"]').getBoundingClientRect();
+          return {
+            x: first.left + 40,
+            y: first.top + v.layout.rowHeight * (line + 0.5),
+          };
+        }, line);
+        await page.mouse.click(x, y);
+        const head = await page.evaluate(async () => {
+          await window.codepad.frames(2);
+          const v = window.views.a;
+          return v.core.lineAt(v.core.selection.head);
+        });
+        assert.equal(head, line);
+      }
+      await page.close();
+    });
+
     test('a tap inside an underlined word puts the caret there', async () => {
       const { page } = await open();
       await editor(page, 'a', 'let total = 1');
