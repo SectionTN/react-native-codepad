@@ -43,7 +43,7 @@ export class PointerHost {
   // The touch or pen pointer the machine follows.
   private touchId = -1;
   private wordAnchor: Span = { start: 0, end: 0 };
-  // Set by a tap or a long press, so the release focuses inside a user gesture and the keyboard opens.
+  // Set by a tap, a long press or a handle press, so the release focuses inside a user gesture and the keyboard opens.
   private focusOnUp = false;
   private longPressTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly gestures: GestureMachine;

@@ -8,7 +8,7 @@ export type MenuActions = {
   copy(): void;
   paste(): void;
   selectAll(): void;
-  // Runs whatever closed the menu: an item, the editor, or another editor's menu opening.
+  // Runs whenever the menu closes, whatever closed it: an item, the editor, or another editor's menu.
   hidden(): void;
 };
 
