@@ -520,7 +520,7 @@ for (const engine of [chromium, webkit]) {
       assert.equal(await page.evaluate(() => window.views.a.core.selection.head), edge + 2);
       await clickAt(page, 'a', 0, edge - 2);
       assert.equal(await page.evaluate(() => window.views.a.core.selection.head), edge - 2);
-      const { painted, expected } = await page.evaluate(async (edge) => {
+      const { painted, pieces, expected } = await page.evaluate(async (edge) => {
         const v = window.views.a;
         v.apply(() => v.core.setSelection(edge - 3, edge + 3));
         await window.codepad.frames(2);
@@ -533,12 +533,14 @@ for (const engine of [chromium, webkit]) {
         range.setEnd(first, 6);
         return {
           painted: widths.reduce((a, b) => a + b, 0),
+          pieces: widths.length,
           expected: range.getBoundingClientRect().width,
         };
       }, edge);
+      // WebKit on Linux rounds each piece's rect out to whole pixels, so every piece may add one.
       assert.ok(
-        Math.abs(painted - expected) < 2,
-        `selection ${painted} px, six columns ${expected} px`,
+        Math.abs(painted - expected) < 1 + pieces,
+        `selection ${painted} px in ${pieces} pieces, six columns ${expected} px`,
       );
       await page.close();
     });
