@@ -113,6 +113,7 @@ try {
   if (desktop !== null) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   const probe = await page.evaluate(() => globalThis.__codepadProbe);
   const stats = (list) => {
+    if (list.length === 0) return 'none';
     const sorted = [...list].sort((a, b) => a - b);
     const mean = list.reduce((a, b) => a + b, 0) / Math.max(1, list.length);
     return `mean ${ms(mean)}, p50 ${ms(pct(sorted, 0.5))}, p95 ${ms(pct(sorted, 0.95))}, max ${ms(sorted.at(-1) ?? 0)}`;
