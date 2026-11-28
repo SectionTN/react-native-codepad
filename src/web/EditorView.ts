@@ -370,6 +370,7 @@ export class EditorView {
       endHandleDrag: () => {
         this.handleDrag = null;
         this.handles.dragging = false;
+        if (this.insertionShown) this.fadeInsertionLater();
         this.showMenu();
       },
       showMenu: (at) => this.showMenu(at),
@@ -390,10 +391,6 @@ export class EditorView {
       },
       paste: () => this.clipboardFailed(this.pasteClipboard()),
       selectAll: () => this.apply(() => this.core.selectAll()),
-      hidden: () => {
-        this.menuAt = null;
-        if (this.insertionShown) this.fadeInsertionLater();
-      },
     });
     this.handles = new Handles(this.textLayer);
     // The browser keeps panning and pinch zoom, the editor takes taps and long presses.
@@ -597,12 +594,10 @@ export class EditorView {
     this.invalidate();
   }
 
-  // The handle fades 4 s on, but not while its menu is open: the menu stands under it and would jump up.
+  // The handle fades 4 s after the last touch on it, menu open or not, as Android does.
   private fadeInsertionLater(): void {
     clearTimeout(this.insertionTimer);
-    this.insertionTimer = setTimeout(() => {
-      if (!this.menu.shown) this.hideInsertion();
-    }, INSERTION_HANDLE_MS);
+    this.insertionTimer = setTimeout(() => this.hideInsertion(), INSERTION_HANDLE_MS);
   }
 
   private hideInsertion(): void {
@@ -616,6 +611,8 @@ export class EditorView {
   private handleAt(x: number, y: number): HandleKind | null {
     const kind = this.handles.hit(x, y);
     if (!kind) return null;
+    // A handle under a finger never fades. Its 4 s start again when the drag ends.
+    if (kind === 'insertion') clearTimeout(this.insertionTimer);
     const { anchor, head } = this.core.selection;
     const fixed = kind === 'start' ? Math.max(anchor, head) : Math.min(anchor, head);
     this.handleDrag = { dy: y - this.handles.top(kind), fixed };
@@ -648,7 +645,7 @@ export class EditorView {
     this.menu.hide();
   }
 
-  // The menu's anchor in page coordinates: a right click's pointer, else the ends in view and, as Android, the handles under them.
+  // The menu's anchor in page coordinates: a right click's pointer, else the ends in view and, as Android, room for their handles even once faded.
   private menuAnchor(from: number, to: number, rootBox: DOMRect, handles: boolean): Rect | null {
     if (this.menuAt) return { ...this.menuAt, width: 0, height: 0 };
     const view = this.visibleBox();
@@ -715,9 +712,14 @@ export class EditorView {
     action.catch((e) => console.warn('[codepad]', e));
   }
 
+  // Whether the ends take handles, drawn or faded: after a touch, while the editor has the focus or the finger.
+  private touchHandles(): boolean {
+    return this.touchMode && (this.input.focused || this.pointer.holdsTouch);
+  }
+
   // The handles a touch shows, each at its end's row in the text layer, read before the draw writes.
   private handleEnds(from: number, to: number, rootBox: DOMRect, layer: DOMRect): HandleEnds {
-    if (!this.touchMode || !(this.input.focused || this.pointer.holdsTouch)) return {};
+    if (!this.touchHandles()) return {};
     if (from === to && !this.insertionShown) return {};
     const view = this.visibleBox();
     const at = (offset: number): Rect | undefined => {
@@ -995,8 +997,9 @@ export class EditorView {
     const writeMatches = this.planMatches(rootBox, from, to);
     const writeBrackets = this.planBrackets();
     const ends = this.handleEnds(from, to, rootBox, box);
-    const shownHandles = Object.values(ends).some(Boolean);
-    const menuAnchor = this.menu.shown ? this.menuAnchor(from, to, rootBox, shownHandles) : null;
+    const menuAnchor = this.menu.shown
+      ? this.menuAnchor(from, to, rootBox, this.touchHandles())
+      : null;
     const menuArea = this.menu.shown ? this.menuArea(rootBox) : null;
     const layout = this.layout;
     const handleArea = {

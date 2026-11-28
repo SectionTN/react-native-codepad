@@ -8,8 +8,6 @@ export type MenuActions = {
   copy(): void;
   paste(): void;
   selectAll(): void;
-  // Runs whenever the menu closes, whatever closed it: an item, the editor, or another editor's menu.
-  hidden(): void;
 };
 
 export type MenuTheme = { background: string; foreground: string; border: string };
@@ -31,7 +29,7 @@ export class EditMenu {
   private size = { width: 0, height: 0 };
   private themed = '';
 
-  constructor(private readonly actions: MenuActions) {
+  constructor(actions: MenuActions) {
     this.items = [
       { label: 'Cut', enabled: () => actions.canCut(), run: () => actions.cut(), keepsMenu: false },
       {
@@ -77,11 +75,9 @@ export class EditMenu {
   }
 
   hide(): void {
-    const was = this.isShown;
     this.isShown = false;
     if (active === this) active = null;
     this.el.style.display = 'none';
-    if (was) this.actions.hidden();
   }
 
   // Places the menu above the anchor, or below when the visible area has no room above. Both in page coordinates.

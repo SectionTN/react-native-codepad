@@ -1018,25 +1018,26 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
-    test('the insertion handle stays while its menu is open, so the menu stays put', async () => {
+    test('the insertion handle fades 4 s after a touch on it, with its menu open and in place', async () => {
       const { page } = await open();
       await editor(page, 'a', 'alpha beta gamma');
       await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      await page.waitForTimeout(3000);
       const tip = (await tips(page, 'a')).insertion;
-      await tap(page, 'a', { x: tip.x, y: tip.y + 10 });
+      // A finger held still on the handle past its 4 s keeps it, and the release starts the 4 s again.
+      await touch(page, 'a', 'pointerdown', { x: tip.x, y: tip.y + 10 });
+      await page.waitForTimeout(1500);
+      await touch(page, 'a', 'pointerup', { x: tip.x, y: tip.y + 10 });
+      await settle(page);
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
       const before = (await menuOf(page))?.box;
-      await page.waitForTimeout(4200);
-      await settle(page);
+      assert.ok(before);
+      await page.waitForTimeout(1500);
       assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
-      assert.deepEqual((await menuOf(page))?.box, before);
-      // Once the menu closes, the handle fades 4 s later. An arrow key closes it and keeps the focus.
-      await page.keyboard.press('ArrowRight');
-      await settle(page);
-      assert.equal(await menuOf(page), null);
-      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
-      await page.waitForTimeout(4200);
+      await page.waitForTimeout(3200);
       await settle(page);
       assert.deepEqual(await tips(page, 'a'), {});
+      assert.deepEqual((await menuOf(page))?.box, before);
       await page.close();
     });
 
@@ -1045,7 +1046,6 @@ for (const engine of [chromium, webkit]) {
       await editor(page, 'a', 'alpha beta gamma');
       await tap(page, 'a', await pointAt(page, 'a', 0, 3));
       await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
-      await page.waitForTimeout(4300);
       await page.keyboard.press('ArrowRight');
       await settle(page);
       assert.deepEqual(await page.evaluate(() => window.views.a.core.selection), {
@@ -1056,7 +1056,7 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
-    test('a refused Paste from the handle menu lets the insertion handle fade', async () => {
+    test('a refused Paste from the handle menu warns once and changes nothing', async () => {
       const { page, warnings } = await open();
       await editor(page, 'a', 'alpha beta gamma');
       await page.evaluate(() =>
@@ -1068,13 +1068,9 @@ for (const engine of [chromium, webkit]) {
       await tap(page, 'a', await pointAt(page, 'a', 0, 3));
       const tip = (await tips(page, 'a')).insertion;
       await tap(page, 'a', { x: tip.x, y: tip.y + 10 });
-      // The fade comes due while the menu is open, so only the menu closing can start it again.
-      await page.waitForTimeout(4200);
       await pressMenu(page, 'Paste');
-      await page.waitForTimeout(4200);
       await settle(page);
       assert.equal(await menuOf(page), null);
-      assert.deepEqual(await tips(page, 'a'), {});
       assert.equal(await page.evaluate(() => window.views.a.core.text()), 'alpha beta gamma');
       assert.equal(warnings.length, 1);
       await page.close();
