@@ -493,6 +493,8 @@ export class EditorView {
       this.changed(change, changes.length);
     }
     const s = this.core.selection;
+    // The insertion handle belongs to a caret, so a range ends it.
+    if (s.anchor !== s.head) this.hideInsertion();
     const moved = s.anchor !== this.lastSelection.anchor || s.head !== this.lastSelection.head;
     if (moved) this.lastSelection = s;
     if (moved && !this.movingVertically) this.mover.reset();

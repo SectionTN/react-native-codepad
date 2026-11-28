@@ -898,11 +898,29 @@ for (const engine of [chromium, webkit]) {
       await settle(page);
       assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
       assert.deepEqual((await menuOf(page))?.box, before);
-      // Once the menu closes, the handle fades 4 s later.
-      await page.evaluate(() => window.views.a.blur());
-      await page.waitForTimeout(4200);
+      // Once the menu closes, the handle fades 4 s later. An arrow key closes it and keeps the focus.
+      await page.keyboard.press('ArrowRight');
       await settle(page);
       assert.equal(await menuOf(page), null);
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
+      await page.waitForTimeout(4200);
+      await settle(page);
+      assert.deepEqual(await tips(page, 'a'), {});
+      await page.close();
+    });
+
+    test('an arrow key after a long-pressed word shows no insertion handle from an earlier tap', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      await page.waitForTimeout(4300);
+      await page.keyboard.press('ArrowRight');
+      await settle(page);
+      assert.deepEqual(await page.evaluate(() => window.views.a.core.selection), {
+        anchor: 10,
+        head: 10,
+      });
       assert.deepEqual(await tips(page, 'a'), {});
       await page.close();
     });
