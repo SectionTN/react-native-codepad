@@ -10,7 +10,10 @@ import { NESTED_SNIPPET } from './screens/nestedSnippet';
 import { THEMES } from './themes';
 
 type Demo = 'editor' | 'nested' | 'two';
-const FILES = [...SAMPLE_FILES, ...GENERATED_FILES.filter((f) => f.id === 'js10k')];
+const FILES = [
+  ...SAMPLE_FILES,
+  ...GENERATED_FILES.filter((f) => f.id === 'js10k' || f.id === 'min'),
+];
 const FONT = 'JetBrainsMono_400Regular';
 const NO_DECORATIONS: { items: Decoration[]; revision: number } = { items: [], revision: -1 };
 
@@ -29,11 +32,12 @@ function Chip({ label, on, onPress }: { label: string; on?: boolean; onPress: ()
   );
 }
 
-// The example on the web: a file picker, a theme and scrollEnabled toggle, a nested and a two editor demo.
+// The example on the web: a file picker, theme, scrollEnabled and readOnly toggles, a nested and a two editor demo.
 export function EditorApp() {
   const [fileId, setFileId] = useState('python');
   const [themeIndex, setThemeIndex] = useState(0);
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  const [readOnly, setReadOnly] = useState(false);
   const [suggestions, setSuggestions] = useState<'on' | 'off'>('off');
   const [decorate, setDecorate] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -113,6 +117,7 @@ export function EditorApp() {
           on={!scrollEnabled}
           onPress={() => setScrollEnabled((s) => !s)}
         />
+        <Chip label="readOnly" on={readOnly} onPress={() => setReadOnly((r) => !r)} />
         <Chip
           label={`suggestions ${suggestions}`}
           on={suggestions === 'on'}
@@ -169,6 +174,7 @@ export function EditorApp() {
           theme={theme}
           fontFamily={FONT}
           scrollEnabled={scrollEnabled}
+          readOnly={readOnly}
           suggestions={suggestions}
           avoidKeyboard
           onReady={ready(benchLines ? `bench ${benchLines}` : (file?.name ?? ''))}

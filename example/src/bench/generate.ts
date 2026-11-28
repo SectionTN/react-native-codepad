@@ -32,6 +32,15 @@ export function generateJavaScript(lines: number): string {
   return out.join('\n');
 }
 
+/** generateJavaScript on one line without its comments, as a minifier leaves it. */
+export function generateMinified(lines: number): string {
+  return generateJavaScript(lines)
+    .split('\n')
+    .filter((line) => !line.startsWith('//'))
+    .map((line) => line.trim())
+    .join('');
+}
+
 const WORDS = ['editor', 'caret', 'buffer', 'syntax', 'theme', 'inset', 'scroll', 'layout'];
 
 /** Deterministic markdown: a heading every 50 paragraphs, emphasis and inline code in each, a fenced block every tenth. */

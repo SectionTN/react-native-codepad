@@ -1,4 +1,4 @@
-import { generateJavaScript, generateMarkdown } from './bench/generate';
+import { generateJavaScript, generateMarkdown, generateMinified } from './bench/generate';
 import { type LanguageId, SAMPLES } from './samples';
 
 export type EditorFile = {
@@ -84,6 +84,12 @@ export const GENERATED_FILES: EditorFile[] = [
     name: '2k-paragraphs.md',
     language: 'markdown',
     load: () => generateMarkdown(2000),
+  },
+  {
+    id: 'min',
+    name: 'minified.js',
+    language: 'javascript',
+    load: () => generateMinified(1000),
   },
 ];
 
