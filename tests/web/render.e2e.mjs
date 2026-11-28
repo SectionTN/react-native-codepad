@@ -658,6 +658,23 @@ for (const engine of [chromium, webkit]) {
       await settle(page);
     }
 
+    test('a handle drag the browser blurs mid-hold ends with the editor focused', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await longPress(page, 'a', await pointAt(page, 'a', 0, 7));
+      const tip = (await tips(page, 'a')).end;
+      const from = { x: tip.x, y: tip.y + 10 };
+      await touch(page, 'a', 'pointerdown', from);
+      // Chrome on Android blurs the textarea about 500 ms into a held touch.
+      await page.evaluate(() => document.querySelector('#a textarea').blur());
+      await touch(page, 'a', 'pointermove', { x: from.x + 20, y: from.y });
+      await touch(page, 'a', 'pointerup', { x: from.x + 20, y: from.y });
+      await settle(page);
+      assert.equal(await page.evaluate(() => window.views.a.focused), true);
+      assert.deepEqual(Object.keys(await tips(page, 'a')).sort(), ['end', 'start']);
+      await page.close();
+    });
+
     test('a tap shows the insertion handle and it hides after 4 s', async () => {
       const { page, errors } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

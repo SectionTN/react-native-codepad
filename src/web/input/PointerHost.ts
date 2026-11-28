@@ -55,7 +55,12 @@ export class PointerHost {
     this.gestures = new GestureMachine({
       offsetAt: (x, y) => hooks.offsetAt(x, y, true) ?? hooks.selection().head,
       inGap: (_x, y) => hooks.inGap(y),
-      handleAt: (x, y) => hooks.handleAt(x, y),
+      // Chrome blurs the textarea during a held handle as during a long press, so the release focuses it again.
+      handleAt: (x, y) => {
+        const kind = hooks.handleAt(x, y);
+        if (kind) this.focusOnUp = true;
+        return kind;
+      },
       insideSelection: (offset) => {
         const { anchor, head } = hooks.selection();
         return (
