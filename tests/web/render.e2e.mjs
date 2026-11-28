@@ -655,6 +655,56 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('under avoidKeyboard the textarea stays above the keyboard when the selection ends under it', async () => {
+      const { page } = await open();
+      await editor(page, 'a', lines(14), { avoidKeyboard: true });
+      const bottom = await page.evaluate(async () => {
+        const v = window.views.a;
+        v.focus();
+        // A keyboard over all of the page but its top 100 px.
+        Object.defineProperty(window.visualViewport, 'height', {
+          configurable: true,
+          get: () => 100,
+        });
+        window.visualViewport.dispatchEvent(new Event('resize'));
+        await window.codepad.frames(3);
+        v.apply(() => v.core.setSelection(0, v.core.text().length));
+        await window.codepad.frames(3);
+        return document.querySelector('#a textarea').getBoundingClientRect().bottom;
+      });
+      // Chrome Android scrolls the page to a focused field after every tap, so one under the keyboard moved the page.
+      assert.ok(bottom <= 100, `textarea bottom at ${bottom}`);
+      await page.close();
+    });
+
+    test('under avoidKeyboard the textarea stays above the keyboard when the editor runs past the window', async () => {
+      const { page } = await open();
+      await page.evaluate(() => {
+        Object.assign(document.getElementById('a').style, {
+          position: 'absolute',
+          top: '56px',
+          height: '900px',
+        });
+      });
+      await editor(page, 'a', lines(60), { avoidKeyboard: true });
+      const bottom = await page.evaluate(async () => {
+        const v = window.views.a;
+        v.focus();
+        Object.defineProperty(window.visualViewport, 'height', {
+          configurable: true,
+          get: () => 300,
+        });
+        window.visualViewport.dispatchEvent(new Event('resize'));
+        await window.codepad.frames(3);
+        // Line 20 is drawn above what the editor's inset keeps clear, and under the keyboard.
+        v.apply(() => v.core.setSelection(0, v.core.lineEnd(20)));
+        await window.codepad.frames(3);
+        return document.querySelector('#a textarea').getBoundingClientRect().bottom;
+      });
+      assert.ok(bottom <= 300, `textarea bottom at ${bottom}`);
+      await page.close();
+    });
+
     test('a touch tap still places the caret and focuses', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

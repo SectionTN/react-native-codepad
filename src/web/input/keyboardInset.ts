@@ -19,6 +19,13 @@ export function overlapOf(el: HTMLElement): number {
   return Math.round(keyboardOverlap(bottom, vv.offsetTop, vv.height, layout));
 }
 
+// The visual viewport's bottom in an element's own coordinates: the lowest point the keyboard leaves uncovered.
+export function visibleBottomIn(el: HTMLElement): number {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  const bottom = vv ? vv.offsetTop + vv.height : document.documentElement.clientHeight;
+  return bottom - el.getBoundingClientRect().top;
+}
+
 // Calls back when the visual viewport moves or resizes, as the keyboard opens, closes or animates. Returns the removal.
 export function watchViewport(changed: () => void): () => void {
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport;

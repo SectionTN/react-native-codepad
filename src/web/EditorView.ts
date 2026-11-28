@@ -27,7 +27,7 @@ import { HANDLE_HEIGHT, type HandleEnds, Handles } from './Handles';
 import { CaretMover, type LineGeometry } from './input/CaretMover';
 import type { HandleKind } from './input/GestureMachine';
 import { InputHost } from './input/InputHost';
-import { overlapOf, watchViewport } from './input/keyboardInset';
+import { overlapOf, visibleBottomIn, watchViewport } from './input/keyboardInset';
 import { keyCommand } from './input/keys';
 import { type Box, PointerHost } from './input/PointerHost';
 import { lineUnit } from './input/units';
@@ -210,6 +210,8 @@ export class EditorView {
   private offViewport: () => void = () => {};
   // The keyboard's overlap with the editor, part of the bottom inset under avoidKeyboard.
   private keyboard = 0;
+  // The lowest textarea top in view coordinates that the keyboard leaves visible, read with the overlap.
+  private inputLimit = 0;
   // Injection names the engine found no language for, and the ids this view already refreshed after.
   private readonly missed = new Set<string>();
   private readonly refreshedFor = new Set<string>();
@@ -693,6 +695,11 @@ export class EditorView {
     return false;
   }
 
+  // The textarea at the caret, kept above the keyboard under avoidKeyboard so the browser's scroll to a focused field never moves the page.
+  private placeInput(x: number, y: number): void {
+    this.input.place(x, this.keyboard > 0 ? Math.max(0, Math.min(y, this.inputLimit)) : y);
+  }
+
   // The editor's box where it meets the visual viewport, which the keyboard can shrink and pan.
   private menuArea(rootBox: DOMRect): Rect {
     const vv = typeof visualViewport === 'undefined' ? null : visualViewport;
@@ -1008,7 +1015,7 @@ export class EditorView {
       put(this.caretEl, 'top', `${caret.y + rootBox.top - box.top}px`);
       put(this.caretEl, 'height', `${caret.height}px`);
       put(this.caretEl, 'background', this.css.cursor);
-      this.input.place(caret.x, caret.y);
+      this.placeInput(caret.x, caret.y);
     } else {
       put(this.caretEl, 'display', 'none');
     }
@@ -1639,7 +1646,7 @@ export class EditorView {
         // Lines and the caret scroll with the content: only the textarea, placed in view coordinates, follows.
         const x = caret.x - (this.layout.scrollX - beforeX);
         this.drawnCaret = { ...caret, x };
-        if (this.input.focused) this.input.place(x, caret.y);
+        if (this.input.focused) this.placeInput(x, caret.y);
         break;
       }
       moved = this.frame();
@@ -1810,6 +1817,7 @@ export class EditorView {
     const keyboard = o.avoidKeyboard && o.scrollEnabled ? overlapOf(this.root) : 0;
     if (keyboard > this.keyboard && this.input.focused) this.revealing = true;
     this.keyboard = keyboard;
+    if (keyboard > 0) this.inputLimit = visibleBottomIn(this.root) - this.rowHeight;
     const bottom = (insets.bottom ?? 0) + keyboard;
     this.layout.setInsets(insets.top ?? 0, bottom, insets.left ?? 0, insets.right ?? 0);
     const placedAt = `${this.layout.textAreaLeft}:${this.layout.insetTop}`;
