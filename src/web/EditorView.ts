@@ -307,7 +307,10 @@ export class EditorView {
     this.scroller = div('position:absolute;inset:0;overflow:auto;');
     this.scroller.dataset.scroller = '';
     this.content = div('position:relative;');
-    this.gutter = div('position:sticky;left:0;top:0;z-index:2;');
+    // Safari selects a line number and opens its own callout on a long press without these.
+    this.gutter = div(
+      'position:sticky;left:0;top:0;z-index:2;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;',
+    );
     this.textLayer = div('position:absolute;left:0;top:0;width:100%;height:100%;');
     this.activeLine = div('position:absolute;left:0;display:none;');
     this.placeholderEl = div('position:absolute;white-space:pre;display:none;pointer-events:none;');
