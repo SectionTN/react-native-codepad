@@ -574,6 +574,87 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // A 400 px element under a 60 px header that scrolls host d while the window stays still, as a ScrollView on the web.
+    const scrollingHost = (page) =>
+      page.evaluate(() => {
+        const host = document.createElement('div');
+        host.id = 'sv';
+        host.style.cssText =
+          'position:fixed;left:0;top:60px;width:600px;height:400px;overflow-y:auto;border:6px solid gray;';
+        host.innerHTML =
+          '<div style="height:100px"></div><div id="d"></div><div style="height:100px"></div>';
+        document.body.append(host);
+      });
+    // The host's content box in page coordinates, inside its border.
+    const hostBox = (page) =>
+      page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        const top = sv.getBoundingClientRect().top + sv.clientTop;
+        return { top, bottom: top + sv.clientHeight };
+      });
+
+    test('with scrollEnabled false inside a scrolling element a drag below its bottom scrolls that element', async () => {
+      const { page, errors } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(300), { scrollEnabled: false });
+      const from = await pointAt(page, 'd', 0, 1);
+      const box = await hostBox(page);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x, box.bottom + 20, { steps: 4 });
+      await page.waitForFunction(() => document.getElementById('sv').scrollTop > 200);
+      const out = await page.evaluate((bottom) => {
+        const v = window.views.d;
+        const fold = [...document.querySelectorAll('#d [data-line]')].find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top <= bottom - 1 && r.bottom > bottom - 1;
+        });
+        const { anchor, head } = v.core.selection;
+        return { anchor, line: v.core.lineAt(head), fold: Number(fold?.dataset.line), y: scrollY };
+      }, box.bottom);
+      await page.mouse.up();
+      assert.equal(out.anchor, 1);
+      assert.ok(Math.abs(out.line - out.fold) <= 2, JSON.stringify(out));
+      assert.equal(out.y, 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('with scrollEnabled false inside a scrolling element scrollToLine puts the line at its top', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(300), { scrollEnabled: false });
+      const out = await page.evaluate(async () => {
+        window.views.d.scrollToLine(150);
+        await window.codepad.frames(3);
+        const line = document.querySelector('#d [data-line="150"]');
+        return { lineTop: line ? line.getBoundingClientRect().top : null, y: scrollY };
+      });
+      const box = await hostBox(page);
+      assert.ok(out.lineTop !== null && Math.abs(out.lineTop - box.top) <= 1, JSON.stringify(out));
+      assert.equal(out.y, 0);
+      await page.close();
+    });
+
+    test('with scrollEnabled false the menu hides once its selection scrolls out of the scrolling element', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(300), { scrollEnabled: false });
+      await longPress(page, 'd', await pointAt(page, 'd', 0, 1));
+      assert.notEqual(await menuOf(page), null);
+      // Line 0 goes under the 60 px header, out of the host but still inside the window.
+      const shown = await page.evaluate(async () => {
+        const sv = document.getElementById('sv');
+        const line = document.querySelector('#d [data-line="0"]');
+        sv.scrollTop += line.getBoundingClientRect().top - 20;
+        await window.codepad.frames(3);
+        const menu = document.querySelector('[data-codepad-menu]');
+        return menu !== null && getComputedStyle(menu).display !== 'none';
+      });
+      assert.equal(shown, false);
+      await page.close();
+    });
+
     test('a touch tap still places the caret and focuses', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

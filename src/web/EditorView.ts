@@ -538,11 +538,19 @@ export class EditorView {
     const r = this.scroller.getBoundingClientRect();
     const left = this.o.lineNumbers ? this.gutter.getBoundingClientRect().right : r.left;
     const page = document.documentElement;
+    let top = Math.max(r.top, 0);
+    let bottom = Math.min(r.top + this.scroller.clientHeight, page.clientHeight);
+    const host = this.o.scrollEnabled ? null : this.pageScroller();
+    if (host) {
+      const h = host.getBoundingClientRect().top + host.clientTop;
+      top = Math.max(top, h);
+      bottom = Math.min(bottom, h + host.clientHeight);
+    }
     return {
       left: Math.max(left, 0),
-      top: Math.max(r.top, 0),
+      top,
       right: Math.min(r.left + this.scroller.clientWidth, page.clientWidth),
-      bottom: Math.min(r.top + this.scroller.clientHeight, page.clientHeight),
+      bottom,
     };
   }
 
@@ -662,17 +670,27 @@ export class EditorView {
     }
     if (out && handles) out.height += HANDLE_HEIGHT;
     // A selection that runs past both edges of the view keeps its menu, clamped to the view as Android does.
-    if (!out && from < to) {
-      const { first, last } = this.visibleLines();
-      if (from <= this.core.lineEnd(last) && to >= this.core.lineStart(first))
-        out = {
-          x: view.left,
-          y: view.top,
-          width: view.right - view.left,
-          height: view.bottom - view.top,
-        };
-    }
+    if (!out && from < to && this.selectionInView(from, to, view))
+      out = {
+        x: view.left,
+        y: view.top,
+        width: view.right - view.left,
+        height: view.bottom - view.top,
+      };
     return out;
+  }
+
+  // Whether a drawn line of the range meets the view, which a scrolling element around the editor can clip.
+  private selectionInView(from: number, to: number, view: Box): boolean {
+    const { first, last } = this.visibleLines();
+    const end = Math.min(last, this.core.lineAt(to));
+    for (let line = Math.max(first, this.core.lineAt(from)); line <= end; line++) {
+      const el = this.attached.has(line) ? this.cache.get(line)?.el : undefined;
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom > view.top && r.top < view.bottom) return true;
+    }
+    return false;
   }
 
   // The editor's box where it meets the visual viewport, which the keyboard can shrink and pan.
@@ -1119,15 +1137,42 @@ export class EditorView {
   private lineTarget(line: number): number {
     const top = this.layout.insetTop + this.layout.rowStart(line) * this.rowHeight;
     if (this.o.scrollEnabled) return Math.min(top - this.layout.insetTop, this.layout.maxScrollY);
-    return this.root.getBoundingClientRect().top + window.scrollY + top;
+    const host = this.pageScroller();
+    const viewTop = host ? host.getBoundingClientRect().top + host.clientTop : 0;
+    return (
+      this.root.getBoundingClientRect().top - viewTop + (host?.scrollTop ?? window.scrollY) + top
+    );
+  }
+
+  // What scrolls the editor with scrolling off: its nearest scrolling ancestor, as a ScrollView on the web, or null for the window.
+  private pageScroller(): HTMLElement | null {
+    const page = document.scrollingElement;
+    for (
+      let el = this.root.parentElement;
+      el && el !== document.body && el !== page;
+      el = el.parentElement
+    ) {
+      if (
+        el.scrollHeight > el.clientHeight &&
+        /auto|scroll|overlay/.test(getComputedStyle(el).overflowY)
+      )
+        return el;
+    }
+    return null;
   }
 
   private scrollNow(): number {
-    return this.o.scrollEnabled ? this.scroller.scrollTop : window.scrollY;
+    if (this.o.scrollEnabled) return this.scroller.scrollTop;
+    return this.pageScroller()?.scrollTop ?? window.scrollY;
   }
 
   private scrollTo(y: number): void {
-    if (this.o.scrollEnabled) this.scroller.scrollTop = y;
+    if (this.o.scrollEnabled) {
+      this.scroller.scrollTop = y;
+      return;
+    }
+    const host = this.pageScroller();
+    if (host) host.scrollTop = y;
     else window.scrollTo({ top: y });
   }
 
