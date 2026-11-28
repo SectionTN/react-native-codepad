@@ -890,6 +890,30 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a refused Paste from the handle menu lets the insertion handle fade', async () => {
+      const { page, warnings } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { readText: () => Promise.reject(new Error('NotAllowedError')) },
+        }),
+      );
+      await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      const tip = (await tips(page, 'a')).insertion;
+      await tap(page, 'a', { x: tip.x, y: tip.y + 10 });
+      // The fade comes due while the menu is open, so only the menu closing can start it again.
+      await page.waitForTimeout(4200);
+      await pressMenu(page, 'Paste');
+      await page.waitForTimeout(4200);
+      await settle(page);
+      assert.equal(await menuOf(page), null);
+      assert.deepEqual(await tips(page, 'a'), {});
+      assert.equal(await page.evaluate(() => window.views.a.core.text()), 'alpha beta gamma');
+      assert.equal(warnings.length, 1);
+      await page.close();
+    });
+
     test('readOnly shows only Copy and Select all and the textarea stays readonly', async () => {
       const { page } = await open();
       await editor(page, 'a', 'alpha beta gamma', { readOnly: true });

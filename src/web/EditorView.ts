@@ -385,6 +385,10 @@ export class EditorView {
       },
       paste: () => this.clipboardFailed(this.pasteClipboard()),
       selectAll: () => this.apply(() => this.core.selectAll()),
+      hidden: () => {
+        this.menuAt = null;
+        if (this.insertionShown) this.fadeInsertionLater();
+      },
     });
     this.handles = new Handles(this.textLayer);
     // The browser keeps panning and pinch zoom, the editor takes taps and long presses.
@@ -626,10 +630,7 @@ export class EditorView {
   }
 
   private hideMenu(): void {
-    if (!this.menu.shown) return;
     this.menu.hide();
-    this.menuAt = null;
-    if (this.insertionShown) this.fadeInsertionLater();
   }
 
   // The menu's anchor in page coordinates: a right click's pointer, else the ends in view and, as Android, the handles under them.
