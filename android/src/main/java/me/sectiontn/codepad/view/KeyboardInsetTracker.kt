@@ -8,18 +8,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** Listens to the window's IME insets on behalf of one view and reports its overlap with the keyboard in pixels. */
-internal class KeyboardInsetTracker(private val view: View, private val apply: (Int) -> Unit) {
-  private val location = IntArray(2)
+/** Listens to the window's IME insets on behalf of one view and reports the keyboard's top in window pixels. */
+internal class KeyboardInsetTracker(private val view: View, private val apply: (keyboardTop: Int) -> Unit) {
+  // The window applies the end state before an IME animation's first frame. Skipping it lets a page ride the frames.
+  private var animating = false
 
   // Progress frames arrive on every view with a callback; androidx emulates them below API 30.
   private val callback = object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+    override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) animating = true
+    }
+
     override fun onProgress(insets: WindowInsetsCompat, running: List<WindowInsetsAnimationCompat>): WindowInsetsCompat {
       if (running.any { it.typeMask and WindowInsetsCompat.Type.ime() != 0 }) update(insets)
       return insets
     }
 
     override fun onEnd(animation: WindowInsetsAnimationCompat) {
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) animating = false
       ViewCompat.getRootWindowInsets(view)?.let(::update)
     }
   }
@@ -27,7 +33,7 @@ internal class KeyboardInsetTracker(private val view: View, private val apply: (
   fun start() {
     ViewCompat.setWindowInsetsAnimationCallback(view, callback)
     ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
-      update(insets)
+      if (!animating) update(insets)
       insets
     }
     ViewCompat.getRootWindowInsets(view)?.let(::update)
@@ -36,19 +42,18 @@ internal class KeyboardInsetTracker(private val view: View, private val apply: (
   fun stop() {
     ViewCompat.setWindowInsetsAnimationCallback(view, null)
     ViewCompat.setOnApplyWindowInsetsListener(view, null)
-    apply(0)
+    apply(Int.MAX_VALUE)
   }
 
   private fun update(insets: WindowInsetsCompat) {
     val mode = activity(view.context)?.window?.attributes?.softInputMode ?: 0
     if (!KeyboardInset.applies(mode)) {
-      apply(0)
+      apply(Int.MAX_VALUE)
       return
     }
     val root = view.rootView ?: return
-    view.getLocationInWindow(location)
     val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-    apply(KeyboardInset.overlap(location[1] + view.height, root.height, ime))
+    apply(KeyboardInset.keyboardTop(root.height, ime))
   }
 
   private fun activity(context: Context): Activity? {

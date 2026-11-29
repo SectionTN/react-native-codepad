@@ -38,19 +38,23 @@ class AvoidKeyboardTest {
         val sizes = ArrayList<Float>()
         editor.onContentSizeListener = { _, h -> sizes.add(h) }
         editor.setAvoidKeyboard(true)
-        editor.setInitialText(List(50) { "line $it" }.joinToString("\n"))
+        val text = List(50) { "line $it" }.joinToString("\n")
+        editor.setInitialText(text)
+        // The window may give the editor focus, and then an inset change reveals the caret: keep it on line 49.
+        editor.core.setSelection(text.length, text.length)
         layout(editor)
         draw(editor)
         editor.scrollToLine(49, false)
         draw(editor)
         val before = editor.frame.scrollY
         val density = editor.resources.displayMetrics.density
-        editor.applyKeyboardInset(300)
+        val bottom = IntArray(2).also { editor.getLocationInWindow(it) }[1] + editor.height
+        editor.applyKeyboardTop(bottom - 300)
         editor.scrollToLine(49, false)
         draw(editor)
         assertEquals(300 / density, editor.frame.scrollY - before, 1f)
         assertEquals("content size excludes the keyboard inset", 1, sizes.size)
-        editor.applyKeyboardInset(0)
+        editor.applyKeyboardTop(Int.MAX_VALUE)
         editor.scrollToLine(49, false)
         draw(editor)
         assertEquals(before, editor.frame.scrollY, 1f)

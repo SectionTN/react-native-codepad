@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -227,6 +228,27 @@ class CodeEditorView(context: Context) : View(context) {
   // Keyboard avoidance: the tracker turns the window's IME overlap into a second bottom inset in px.
   private var avoidsKeyboard = false
   private var keyboardInset = 0
+  private var keyboardTop = Int.MAX_VALUE
+  private val windowSpot = IntArray(2)
+  // Page mode under avoidKeyboard: a reveal due before the next draw, and the scroller height the layout watch saw.
+  private var pageRevealPending = false
+  private var watchingPage = false
+  private var pageHeight = -1
+  private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener {
+    val h = pageScroller()?.height ?: -1
+    if (h != pageHeight) {
+      pageHeight = h
+      revealInPage()
+    }
+  }
+  // Before the draw, so the page moves in the frame that shows the caret's new row.
+  private val onPagePreDraw = ViewTreeObserver.OnPreDrawListener {
+    if (revealPending || pageRevealPending) {
+      pageRevealPending = false
+      revealInPage()
+    }
+    true
+  }
   private var keyboardOffset = 0
   private var keyboardTracker: KeyboardInsetTracker? = null
   private var contentInsetTop = 0f
@@ -360,7 +382,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   fun focus() {
-    requestFocus()
+    focusKeepingPage()
     showKeyboard()
   }
 
@@ -408,17 +430,87 @@ class CodeEditorView(context: Context) : View(context) {
     if (isFocused) revealPending = true
   }
 
-  /** Pixels of the view under the keyboard, from KeyboardInsetTracker; applied like a bottom inset. */
-  fun applyKeyboardInset(px: Int) {
-    if (px == keyboardInset) return
-    keyboardInset = px
+  /** The keyboard's top in window pixels from KeyboardInsetTracker, Int.MAX_VALUE with none. Tests inject one here. */
+  fun applyKeyboardTop(px: Int) {
+    keyboardTop = px
+    updateKeyboardInset()
+    revealInPage()
+  }
+
+  // A scrolling editor takes its overlap with the keyboard's top raised by keyboardOffset as a bottom inset.
+  private fun updateKeyboardInset() {
+    var inset = 0
+    if (isScrollEnabled && keyboardTop != Int.MAX_VALUE) {
+      getLocationInWindow(windowSpot)
+      inset = KeyboardInset.overlap(windowSpot[1] + height, keyboardTop - keyboardOffset)
+    }
+    if (inset == keyboardInset) return
+    keyboardInset = inset
     applyInsets()
+  }
+
+  /**
+   * Page mode under avoidKeyboard: scrolls the nearest vertical scroller the least that shows the caret row inside it
+   * and above the keyboard's top raised by keyboardOffset.
+   */
+  private fun revealInPage() {
+    if (isScrollEnabled || !avoidsKeyboard || !isFocused) return
+    val page = pageScroller() ?: return
+    // From the layout, as revealCaret reads it, so a reveal before the draw sees the caret's new row.
+    val m = rowMetrics()
+    val head = core.selection.head
+    val line = core.document.lineAt(head)
+    val entry = cache[line] ?: layoutLine(line)
+    getLocationInWindow(windowSpot)
+    val rowTop = windowSpot[1] + viewport.lineTop(line) + entry.layout.rowOf(head - core.document.lineStart(line)) * m.rowHeight
+    page.getLocationInWindow(windowSpot)
+    // The scroller clamps its own scrollBy, so a direction it can move in is open-ended here.
+    val delta = CoreNative.pageRevealDelta(
+      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, keyboardTop, keyboardOffset,
+      if (page.canScrollVertically(-1)) Int.MAX_VALUE else 0, if (page.canScrollVertically(1)) Int.MAX_VALUE else 0,
+    )
+    if (delta != 0) page.scrollBy(0, delta)
+  }
+
+  // The nearest parent that scrolls vertically: a horizontal scroller in between is skipped.
+  private fun pageScroller(): View? {
+    var p = parent as? View
+    while (p != null && !(p.canScrollVertically(1) || p.canScrollVertically(-1))) p = p.parent as? View
+    return p
+  }
+
+  // While a page-mode editor under avoidKeyboard has the focus, any layout (a scroller shrinking with an avoiding
+  // view, the editor growing a line) shows the caret again.
+  private fun watchPage() {
+    val on = isFocused && isAttachedToWindow && !isScrollEnabled && avoidsKeyboard
+    if (on == watchingPage) return
+    watchingPage = on
+    val observer = viewTreeObserver
+    if (on) {
+      pageHeight = pageScroller()?.height ?: -1
+      observer.addOnGlobalLayoutListener(onPageLayout)
+      observer.addOnPreDrawListener(onPagePreDraw)
+    } else {
+      pageRevealPending = false
+      observer.removeOnGlobalLayoutListener(onPageLayout)
+      observer.removeOnPreDrawListener(onPagePreDraw)
+    }
+  }
+
+  // A ScrollView scrolls a focused child's whole rect into view before onFocusChanged, which moves the page under a
+  // tall page-mode editor before the keyboard opens. The page reveal shows the caret instead.
+  private fun focusKeepingPage() {
+    val page = if (isFocused || isScrollEnabled || !avoidsKeyboard) null else pageScroller()
+    val y = page?.scrollY ?: 0
+    requestFocus()
+    if (page != null && page.scrollY != y) page.scrollTo(page.scrollX, y)
   }
 
   /** Follows the window's IME insets while attached; off by default. */
   fun setAvoidKeyboard(on: Boolean) {
     avoidsKeyboard = on
     if (on && isAttachedToWindow) startKeyboardTracker() else stopKeyboardTracker()
+    watchPage()
   }
 
   val isAvoidingKeyboard: Boolean get() = keyboardTracker != null
@@ -428,7 +520,8 @@ class CodeEditorView(context: Context) : View(context) {
     val px = dp(value.coerceAtLeast(0f))
     if (px == keyboardOffset) return
     keyboardOffset = px
-    applyInsets()
+    updateKeyboardInset()
+    revealInPage()
   }
 
   private fun applyInsets() {
@@ -442,7 +535,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun startKeyboardTracker() {
     if (keyboardTracker != null) return
-    keyboardTracker = KeyboardInsetTracker(this, ::applyKeyboardInset).also { it.start() }
+    keyboardTracker = KeyboardInsetTracker(this, ::applyKeyboardTop).also { it.start() }
   }
 
   private fun stopKeyboardTracker() {
@@ -454,6 +547,12 @@ class CodeEditorView(context: Context) : View(context) {
     if (enabled == isScrollEnabled) return
     isScrollEnabled = enabled
     scroller.abort()
+    updateKeyboardInset()
+    watchPage()
+    if (watchingPage) {
+      pageRevealPending = true
+      invalidate()
+    }
   }
 
   fun scrollToLine(line: Int, animated: Boolean) {
@@ -468,8 +567,16 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun lineTop(line: Int): Int = viewport.rowStart(line.coerceIn(0, core.document.lineCount - 1)) * viewport.rowHeight
 
-  /** Scrolls the least amount that shows the caret with the text padding around it. */
+  /** Scrolls the least amount that shows the caret with the text padding around it, the page too in page mode. */
   fun revealSelection() {
+    revealCaret()
+    if (watchingPage) {
+      pageRevealPending = true
+      invalidate()
+    }
+  }
+
+  private fun revealCaret() {
     val m = rowMetrics()
     val head = core.selection.head
     val line = core.document.lineAt(head)
@@ -976,14 +1083,14 @@ class CodeEditorView(context: Context) : View(context) {
 
     override fun placeCaret(offset: Int) {
       menu.hide()
-      requestFocus()
+      focusKeepingPage()
       showKeyboard()
       core.setSelection(offset, offset)
       showInsertionHandle()
     }
 
     override fun selectWord(offset: Int) {
-      requestFocus()
+      focusKeepingPage()
       showKeyboard()
       core.selectWordAt(offset)
       wordAnchor = core.selection.range
@@ -1205,6 +1312,7 @@ class CodeEditorView(context: Context) : View(context) {
   override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     focused = gainFocus
+    watchPage()
     if (gainFocus) {
       restartBlink()
     } else {
@@ -1220,12 +1328,18 @@ class CodeEditorView(context: Context) : View(context) {
     if (dropped) return
     engine()
     if (avoidsKeyboard) startKeyboardTracker()
+    watchPage()
     if (autoFocusPending) runAutoFocus()
   }
 
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
     stopKeyboardTracker()
+    if (watchingPage) {
+      watchingPage = false
+      viewTreeObserver.removeOnGlobalLayoutListener(onPageLayout)
+      viewTreeObserver.removeOnPreDrawListener(onPagePreDraw)
+    }
     removeCallbacks(longPressRunnable)
     removeCallbacks(blink)
     removeCallbacks(hideInsertion)
@@ -1281,7 +1395,7 @@ class CodeEditorView(context: Context) : View(context) {
     viewport.beginDraw(checksCalls = debugSwitch())
     if (revealPending) {
       revealPending = false
-      revealSelection()
+      revealCaret()
     }
     // One core call for the document. Until publish returns, every document read comes from it.
     var f = readFrame()
