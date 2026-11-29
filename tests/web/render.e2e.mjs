@@ -705,6 +705,205 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // A keyboard over all of the page but its top height px, as the existing keyboard tests stub it.
+    const setKeyboard = (page, height) =>
+      page.evaluate(async (height) => {
+        Object.defineProperty(window.visualViewport, 'height', {
+          configurable: true,
+          get: () => height,
+        });
+        window.visualViewport.dispatchEvent(new Event('resize'));
+        await window.codepad.frames(3);
+      }, height);
+    // The page-mode editor d in host sv, focused by a touch on a line low in the host, then a keyboard at 300 px.
+    async function pageKeyboard(page, options = {}, line = 12) {
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true, ...options });
+      await tap(page, 'd', await pointAt(page, 'd', line, 2));
+      await setKeyboard(page, 300);
+    }
+    // The caret's row in page coordinates, from its line's element (no soft wrap here).
+    const caretRow = (page, id) =>
+      page.evaluate((id) => {
+        const v = window.views[id];
+        const line = v.core.lineAt(v.core.selection.head);
+        const r = document.querySelector(`#${id} [data-line="${line}"]`).getBoundingClientRect();
+        return { top: r.top, bottom: r.top + v.layout.rowHeight, rowHeight: v.layout.rowHeight };
+      }, id);
+    const hostScroll = (page) => page.evaluate(() => document.getElementById('sv').scrollTop);
+
+    test('in page mode under avoidKeyboard the page scrolls until the caret row clears the keyboard', async () => {
+      const { page, errors } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= 300.5 && row.bottom > 300 - row.rowHeight, JSON.stringify(row));
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('in page mode Enter on the row above the keyboard scrolls the page by one row', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      const before = await hostScroll(page);
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await settle(page);
+      const row = await caretRow(page, 'd');
+      const moved = (await hostScroll(page)) - before;
+      assert.ok(
+        before > 0 && Math.abs(moved - row.rowHeight) <= 1,
+        JSON.stringify({ before, moved }),
+      );
+      await page.close();
+    });
+
+    test('in page mode with no range left the page does not move', async () => {
+      const { page, errors } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        sv.lastElementChild.remove();
+      });
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      const end = await page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop = sv.scrollHeight;
+        return sv.scrollTop;
+      });
+      await settle(page);
+      await tap(page, 'd', await pointAt(page, 'd', 58, 2));
+      await setKeyboard(page, 300);
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom > 300, JSON.stringify(row));
+      assert.equal(await hostScroll(page), end);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('keyboardOffset keeps the caret row that far above the keyboard', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page, { keyboardOffset: 52 });
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= 248.5 && row.bottom > 248 - row.rowHeight, JSON.stringify(row));
+      await page.close();
+    });
+
+    test('a page scroll by the user is never undone', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      const after = await page.evaluate(async () => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop -= 100;
+        sv.dispatchEvent(new Event('scroll'));
+        const at = sv.scrollTop;
+        await window.codepad.frames(3);
+        return { at, now: sv.scrollTop };
+      });
+      assert.ok(after.at > 0 && after.now === after.at, JSON.stringify(after));
+      await page.close();
+    });
+
+    test('a horizontal scroller between the editor and the page is skipped', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => {
+        const d = document.getElementById('d');
+        const wrap = document.createElement('div');
+        wrap.style.overflowX = 'auto';
+        d.replaceWith(wrap);
+        wrap.append(d);
+      });
+      await pageKeyboard(page);
+      const row = await caretRow(page, 'd');
+      assert.ok((await hostScroll(page)) > 0 && row.bottom <= 300.5, JSON.stringify(row));
+      await page.close();
+    });
+
+    test('the page follows when the keyboard grows', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      await setKeyboard(page, 250);
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= 250.5 && row.bottom > 250 - row.rowHeight, JSON.stringify(row));
+      await page.close();
+    });
+
+    test('turning scrolling on with the keyboard up moves the keyboard into the inset', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => {
+        document.getElementById('d').style.height = '1200px';
+      });
+      await pageKeyboard(page);
+      const before = await hostScroll(page);
+      await page.evaluate(async () => {
+        window.views.d.setOptions({ scrollEnabled: true });
+        await window.codepad.frames(3);
+      });
+      const row = await caretRow(page, 'd');
+      assert.ok(before > 0 && (await hostScroll(page)) === before, `host at ${before}`);
+      assert.ok(row.bottom <= 300.5, JSON.stringify(row));
+      await page.close();
+    });
+
+    test('in page mode the textarea stays above the keyboard', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop = sv.scrollHeight;
+      });
+      await settle(page);
+      await tap(page, 'd', await pointAt(page, 'd', 58, 2));
+      await setKeyboard(page, 300);
+      const bottom = await page.evaluate(
+        () => document.querySelector('#d textarea').getBoundingClientRect().bottom,
+      );
+      assert.ok(bottom <= 300, `textarea bottom at ${bottom}`);
+      await page.close();
+    });
+
+    test('in page mode under avoidKeyboard the arrow keys keep the caret inside the scroller with no keyboard', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await clickAt(page, 'd', 12, 2);
+      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowDown');
+      await settle(page);
+      const box = await hostBox(page);
+      const low = await caretRow(page, 'd');
+      for (let i = 0; i < 32; i++) await page.keyboard.press('ArrowUp');
+      await settle(page);
+      const high = await caretRow(page, 'd');
+      assert.ok(Math.abs(low.bottom - box.bottom) <= 0.5, JSON.stringify({ low, box }));
+      assert.ok(Math.abs(high.top - box.top) <= 0.5, JSON.stringify({ high, box }));
+      await page.close();
+    });
+
+    test('keyboardOffset covers a scrolling editor that ends just above the keyboard', async () => {
+      const { page } = await open();
+      await page.evaluate(() => {
+        Object.assign(document.getElementById('a').style, {
+          position: 'absolute',
+          top: '0px',
+          height: '280px',
+        });
+      });
+      await editor(page, 'a', lines(60), { avoidKeyboard: true, keyboardOffset: 52 });
+      await tap(page, 'a', await pointAt(page, 'a', 3, 2));
+      await setKeyboard(page, 300);
+      // The raised line sits at 248, so 32 px of the 280 px editor count as covered.
+      assert.equal(await page.evaluate(() => window.views.a.layout.insetBottom), 32);
+      await page.close();
+    });
+
     test('a touch tap still places the caret and focuses', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

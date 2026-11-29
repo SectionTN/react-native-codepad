@@ -10,13 +10,22 @@ export function keyboardOverlap(
   return Math.max(0, Math.min(editorBottom, layoutHeight) - (viewportTop + viewportHeight));
 }
 
-// The keyboard's overlap with an element's box, 0 where the page has no visual viewport or is pinch-zoomed.
-export function overlapOf(el: HTMLElement): number {
+// The keyboard's overlap with an element's box, with the keyboard's top raised by raise px. 0 where the page has no
+// visual viewport or is pinch-zoomed.
+export function overlapOf(el: HTMLElement, raise = 0): number {
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
   if (!vv || Math.abs(vv.scale - 1) > 0.01) return 0;
   const bottom = el.getBoundingClientRect().bottom;
   const layout = document.documentElement.clientHeight;
-  return Math.round(keyboardOverlap(bottom, vv.offsetTop, vv.height, layout));
+  return Math.round(keyboardOverlap(bottom, vv.offsetTop, vv.height - raise, layout));
+}
+
+// The visual viewport's bottom in page coordinates, where a keyboard's top sits. MAX_SAFE_INTEGER where the page has
+// no visual viewport or is pinch-zoomed.
+export function keyboardTopIn(): number {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  if (!vv || Math.abs(vv.scale - 1) > 0.01) return Number.MAX_SAFE_INTEGER;
+  return vv.offsetTop + vv.height;
 }
 
 // The visual viewport's bottom in an element's own coordinates: the lowest point the keyboard leaves uncovered.
