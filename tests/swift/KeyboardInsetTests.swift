@@ -12,4 +12,10 @@ final class KeyboardInsetTests: XCTestCase {
     // A keyboard frame below the window counts as the window bottom.
     XCTAssertEqual(KeyboardInset.overlap(viewBottomInWindow: 950, windowHeight: 900, keyboardTop: 1200), 50)
   }
+
+  func testTheKeyboardIsUpOnlyAboveWhereTheGuideRests() {
+    XCTAssertFalse(KeyboardInset.isUp(keyboardTop: 866, restingTop: 866))
+    XCTAssertFalse(KeyboardInset.isUp(keyboardTop: .greatestFiniteMagnitude, restingTop: 866))
+    XCTAssertTrue(KeyboardInset.isUp(keyboardTop: 600, restingTop: 866))
+  }
 }

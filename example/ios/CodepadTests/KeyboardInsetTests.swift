@@ -42,11 +42,11 @@ final class KeyboardInsetTests: XCTestCase {
     let before = editor.contentOffset.y
     XCTAssertEqual(before, editor.contentSize.height - 400, accuracy: 0.5, "scrolled to the end")
     // The inset extends the range by its height and the reveal moves the caret row above the keyboard.
-    editor.applyKeyboardInset(300)
+    editor.applyKeyboardTop(editor.convert(editor.bounds, to: nil).maxY - 300)
     draw(editor)
     XCTAssertEqual(editor.contentOffset.y - before, 300, accuracy: 1)
     XCTAssertEqual(sizes.count, 1, "content size excludes the keyboard inset")
-    editor.applyKeyboardInset(0)
+    editor.applyKeyboardTop(.greatestFiniteMagnitude)
     draw(editor)
     XCTAssertEqual(editor.contentOffset.y, before, accuracy: 1, "the scroll clamps back to the end")
     XCTAssertEqual(sizes.count, 1)
@@ -55,9 +55,10 @@ final class KeyboardInsetTests: XCTestCase {
   func testOverlapIsMeasuredInTheEditorsCoordinates() {
     let editor = launch(height: 300)
     editor.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
-    let tracker = KeyboardInsetTracker(view: editor) { _ in }
     // A 300 pt keyboard over a 300 pt window: the editor ends 100 pt above the window bottom, so 200 pt overlap.
-    XCTAssertEqual(tracker.overlap(forKeyboardFrame: CGRect(x: 0, y: 0, width: 300, height: 300)), 200)
-    XCTAssertEqual(tracker.overlap(forKeyboardFrame: CGRect(x: 0, y: 300, width: 300, height: 300)), 0)
+    editor.applyKeyboardTop(0)
+    XCTAssertEqual(editor.keyboardInset, 200)
+    editor.applyKeyboardTop(300)
+    XCTAssertEqual(editor.keyboardInset, 0)
   }
 }

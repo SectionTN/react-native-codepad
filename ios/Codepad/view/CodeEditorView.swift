@@ -2,6 +2,10 @@ import CoreText
 import UIKit
 import os
 
+#if canImport(CodepadCore)
+  import CodepadCore
+#endif
+
 /// Draws the document through a viewport (height map, layout cache, gutter, active line) in a scroll view
 /// whose content is TextInputView. layoutSubviews is the frame loop.
 @MainActor
@@ -138,6 +142,13 @@ final class CodeEditorView: UIScrollView {
   private var contentInsetLeft: CGFloat = 0
   private var contentInsetRight: CGFloat = 0
   private(set) var keyboardInset: CGFloat = 0
+  private var keyboardTop: CGFloat = .greatestFiniteMagnitude
+  // Page mode under avoidKeyboard: a reveal due at the end of the next layout, the scrollers above watched for their
+  // size, and whether the last reveal left the row short of where it should be.
+  private var pageRevealPending = false
+  private var pageWatch: [NSKeyValueObservation] = []
+  private var pageSizes: [ObjectIdentifier: CGSize] = [:]
+  private var pageShort = false
   private var avoidsKeyboard = false
   private var keyboardOffset: CGFloat = 0
   private(set) var keyboardTracker: KeyboardInsetTracker?
@@ -322,17 +333,130 @@ final class CodeEditorView: UIScrollView {
     applyInsets()
   }
 
-  /// Points of the view under the keyboard, applied like a bottom inset.
-  func applyKeyboardInset(_ points: CGFloat) {
-    if points == keyboardInset { return }
-    keyboardInset = points
+  /// The top of the keyboard layout guide in window points from KeyboardInsetTracker, .greatestFiniteMagnitude with
+  /// none. Tests inject one here.
+  func applyKeyboardTop(_ points: CGFloat) {
+    keyboardTop = points
+    updateKeyboardInset()
+    revealInPage()
+  }
+
+  // Up while the guide sits above where it rests, so a resting guide takes neither the offset nor a page reveal.
+  private var keyboardUp: Bool {
+    if keyboardTop == .greatestFiniteMagnitude { return false }
+    let resting = keyboardTracker?.restingTop() ?? window?.bounds.height ?? .greatestFiniteMagnitude
+    return KeyboardInset.isUp(keyboardTop: keyboardTop, restingTop: resting)
+  }
+
+  // A scrolling editor takes its overlap with the guide's top, raised by keyboardOffset while the keyboard is up.
+  private func updateKeyboardInset() {
+    var inset: CGFloat = 0
+    if scrollsVertically, keyboardTop != .greatestFiniteMagnitude, let window {
+      let bottom = convert(bounds, to: window).maxY
+      let top = keyboardUp ? keyboardTop - keyboardOffset : keyboardTop
+      inset = KeyboardInset.overlap(viewBottomInWindow: bottom, windowHeight: window.bounds.height, keyboardTop: top)
+    }
+    if inset == keyboardInset { return }
+    keyboardInset = inset
     applyInsets()
+  }
+
+  /// Page mode under avoidKeyboard: scrolls the nearest vertical scroller the least that shows the caret row inside
+  /// it and above the keyboard's top raised by keyboardOffset.
+  private func revealInPage() {
+    guard !scrollsVertically, avoidsKeyboard, hasFocus, let window, let caret = latestFrame.caret else { return }
+    // No scroller has room yet, so the next size change tries again.
+    guard let page = pageScroller() else {
+      pageShort = true
+      return
+    }
+    let rowTop: CGFloat = convert(CGPoint(x: 0, y: caret.minY + contentOffset.y), to: window).y
+    let rowBottom: CGFloat = convert(CGPoint(x: 0, y: caret.maxY + contentOffset.y), to: window).y
+    let inset: UIEdgeInsets = page.adjustedContentInset
+    let band: CGRect = page.convert(page.bounds, to: window)
+    let up: CGFloat = page.contentOffset.y + inset.top
+    let down: CGFloat = max(0, page.contentSize.height + inset.bottom - page.bounds.height - page.contentOffset.y)
+    let keyboard: Int32 = keyboardUp ? Self.int32(keyboardTop.rounded(.down)) : Int32.max
+    let top = Self.int32(rowTop.rounded(.down))
+    let bottom = Self.int32(rowBottom.rounded(.up))
+    let visibleTop = Self.int32((band.minY + inset.top).rounded(.up))
+    let visibleBottom = Self.int32((band.maxY - inset.bottom).rounded(.down))
+    let offset = Self.int32(keyboardOffset.rounded())
+    let delta: Int32 = cp_page_reveal_delta(
+      top, bottom, visibleTop, visibleBottom, keyboard, offset, Self.int32(up.rounded(.down)),
+      Self.int32(down.rounded(.down)))
+    let wanted: Int32 = cp_page_reveal_delta(
+      top, bottom, visibleTop, visibleBottom, keyboard, offset, Int32.max, Int32.max)
+    pageShort = delta != wanted
+    if delta == 0 { return }
+    page.setContentOffset(CGPoint(x: page.contentOffset.x, y: page.contentOffset.y + CGFloat(delta)), animated: false)
+  }
+
+  private static func int32(_ value: CGFloat) -> Int32 {
+    Int32(max(-2_000_000_000, min(2_000_000_000, value)))
+  }
+
+  // The nearest scroll view above this one with vertical range: a horizontal scroller in between is skipped.
+  private func pageScroller() -> UIScrollView? {
+    var view = superview
+    while let current = view {
+      if let scroller = current as? UIScrollView {
+        let inset = scroller.adjustedContentInset
+        if scroller.contentSize.height + inset.top + inset.bottom > scroller.bounds.height + 0.5 { return scroller }
+      }
+      view = current.superview
+    }
+    return nil
+  }
+
+  private var watchesPage: Bool { hasFocus && window != nil && !scrollsVertically && avoidsKeyboard }
+
+  // Any scroller above changing size shows the caret again, since the one with room can change after focus.
+  // A frame set (autoresizing does that) skips the bounds setter, and the bounds move on every scroll, so both are
+  // watched and only a new size counts. A new content size gives a short reveal another try.
+  private func watchPage() {
+    for watch in pageWatch { watch.invalidate() }
+    pageWatch = []
+    pageSizes = [:]
+    guard watchesPage else {
+      pageRevealPending = false
+      pageShort = false
+      return
+    }
+    let resized: (UIScrollView) -> Void = { [weak self] scroller in
+      MainActor.assumeIsolated { self?.pageResized(scroller) }
+    }
+    let grew: () -> Void = { [weak self] in
+      MainActor.assumeIsolated { self?.pageGrew() }
+    }
+    var view = superview
+    while let current = view {
+      if let scroller = current as? UIScrollView {
+        pageSizes[ObjectIdentifier(scroller)] = scroller.bounds.size
+        pageWatch.append(scroller.observe(\.frame, options: []) { scroller, _ in resized(scroller) })
+        pageWatch.append(scroller.observe(\.bounds, options: []) { scroller, _ in resized(scroller) })
+        pageWatch.append(scroller.observe(\.contentSize, options: []) { _, _ in grew() })
+      }
+      view = current.superview
+    }
+  }
+
+  private func pageResized(_ page: UIScrollView) {
+    let id = ObjectIdentifier(page)
+    if pageSizes[id] == page.bounds.size { return }
+    pageSizes[id] = page.bounds.size
+    revealInPage()
+  }
+
+  private func pageGrew() {
+    if pageShort { revealInPage() }
   }
 
   /// Follows the window's keyboard while attached; off by default.
   func setAvoidKeyboard(_ on: Bool) {
     avoidsKeyboard = on
     if on && window != nil { startKeyboardTracker() } else { stopKeyboardTracker() }
+    watchPage()
   }
 
   /// While the keyboard is up, its top counts this much higher, for a toolbar riding the keyboard.
@@ -340,12 +464,13 @@ final class CodeEditorView: UIScrollView {
     let points = max(0, points)
     if points == keyboardOffset { return }
     keyboardOffset = points
-    applyInsets()
+    updateKeyboardInset()
+    revealInPage()
   }
 
   private func startKeyboardTracker() {
     if keyboardTracker != nil { return }
-    let tracker = KeyboardInsetTracker(view: self) { [weak self] points in self?.applyKeyboardInset(points) }
+    let tracker = KeyboardInsetTracker(view: self) { [weak self] top in self?.applyKeyboardTop(top) }
     keyboardTracker = tracker
     tracker.start()
   }
@@ -364,6 +489,12 @@ final class CodeEditorView: UIScrollView {
     alwaysBounceVertical = enabled
     // A second scroll-to-top view in the window turns off the page's status bar tap.
     scrollsToTop = enabled
+    updateKeyboardInset()
+    watchPage()
+    if watchesPage {
+      pageRevealPending = true
+      setNeedsLayout()
+    }
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -571,8 +702,16 @@ final class CodeEditorView: UIScrollView {
     lineScroll = nil
   }
 
-  /// Scrolls the least amount that shows the caret with the text padding around it.
+  /// Scrolls the least amount that shows the caret with the text padding around it, the page too in page mode.
   func revealSelection() {
+    revealCaret()
+    if watchesPage {
+      pageRevealPending = true
+      setNeedsLayout()
+    }
+  }
+
+  private func revealCaret() {
     stopLineScroll()
     let m = rowMetrics()
     let doc = core.document
@@ -674,6 +813,7 @@ final class CodeEditorView: UIScrollView {
     focusLock.withLock { $0 = focused }
     selectionViewsDirty = true
     if focused { revealPending = true } else { textInput.menu.hide() }
+    watchPage()
     setNeedsLayout()
     if focused { onEditorFocus?() } else { onEditorBlur?() }
   }
@@ -690,9 +830,11 @@ final class CodeEditorView: UIScrollView {
       engine = nil
       snapshot = nil
       stopKeyboardTracker()
+      watchPage()
     } else {
       _ = ensureEngine()
       if avoidsKeyboard { startKeyboardTracker() }
+      watchPage()
       if autoFocusPending { runAutoFocus() }
     }
   }
@@ -717,7 +859,8 @@ final class CodeEditorView: UIScrollView {
     }
     if revealPending {
       revealPending = false
-      revealSelection()
+      revealCaret()
+      if watchesPage { pageRevealPending = true }
     }
     var frame = readFrame()
     drawFrame = frame
@@ -776,6 +919,10 @@ final class CodeEditorView: UIScrollView {
       onReady?()
     }
     if inputTime != 0 { logPaint() } else if scrolled { logFrame() }
+    if pageRevealPending {
+      pageRevealPending = false
+      revealInPage()
+    }
   }
 
   private func wire(_ core: EditorCore) {
@@ -1067,12 +1214,17 @@ final class CodeEditorView: UIScrollView {
   private func sizeChanged(_ w: Int, _ h: Int) {
     let widthChanged = viewport.resize(width: w, height: h)
     cache.capacity = max(64, 3 * (h / rowMetrics().rowHeight + 1))
+    var moved = widthChanged
     if widthChanged {
       relayout()
     } else if viewport.clamp() {
       pushScroll()
       onScrolled()
+      moved = true
     }
+    // An editor that grows with its text gives the page the room a short reveal lacked, and takes back the row its
+    // own reveal scrolled to, which moves the caret on screen.
+    if (pageShort || moved) && watchesPage { pageRevealPending = true }
   }
 
   /// Builds missing layouts for [first, last] with one highlight query per run of dirty lines: the lines the snapshot's

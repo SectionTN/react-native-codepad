@@ -1,11 +1,12 @@
 import UIKit
 
-/// Follows the window's keyboard on behalf of one view and reports the points of the view under it. A zero height
-/// tracking view pinned to the keyboard layout guide moves with the keyboard; its presentation layer gives the
+/// Follows the window's keyboard on behalf of one view and reports the top of its keyboard layout guide in window
+/// points. A zero height tracking view pinned to the guide moves with the keyboard; its presentation layer gives the
 /// in-flight edge while a notification's animation runs.
 @MainActor
 final class KeyboardInsetTracker {
   private weak var view: UIView?
+  private weak var host: UIView?
   private let apply: (CGFloat) -> Void
   private let trackingView = UIView()
   private var link: CADisplayLink?
@@ -19,13 +20,15 @@ final class KeyboardInsetTracker {
     trackingView.translatesAutoresizingMaskIntoConstraints = false
   }
 
-  /// Pins the tracking view in the view's window and applies the current overlap; nothing happens outside a window.
+  /// Pins the tracking view in the view's window and applies the current top; nothing happens outside a window.
   func start() {
     guard !isTracking, let view, let window = view.window else { return }
     isTracking = true
     window.addSubview(trackingView)
+    let host = Self.keyboardHost(of: view, in: window)
+    self.host = host
     NSLayoutConstraint.activate([
-      trackingView.topAnchor.constraint(equalTo: Self.keyboardHost(of: view, in: window).keyboardLayoutGuide.topAnchor),
+      trackingView.topAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor),
       trackingView.leadingAnchor.constraint(equalTo: window.leadingAnchor),
       trackingView.trailingAnchor.constraint(equalTo: window.trailingAnchor),
       trackingView.heightAnchor.constraint(equalToConstant: 0),
@@ -38,21 +41,20 @@ final class KeyboardInsetTracker {
     applyCurrent()
   }
 
-  /// Stops following and clears the inset.
+  /// Stops following and reports no keyboard.
   func stop() {
     guard isTracking else { return }
     isTracking = false
     NotificationCenter.default.removeObserver(self)
     stopLink()
     trackingView.removeFromSuperview()
-    apply(0)
+    apply(.greatestFiniteMagnitude)
   }
 
-  /// Points of the view under a keyboard whose frame is in the window's coordinates.
-  func overlap(forKeyboardFrame frame: CGRect) -> CGFloat {
-    guard let view, let window = view.window else { return 0 }
-    let bottom = view.convert(view.bounds, to: window).maxY
-    return KeyboardInset.overlap(viewBottomInWindow: bottom, windowHeight: window.bounds.height, keyboardTop: frame.minY)
+  /// Where the guide's top sits with the keyboard down: the host's safe area bottom, in window points.
+  func restingTop() -> CGFloat {
+    guard let host, let window = host.window else { return .greatestFiniteMagnitude }
+    return host.convert(CGPoint(x: 0, y: host.bounds.maxY - host.safeAreaInsets.bottom), to: window).y
   }
 
   @objc private func keyboardWillMove(_ note: Notification) {
@@ -68,7 +70,7 @@ final class KeyboardInsetTracker {
   /// Reads the presentation layer while the keyboard animates; the last tick applies the end value.
   @objc private func tick() {
     if CACurrentMediaTime() < deadline, let frame = trackingView.layer.presentation()?.frame {
-      apply(overlap(forKeyboardFrame: frame))
+      apply(frame.minY)
       return
     }
     stopLink()
@@ -76,7 +78,7 @@ final class KeyboardInsetTracker {
   }
 
   private func applyCurrent() {
-    apply(overlap(forKeyboardFrame: trackingView.frame))
+    apply(trackingView.frame.minY)
   }
 
   private func stopLink() {

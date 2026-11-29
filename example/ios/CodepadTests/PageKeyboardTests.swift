@@ -1,0 +1,252 @@
+import UIKit
+import XCTest
+
+@testable import Codepad
+
+/// A page-mode editor under avoidKeyboard in a UIScrollView, with keyboard tops injected through the tracker's path.
+@MainActor
+final class PageKeyboardTests: XCTestCase {
+  private let text = (0..<60).map { "line \($0)" }.joined(separator: "\n")
+
+  // The editor 300 pt wide and 1600 pt tall between spacers of above and below pt, in a 300 by 600 page.
+  private func page(above: CGFloat = 0, below: CGFloat = 1000, sideways: Bool = false) -> (UIScrollView, CodeEditorView) {
+    let editor = launch(width: 300, height: 600)
+    let window = editor.window!
+    let page = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+    // The window can run past the screen, whose safe area would inset the page.
+    page.contentInsetAdjustmentBehavior = .never
+    let controller = UIViewController()
+    controller.view = page
+    window.rootViewController = controller
+    var holder: UIView = page
+    if sideways {
+      let row = UIScrollView(frame: CGRect(x: 0, y: above, width: 300, height: 1600))
+      row.contentSize = CGSize(width: 600, height: 1600)
+      page.addSubview(row)
+      holder = row
+    }
+    editor.frame = CGRect(x: 0, y: sideways ? 0 : above, width: 300, height: 1600)
+    holder.addSubview(editor)
+    page.contentSize = CGSize(width: 300, height: above + 1600 + below)
+    window.layoutIfNeeded()
+    editor.setScrollEnabled(false)
+    editor.setAvoidKeyboard(true)
+    editor.setInitialText(text)
+    draw(editor)
+    return (page, editor)
+  }
+
+  // The caret row's window top and bottom in points, from the last published frame.
+  private func caretRow(_ editor: CodeEditorView) -> (top: CGFloat, bottom: CGFloat) {
+    guard let caret = editor.latestFrame.caret else {
+      XCTFail("no caret in the frame")
+      return (0, 0)
+    }
+    let top = editor.convert(CGPoint(x: 0, y: caret.minY + editor.contentOffset.y), to: nil).y
+    let bottom = editor.convert(CGPoint(x: 0, y: caret.maxY + editor.contentOffset.y), to: nil).y
+    return (top, bottom)
+  }
+
+  // Puts the caret on the line whose row ends about 150 pt above the page's bottom, and draws.
+  private func caretLow(_ page: UIScrollView, _ editor: CodeEditorView) {
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    let row = caretRow(editor)
+    let pageBottom = page.convert(page.bounds, to: nil).maxY
+    let line = Int((pageBottom - 150 - row.top) / (row.bottom - row.top))
+    let offset = (text as NSString).range(of: "line \(line)\n").location
+    editor.core.setSelection(anchor: offset, head: offset)
+    draw(editor)
+  }
+
+  func testAKeyboardOverTheCaretScrollsThePageUntilTheRowClearsIt() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    let row = caretRow(editor)
+    let keyboard = (row.bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    let after = caretRow(editor).bottom
+    XCTAssertLessThanOrEqual(after, keyboard + 0.5)
+    XCTAssertGreaterThan(after, keyboard - (row.bottom - row.top))
+    XCTAssertGreaterThan(page.contentOffset.y, 0, "the page scrolled")
+  }
+
+  func testPageModeLeavesTheKeyboardOutOfTheEditorsInset() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    draw(editor)
+    XCTAssertEqual(editor.keyboardInset, 0)
+    XCTAssertEqual(editor.contentOffset.y, 0, accuracy: 0.5)
+  }
+
+  func testKeyboardOffsetKeepsTheRowThatFarAboveTheKeyboard() {
+    let (page, editor) = page()
+    editor.focus()
+    editor.setKeyboardOffset(52)
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard - 52 + 0.5)
+  }
+
+  func testAnUnfocusedEditorLeavesThePageAlone() {
+    let (page, editor) = page()
+    caretLow(page, editor)
+    let before = page.contentOffset.y
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    XCTAssertEqual(page.contentOffset.y, before)
+  }
+
+  func testAHorizontalScrollerBetweenIsSkipped() {
+    let (page, editor) = page(sideways: true)
+    editor.focus()
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertGreaterThan(page.contentOffset.y, 0, "the page scrolled")
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testKeyboardOffsetCoversAScrollingEditorThatEndsJustAboveTheKeyboard() {
+    let editor = launch(width: 300, height: 400)
+    editor.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+    editor.setAvoidKeyboard(true)
+    editor.setInitialText(text)
+    editor.setKeyboardOffset(52)
+    editor.focus()
+    draw(editor)
+    let before = editor.keyboardInset
+    // The editor ends at 300 in a 400 pt window, 20 pt above the keyboard's top.
+    editor.applyKeyboardTop(320)
+    XCTAssertEqual(editor.keyboardInset - before, 32, accuracy: 0.5)
+  }
+
+  func testKeyboardOffsetIsLeftOutWhileTheKeyboardRests() {
+    let editor = launch(width: 300, height: 400)
+    editor.window?.rootViewController?.additionalSafeAreaInsets.bottom = 34
+    editor.window?.layoutIfNeeded()
+    editor.setAvoidKeyboard(true)
+    // With the keyboard down the guide rests at the bottom, and the inset stays what it was before the offset.
+    let resting = editor.keyboardInset
+    editor.setKeyboardOffset(52)
+    XCTAssertEqual(editor.keyboardInset, resting, accuracy: 0.5)
+  }
+
+  func testTheScrollerShrinkingWhileTheKeyboardIsUpRevealsAgain() {
+    // The editor ends the page and the page sits at its end, so only room from a smaller scroller lifts the row.
+    let (page, editor) = page(below: 0)
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    // The last line, which the page at its end shows, so the caret move itself scrolls nothing.
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "the row starts covered")
+    page.frame.size.height -= 200
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testAPageScrolledByHandStaysWhereItIs() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    page.contentOffset.y -= 50
+    let scrolled = page.contentOffset.y
+    page.layoutIfNeeded()
+    draw(editor)
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testAPageThatGainsRoomAfterFocusStillFollowsTheCaret() {
+    let (page, editor) = page()
+    // No vertical range at focus: the page fits, as a short exercise does before the keyboard opens.
+    let full = page.contentSize
+    page.contentSize = CGSize(width: 300, height: 600)
+    editor.focus()
+    draw(editor)
+    page.contentSize = full
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    // An arrow key moves the caret, as the keyboard's input does.
+    let line = (text as NSString).range(of: "line 40\n").location
+    editor.core.setSelection(anchor: line, head: line)
+    editor.revealAfterInput()
+    draw(editor)
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testAPageThatFitsAtFocusRevealsOnceItShrinks() {
+    // No vertical range at focus, until the page gets shorter as a KeyboardAvoidingView makes it.
+    let (page, editor) = page()
+    page.contentSize = CGSize(width: 300, height: 600)
+    editor.focus()
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "the row starts covered")
+    page.frame.size.height -= 200
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testTheEditorGrowingAfterAShortRevealShowsTheCaret() {
+    // The editor ends the page at its end, so the reveal comes up short until the app grows the editor.
+    let (page, editor) = page(below: 0)
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "the row starts covered")
+    editor.frame.size.height += 150
+    page.contentSize.height += 150
+    draw(editor)
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testEnterOnTheLastLineShowsTheNewRowOnceTheEditorGrows() {
+    // Until the app grows the editor, its own reveal scrolls it a row, which the growth then gives back.
+    let (page, editor) = page(below: 100)
+    // Sizes the editor to its text, as an app does from onContentSizeChange.
+    func fit() {
+      let grow = editor.contentSize.height - editor.frame.height
+      editor.frame.size.height += grow
+      page.contentSize.height += grow
+      draw(editor)
+    }
+    fit()
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let row = caretRow(editor)
+    let keyboard = (row.bottom + (row.bottom - row.top) / 2).rounded()
+    editor.applyKeyboardTop(keyboard)
+    editor.typeText("\n")
+    draw(editor)
+    fit()
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testThePageGainingRoomAfterTheEditorGrowsShowsTheCaret() {
+    // The editor takes its new height in one layout and the page's content size follows in a later one.
+    let (page, editor) = page(below: 0)
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    editor.frame.size.height += 150
+    draw(editor)
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "still covered with no room")
+    page.contentSize.height += 150
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+}
