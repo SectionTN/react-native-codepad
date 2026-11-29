@@ -48,6 +48,21 @@ int32_t cp_layout_reveal(cp_layout *layout, int32_t left, int32_t top, int32_t r
   return moved ? 1 : 0;
 }
 
+int32_t cp_page_reveal_delta(int32_t row_top, int32_t row_bottom, int32_t visible_top, int32_t visible_bottom,
+                             int32_t keyboard_top, int32_t offset, int32_t range_up, int32_t range_down) {
+  // 64 bits, so a row far off screen against an open band cannot overflow.
+  int64_t band_bottom = visible_bottom;
+  if (keyboard_top != INT32_MAX) band_bottom = std::min<int64_t>(band_bottom, int64_t{keyboard_top} - offset);
+  int64_t delta = 0;
+  if (row_bottom > band_bottom) {
+    delta = row_bottom - band_bottom;
+  } else if (row_top < visible_top) {
+    delta = int64_t{row_top} - visible_top;
+  }
+  delta = std::clamp<int64_t>(delta, -int64_t{std::max(range_up, 0)}, std::max(range_down, 0));
+  return static_cast<int32_t>(delta);
+}
+
 uint32_t cp_layout_measure(cp_layout *layout, const int32_t *pairs, uint32_t pair_count, int32_t widest,
                            int32_t first_line, int32_t last_line, cp_geometry *out, int32_t *tops_rows,
                            uint32_t cap) {

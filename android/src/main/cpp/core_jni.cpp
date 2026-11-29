@@ -642,6 +642,12 @@ FN(layoutReveal)(JNIEnv *e, jclass, jlong layout, jint left, jint top, jint righ
   return moved != 0;
 }
 
+FN(pageRevealDelta)(JNIEnv *, jclass, jint row_top, jint row_bottom, jint visible_top, jint visible_bottom,
+                    jint keyboard_top, jint offset, jint range_up, jint range_down) -> jint {
+  return cp_page_reveal_delta(row_top, row_bottom, visible_top, visible_bottom, keyboard_top, offset, range_up,
+                              range_down);
+}
+
 // The draw's measure call. The first pair_count (line, rows) pairs of pairs are applied. tops_rows may be short, then
 // it gets nothing and the return says how many ints it needs.
 FN(layoutMeasure)(JNIEnv *e, jclass, jlong layout, jintArray pairs, jint pair_count, jint widest, jint first,

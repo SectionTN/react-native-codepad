@@ -130,6 +130,16 @@ export interface CoreModule {
     bottom: number,
     out: Ptr,
   ): number;
+  _cp_page_reveal_delta(
+    rowTop: number,
+    rowBottom: number,
+    visibleTop: number,
+    visibleBottom: number,
+    keyboardTop: number,
+    offset: number,
+    rangeUp: number,
+    rangeDown: number,
+  ): number;
   _cp_layout_measure(
     layout: Ptr,
     pairs: Ptr,

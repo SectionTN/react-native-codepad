@@ -1,3 +1,4 @@
+import CodepadCore
 import Foundation
 import XCTest
 
@@ -131,6 +132,14 @@ final class VectorRunner {
       if let vp = viewport {
         lastResult = vp.reveal(left: int(op, "left"), top: int(op, "top"), right: int(op, "right"), bottom: int(op, "bottom"))
       }
+    case "pageReveal":
+      let row = op["row"] as? [Int] ?? [0, 0]
+      let visible = op["visible"] as? [Int] ?? [0, 0]
+      let range = op["range"] as? [Int] ?? [0, 0]
+      lastResult = Int(
+        cp_page_reveal_delta(
+          Int32(row[0]), Int32(row[1]), Int32(visible[0]), Int32(visible[1]), Int32(int(op, "keyboardTop")),
+          Int32(int(op, "offset")), Int32(range[0]), Int32(range[1])))
     case "anchor": anchor = viewport?.anchor()
     case "restore": if let a = anchor { viewport?.restore(a) }
     case "resetRows": viewport?.resetRows()

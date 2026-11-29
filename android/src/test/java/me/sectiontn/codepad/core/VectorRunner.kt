@@ -1,6 +1,7 @@
 package me.sectiontn.codepad.core
 
 import me.sectiontn.codepad.layout.Viewport
+import me.sectiontn.codepad.syntax.CoreNative
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -121,6 +122,15 @@ class VectorRunner(private val case: JSONObject) {
       "scrollTo" -> lastResult = viewport!!.scrollTo(op.getInt("x"), op.getInt("y"))
       "scrollBy" -> lastResult = viewport!!.scrollBy(op.getInt("dx"), op.getInt("dy"))
       "reveal" -> lastResult = viewport!!.reveal(op.getInt("left"), op.getInt("top"), op.getInt("right"), op.getInt("bottom"))
+      "pageReveal" -> {
+        val row = op.getJSONArray("row")
+        val visible = op.getJSONArray("visible")
+        val range = op.getJSONArray("range")
+        lastResult = CoreNative.pageRevealDelta(
+          row.getInt(0), row.getInt(1), visible.getInt(0), visible.getInt(1), op.getInt("keyboardTop"), op.getInt("offset"),
+          range.getInt(0), range.getInt(1),
+        )
+      }
       "anchor" -> anchor = viewport!!.anchor()
       "restore" -> viewport!!.restore(anchor!!)
       "resetRows" -> viewport!!.resetRows()

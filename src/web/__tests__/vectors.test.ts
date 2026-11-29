@@ -224,6 +224,22 @@ class VectorRunner {
           );
         }
         break;
+      case 'pageReveal': {
+        const [rowTop, rowBottom] = op.row as number[];
+        const [visibleTop, visibleBottom] = op.visible as number[];
+        const [rangeUp, rangeDown] = op.range as number[];
+        this.lastResult = m._cp_page_reveal_delta(
+          rowTop as number,
+          rowBottom as number,
+          visibleTop as number,
+          visibleBottom as number,
+          int(op, 'keyboardTop'),
+          int(op, 'offset'),
+          rangeUp as number,
+          rangeDown as number,
+        );
+        break;
+      }
       case 'anchor':
         this.anchor = vp?.anchor() ?? null;
         break;

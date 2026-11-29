@@ -81,6 +81,9 @@ internal object CoreNative {
   @JvmStatic external fun layoutGeometry(layout: Long, out: IntArray)
   @JvmStatic external fun layoutScrollTo(layout: Long, x: Int, y: Int, out: IntArray): Int
   @JvmStatic external fun layoutReveal(layout: Long, left: Int, top: Int, right: Int, bottom: Int, out: IntArray): Boolean
+  @JvmStatic external fun pageRevealDelta(
+    rowTop: Int, rowBottom: Int, visibleTop: Int, visibleBottom: Int, keyboardTop: Int, offset: Int, rangeUp: Int, rangeDown: Int,
+  ): Int
   @JvmStatic external fun layoutMeasure(
     layout: Long, pairs: IntArray, pairCount: Int, widest: Int, first: Int, last: Int, geometry: IntArray, topsRows: IntArray,
   ): Int

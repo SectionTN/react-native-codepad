@@ -227,6 +227,10 @@ CP_API int32_t cp_layout_scroll_to(cp_layout *layout, int32_t x, int32_t y, cp_g
 // The smallest scroll that shows a rect in layout coordinates with the text padding around it. Returns 1 when it moved.
 CP_API int32_t cp_layout_reveal(cp_layout *layout, int32_t left, int32_t top, int32_t right, int32_t bottom,
                                 cp_geometry *out);
+// The page scroll that brings a caret row inside a scroller's visible band and above a raised keyboard. Positive
+// scrolls down. keyboard_top is INT32_MAX when no keyboard is up, and offset applies only then.
+CP_API int32_t cp_page_reveal_delta(int32_t row_top, int32_t row_bottom, int32_t visible_top, int32_t visible_bottom,
+                                    int32_t keyboard_top, int32_t offset, int32_t range_up, int32_t range_down);
 // Applies (line, rows) pairs in order, as successive measurements would, then raises the widest line to widest
 // when widest >= 0 and the layout does not wrap. Writes the view tops of first_line..last_line + 1, the text rows of
 // first_line..last_line, then (line, view top, rows) for every gap in line order, and returns how many ints that
