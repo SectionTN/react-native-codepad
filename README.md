@@ -91,8 +91,8 @@ export function Screen() {
 | `scrollEnabled` | `boolean` | `true` | Off sends vertical drags to a parent `ScrollView`. Lines wider than the view still scroll sideways. |
 | `contentInsets` | `ContentInsets` | all 0 | The padding inside the scrollable area. Style padding on the view is ignored. |
 | `textPadding` | `number` | `8` | The space between the text and the editor's left and right edges, inside `contentInsets`. |
-| `avoidKeyboard` | `boolean` | `false` | Adds the keyboard overlap to the bottom inset on every frame of the keyboard animation. |
-| `keyboardOffset` | `number` | `0` | While the keyboard is up, the editor treats its top as this much higher, to keep a toolbar that rides the keyboard clear. It needs `avoidKeyboard`. |
+| `avoidKeyboard` | `boolean` | `false` | Keeps the caret above the keyboard. A scrolling editor adds the keyboard overlap to its bottom inset, and an editor with `scrollEnabled` off scrolls the page around it instead. |
+| `keyboardOffset` | `number` | `0` | Raises the keyboard's top by this much while the keyboard is up, to keep the caret above a toolbar that rides on the keyboard. It needs `avoidKeyboard`. |
 | `decorations` | `Decoration[]` | undefined | Underlines, gaps under lines and line backgrounds. They follow every edit until you pass a new array. |
 | `decorationsRevision` | `number` | undefined | The revision the decorations were computed for, from `getRevision()`. The editor moves them through the edits made since then. |
 | `onReady` | `() => void` | | Called once after the first draw. Ref methods are valid from here. |

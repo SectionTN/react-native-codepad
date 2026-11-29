@@ -156,9 +156,9 @@ export interface CodeEditorProps extends ViewProps {
   contentInsets?: ContentInsets;
   /** Space in dp between the text and the left and right edges of the text area, 8 by default. */
   textPadding?: number;
-  /** Inset the content by the keyboard's overlap with the view, following the keyboard animation. */
+  /** Keeps the caret above the keyboard: a scrolling editor insets its content by the overlap, one with scrollEnabled off scrolls its page. */
   avoidKeyboard?: boolean;
-  /** While the keyboard is up, the editor treats its top as this much higher, to keep a toolbar riding the keyboard clear. Needs avoidKeyboard. */
+  /** Raises the keyboard's top by this much while it is up, to keep the caret above a toolbar riding the keyboard. Needs avoidKeyboard. */
   keyboardOffset?: number;
   onReady?: () => void;
   onScroll?: (e: ScrollEvent) => void;

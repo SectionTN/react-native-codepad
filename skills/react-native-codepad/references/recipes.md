@@ -143,6 +143,7 @@ export function SnippetForm() {
         style={{ height }}
         language="javascript"
         scrollEnabled={false}
+        avoidKeyboard
         onContentSizeChange={(e) => setHeight(Math.ceil(e.height))}
       />
       <TextInput placeholder="Tags" />
@@ -151,4 +152,4 @@ export function SnippetForm() {
 }
 ```
 
-Lines wider than the editor scroll sideways with a mostly horizontal drag, and every other drag scrolls the page. Add `softWrap` to wrap long lines instead. The editor cannot scroll the page. To keep the caret visible, read `getCursorRect()` in `onSelectionChange`, add the editor's `onLayout` offset, and call `scrollTo` on the page when the caret leaves the visible band. Handle the keyboard at the page level (`KeyboardAvoidingView` or keyboard-controller's `KeyboardAwareScrollView`), not with `avoidKeyboard`.
+Lines wider than the editor scroll sideways with a mostly horizontal drag, and every other drag scrolls the page. Add `softWrap` to wrap long lines instead. With `avoidKeyboard`, the editor scrolls the page itself to keep the caret's row visible and above the keyboard, on every caret move and keyboard change. When the editor ends the page, wrap the `ScrollView` in a `KeyboardAvoidingView` with `behavior="padding"` (keyboard-controller's or React Native's) so the page has room to lift the last lines. On the web, set `interactive-widget=resizes-content` in the viewport meta tag, and leave space under the editor for iOS Safari. For a toolbar in a `KeyboardStickyView` floating over the page, pass its height as `keyboardOffset`. Don't combine `avoidKeyboard` with keyboard-controller's `KeyboardAwareScrollView`.

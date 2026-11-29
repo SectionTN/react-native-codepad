@@ -46,8 +46,8 @@ sidebar_position: 1
 | `scrollEnabled` | `boolean` | `true` | Lets the editor scroll up and down. When it's off, vertical drags go to a parent `ScrollView`, and lines wider than the editor still scroll sideways. |
 | `contentInsets` | `ContentInsets` | All 0 | Adds space inside the scrollable area, in dp on Android and points on iOS. A bottom inset keeps the caret above a toolbar. |
 | `textPadding` | `number` | `8` | The space between the text and the editor's left and right edges, inside `contentInsets`, in dp on Android and points on iOS. Set it to `0` to start the text exactly at `contentInsets.left`. |
-| `avoidKeyboard` | `boolean` | `false` | Adds the keyboard overlap to the bottom inset on every frame of the keyboard animation. See the [keyboard guide](/guides/keyboard/). |
-| `keyboardOffset` | `number` | `0` | While the keyboard is up, the editor treats its top as this much higher, in dp on Android, points on iOS and CSS pixels on the web. Use it to keep a toolbar that rides the keyboard clear. It needs `avoidKeyboard`. |
+| `avoidKeyboard` | `boolean` | `false` | Keeps the caret above the keyboard. A scrolling editor adds the keyboard overlap to its bottom inset on every frame of the keyboard animation, and an editor with `scrollEnabled` off scrolls the page around it instead. See the [keyboard guide](/guides/keyboard/). |
+| `keyboardOffset` | `number` | `0` | Raises the keyboard's top by this much while the keyboard is up, in dp on Android, points on iOS and CSS pixels on the web. Use it to keep the caret above a toolbar that rides on the keyboard. It needs `avoidKeyboard`. |
 
 ## Decorations
 
