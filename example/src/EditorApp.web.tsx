@@ -191,6 +191,7 @@ export function EditorApp() {
             theme={theme}
             fontFamily={FONT}
             scrollEnabled={false}
+            avoidKeyboard
             onReady={ready('nested')}
           />
           <Text style={[styles.filler, { color: theme?.foreground }]}>End of the page.</Text>

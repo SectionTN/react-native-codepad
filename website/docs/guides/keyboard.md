@@ -12,7 +12,7 @@ To keep the caret visible while the soft keyboard is up, turn on `avoidKeyboard`
 <CodeEditor style={{ flex: 1 }} avoidKeyboard />
 ```
 
-The editor measures how much the keyboard covers it on every frame of the keyboard animation and adds that to its bottom inset. The text slides up with the keyboard and back down when it closes. A keyboard opened for another field on the screen moves the text too.
+The editor measures how much the keyboard covers it on every frame of the keyboard animation and adds that to its bottom inset. The text slides up with the keyboard and back down when it closes. A keyboard opened for another field on the screen moves the text too. An editor that grows with its text inside a page scrolls the page instead, as described in [Inside a page that scrolls](#inside-a-page-that-scrolls).
 
 On Android the prop does nothing in two window modes, which you set with `android:windowSoftInputMode`:
 
@@ -20,6 +20,56 @@ On Android the prop does nothing in two window modes, which you set with `androi
 - `adjustResize` without edge-to-edge: the window already got smaller. React Native apps are edge-to-edge since 0.81.
 
 `onContentSizeChange` never includes the keyboard. The prop is off by default on both platforms.
+
+## Inside a page that scrolls
+
+With `scrollEnabled={false}`, the editor grows with its text and the page around it does the scrolling. `avoidKeyboard` then scrolls the nearest parent that scrolls vertically, such as a `ScrollView`, by the least amount that keeps the caret's row above the keyboard. On the web, that parent is the nearest scrolling element, or the window.
+
+The editor checks the caret when the keyboard opens or changes height, when the caret moves, and when the parent changes size. A scroll you make by hand holds until one of those happens. Closing the keyboard leaves the page where it is. With no keyboard on screen, such as with a hardware keyboard or in a desktop browser, the editor keeps the caret's row inside the visible part of the parent.
+
+When the editor is the last thing on the page and the page is at its end, the page can't scroll any further. The last lines then stay under the keyboard. Give the page room as the keyboard opens:
+
+- On Android and iOS, wrap the `ScrollView` in a `KeyboardAvoidingView` with `behavior="padding"`. The `ScrollView` gets shorter as the keyboard rises, and the caret rides up with it.
+- On the web in Chrome, add `interactive-widget=resizes-content` to the page's viewport meta tag. The page then gets shorter as the keyboard rises.
+- iOS Safari has no such setting. Leave space under the editor, for example with a `paddingBottom` on the `ScrollView` content, so the page can still scroll its last lines up.
+
+This page uses the `KeyboardAvoidingView` from react-native-keyboard-controller, which needs its `KeyboardProvider` at the root of your app:
+
+```tsx title="SnippetPage.tsx"
+import { useState } from 'react';
+import { ScrollView } from 'react-native';
+import { CodeEditor } from 'react-native-codepad';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+
+export function SnippetPage() {
+  const [height, setHeight] = useState(120);
+  return (
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <CodeEditor
+          style={{ height }}
+          language="javascript"
+          scrollEnabled={false}
+          avoidKeyboard
+          onContentSizeChange={(e) => setHeight(Math.ceil(e.height))}
+        />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+```
+
+Use `avoidKeyboard` or the `KeyboardAwareScrollView` from react-native-keyboard-controller, not both. Both scroll the same page to the caret.
+
+## `keyboardOffset`
+
+A toolbar that rides on the keyboard covers the lines just above it. `keyboardOffset` raises the keyboard's top by the toolbar's height while the keyboard is up. The caret then stays above the toolbar too. It's in dp on Android, points on iOS and CSS pixels on the web, and it needs `avoidKeyboard`:
+
+```tsx
+<CodeEditor scrollEnabled={false} avoidKeyboard keyboardOffset={toolbarHeight} />
+```
+
+A toolbar laid out below the `ScrollView`, inside the `KeyboardAvoidingView`, doesn't need an offset, because the `ScrollView` already ends above it.
 
 ## `contentInsets`
 
