@@ -6,7 +6,7 @@
 #   cpp/web/build.sh --names                  lib/web with WASM function names, for bench profiles only
 set -euo pipefail
 
-EMSCRIPTEN_VERSION=7.0.0
+EMSCRIPTEN_VERSION=7.0.1
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WEB=$ROOT/cpp/web
 TS=$ROOT/cpp/tree-sitter/lib
