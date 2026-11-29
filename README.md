@@ -92,6 +92,7 @@ export function Screen() {
 | `contentInsets` | `ContentInsets` | all 0 | The padding inside the scrollable area. Style padding on the view is ignored. |
 | `textPadding` | `number` | `8` | The space between the text and the editor's left and right edges, inside `contentInsets`. |
 | `avoidKeyboard` | `boolean` | `false` | Adds the keyboard overlap to the bottom inset on every frame of the keyboard animation. |
+| `keyboardOffset` | `number` | `0` | While the keyboard is up, the editor treats its top as this much higher, to keep a toolbar that rides the keyboard clear. It needs `avoidKeyboard`. |
 | `decorations` | `Decoration[]` | undefined | Underlines, gaps under lines and line backgrounds. They follow every edit until you pass a new array. |
 | `decorationsRevision` | `number` | undefined | The revision the decorations were computed for, from `getRevision()`. The editor moves them through the edits made since then. |
 | `onReady` | `() => void` | | Called once after the first draw. Ref methods are valid from here. |

@@ -238,6 +238,13 @@ namespace margelo::nitro::codepad {
     inline void setAvoidKeyboard(std::optional<bool> avoidKeyboard) noexcept override {
       _swiftPart.setAvoidKeyboard(avoidKeyboard);
     }
+    inline std::optional<double> getKeyboardOffset() noexcept override {
+      auto __result = _swiftPart.getKeyboardOffset();
+      return __result;
+    }
+    inline void setKeyboardOffset(std::optional<double> keyboardOffset) noexcept override {
+      _swiftPart.setKeyboardOffset(keyboardOffset);
+    }
     inline std::optional<NativeSuggestions> getSuggestions() noexcept override {
       auto __result = _swiftPart.getSuggestions();
       return __result;

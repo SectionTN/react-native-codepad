@@ -36,6 +36,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     contentInsets = NO_INSETS,
     textPadding = 8,
     avoidKeyboard = false,
+    keyboardOffset = 0,
     tabSize = 4,
     insertSpaces = true,
     autoIndent = true,
@@ -113,6 +114,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       suggestions,
       autoFocus,
       avoidKeyboard,
+      keyboardOffset,
       onFocus: () => handlers.current.onFocus?.(),
       onBlur: () => handlers.current.onBlur?.(),
       onContentSize: (width, height) => handlers.current.onContentSizeChange?.({ width, height }),
@@ -155,6 +157,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       suggestions,
       autoFocus,
       avoidKeyboard,
+      keyboardOffset,
     ],
   );
   const latest = useRef({ options, language, decorations, decorationsRevision });

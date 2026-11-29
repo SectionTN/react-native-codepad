@@ -194,6 +194,12 @@ using namespace margelo::nitro::codepad::views;
           : !newViewProps.avoidKeyboard.hasSameValue(oldViewProps->avoidKeyboard)) {
       swiftPart.setAvoidKeyboard(newViewProps.avoidKeyboard.get());
     }
+    // keyboardOffset: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.keyboardOffset.isProvided()
+          : !newViewProps.keyboardOffset.hasSameValue(oldViewProps->keyboardOffset)) {
+      swiftPart.setKeyboardOffset(newViewProps.keyboardOffset.get());
+    }
     // suggestions: optional
     if (oldViewProps == nullptr
           ? newViewProps.suggestions.isProvided()

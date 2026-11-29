@@ -134,6 +134,11 @@ void JHybridCodeEditorViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
     hybridView->setAvoidKeyboard(newProps->avoidKeyboard.get());
   }
   if (oldProps == nullptr
+        ? newProps->keyboardOffset.isProvided()
+        : !newProps->keyboardOffset.hasSameValue(oldProps->keyboardOffset)) {
+    hybridView->setKeyboardOffset(newProps->keyboardOffset.get());
+  }
+  if (oldProps == nullptr
         ? newProps->suggestions.isProvided()
         : !newProps->suggestions.hasSameValue(oldProps->suggestions)) {
     hybridView->setSuggestions(newProps->suggestions.get());

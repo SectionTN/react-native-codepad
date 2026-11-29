@@ -21,6 +21,7 @@ export default {
     "contentInsets": true,
     "textPadding": true,
     "avoidKeyboard": true,
+    "keyboardOffset": true,
     "suggestions": true,
     "autoFocus": true,
     "tabSize": true,

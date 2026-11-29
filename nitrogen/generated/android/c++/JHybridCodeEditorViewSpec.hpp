@@ -82,6 +82,8 @@ namespace margelo::nitro::codepad {
     void setTextPadding(std::optional<double> textPadding) override;
     std::optional<bool> getAvoidKeyboard() override;
     void setAvoidKeyboard(std::optional<bool> avoidKeyboard) override;
+    std::optional<double> getKeyboardOffset() override;
+    void setKeyboardOffset(std::optional<double> keyboardOffset) override;
     std::optional<NativeSuggestions> getSuggestions() override;
     void setSuggestions(std::optional<NativeSuggestions> suggestions) override;
     std::optional<bool> getAutoFocus() override;

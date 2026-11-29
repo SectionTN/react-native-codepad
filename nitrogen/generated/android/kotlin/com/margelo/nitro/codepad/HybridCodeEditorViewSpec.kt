@@ -128,6 +128,12 @@ abstract class HybridCodeEditorViewSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
+  abstract var keyboardOffset: Double?
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
   abstract var suggestions: NativeSuggestions?
   
   @get:DoNotStrip

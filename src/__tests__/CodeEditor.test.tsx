@@ -147,6 +147,13 @@ describe('CodeEditor', () => {
     });
   });
 
+  it('keyboardOffset reaches the native view and a removed one goes back to 0', async () => {
+    const api = await render(<CodeEditor avoidKeyboard keyboardOffset={52} />);
+    expect(host(api).keyboardOffset).toBe(52);
+    await api.rerender(<CodeEditor avoidKeyboard />);
+    expect(host(api).keyboardOffset).toBe(0);
+  });
+
   it('keeps onChangeText on the native view after the handler goes away', async () => {
     const api = await render(<CodeEditor onChangeText={() => {}} />);
     const wired = host(api).onChangeText;

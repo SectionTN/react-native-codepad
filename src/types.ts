@@ -158,6 +158,8 @@ export interface CodeEditorProps extends ViewProps {
   textPadding?: number;
   /** Inset the content by the keyboard's overlap with the view, following the keyboard animation. */
   avoidKeyboard?: boolean;
+  /** While the keyboard is up, the editor treats its top as this much higher, to keep a toolbar riding the keyboard clear. Needs avoidKeyboard. */
+  keyboardOffset?: number;
   onReady?: () => void;
   onScroll?: (e: ScrollEvent) => void;
   onSelectionChange?: (s: SelectionChangeEvent) => void;

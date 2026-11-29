@@ -139,6 +139,7 @@ final class CodeEditorView: UIScrollView {
   private var contentInsetRight: CGFloat = 0
   private(set) var keyboardInset: CGFloat = 0
   private var avoidsKeyboard = false
+  private var keyboardOffset: CGFloat = 0
   private(set) var keyboardTracker: KeyboardInsetTracker?
   private var ready = false
   private var scrollDirty = false
@@ -332,6 +333,14 @@ final class CodeEditorView: UIScrollView {
   func setAvoidKeyboard(_ on: Bool) {
     avoidsKeyboard = on
     if on && window != nil { startKeyboardTracker() } else { stopKeyboardTracker() }
+  }
+
+  /// While the keyboard is up, its top counts this much higher, for a toolbar riding the keyboard.
+  func setKeyboardOffset(_ points: CGFloat) {
+    let points = max(0, points)
+    if points == keyboardOffset { return }
+    keyboardOffset = points
+    applyInsets()
   }
 
   private func startKeyboardTracker() {

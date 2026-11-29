@@ -69,6 +69,7 @@ namespace margelo::nitro::codepad::views {
     nitro::ReactProp<std::optional<NativeInsets>> contentInsets;
     nitro::ReactProp<std::optional<double>> textPadding;
     nitro::ReactProp<std::optional<bool>> avoidKeyboard;
+    nitro::ReactProp<std::optional<double>> keyboardOffset;
     nitro::ReactProp<std::optional<NativeSuggestions>> suggestions;
     nitro::ReactProp<std::optional<bool>> autoFocus;
     nitro::ReactProp<std::optional<double>> tabSize;
@@ -106,6 +107,7 @@ namespace margelo::nitro::codepad::views {
              contentInsets.hasSameValue(other.contentInsets) &&
              textPadding.hasSameValue(other.textPadding) &&
              avoidKeyboard.hasSameValue(other.avoidKeyboard) &&
+             keyboardOffset.hasSameValue(other.keyboardOffset) &&
              suggestions.hasSameValue(other.suggestions) &&
              autoFocus.hasSameValue(other.autoFocus) &&
              tabSize.hasSameValue(other.tabSize) &&
@@ -144,6 +146,7 @@ namespace margelo::nitro::codepad::views {
              contentInsets.isProvided() ||
              textPadding.isProvided() ||
              avoidKeyboard.isProvided() ||
+             keyboardOffset.isProvided() ||
              suggestions.isProvided() ||
              autoFocus.isProvided() ||
              tabSize.isProvided() ||

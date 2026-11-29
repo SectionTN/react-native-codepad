@@ -227,6 +227,7 @@ class CodeEditorView(context: Context) : View(context) {
   // Keyboard avoidance: the tracker turns the window's IME overlap into a second bottom inset in px.
   private var avoidsKeyboard = false
   private var keyboardInset = 0
+  private var keyboardOffset = 0
   private var keyboardTracker: KeyboardInsetTracker? = null
   private var contentInsetTop = 0f
   private var contentInsetBottom = 0f
@@ -421,6 +422,14 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   val isAvoidingKeyboard: Boolean get() = keyboardTracker != null
+
+  /** While the keyboard is up, its top counts this much higher, for a toolbar riding the keyboard. */
+  fun setKeyboardOffset(value: Float) {
+    val px = dp(value.coerceAtLeast(0f))
+    if (px == keyboardOffset) return
+    keyboardOffset = px
+    applyInsets()
+  }
 
   private fun applyInsets() {
     when {

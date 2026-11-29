@@ -36,6 +36,7 @@ namespace margelo::nitro::codepad::views {
     contentInsets(nitro::ReactProp<std::optional<NativeInsets>>::fromRawValue("CodeEditorView", "contentInsets", rawProps, sourceProps.contentInsets)),
     textPadding(nitro::ReactProp<std::optional<double>>::fromRawValue("CodeEditorView", "textPadding", rawProps, sourceProps.textPadding)),
     avoidKeyboard(nitro::ReactProp<std::optional<bool>>::fromRawValue("CodeEditorView", "avoidKeyboard", rawProps, sourceProps.avoidKeyboard)),
+    keyboardOffset(nitro::ReactProp<std::optional<double>>::fromRawValue("CodeEditorView", "keyboardOffset", rawProps, sourceProps.keyboardOffset)),
     suggestions(nitro::ReactProp<std::optional<NativeSuggestions>>::fromRawValue("CodeEditorView", "suggestions", rawProps, sourceProps.suggestions)),
     autoFocus(nitro::ReactProp<std::optional<bool>>::fromRawValue("CodeEditorView", "autoFocus", rawProps, sourceProps.autoFocus)),
     tabSize(nitro::ReactProp<std::optional<double>>::fromRawValue("CodeEditorView", "tabSize", rawProps, sourceProps.tabSize)),
@@ -73,6 +74,7 @@ namespace margelo::nitro::codepad::views {
       case hashString("contentInsets"): return true;
       case hashString("textPadding"): return true;
       case hashString("avoidKeyboard"): return true;
+      case hashString("keyboardOffset"): return true;
       case hashString("suggestions"): return true;
       case hashString("autoFocus"): return true;
       case hashString("tabSize"): return true;

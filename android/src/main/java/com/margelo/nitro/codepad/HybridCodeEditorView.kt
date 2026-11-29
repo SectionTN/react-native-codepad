@@ -162,6 +162,12 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       editor.setAvoidKeyboard(value ?: false)
     }
 
+  override var keyboardOffset: Double? = null
+    set(value) {
+      field = value
+      editor.setKeyboardOffset((value ?: 0.0).toFloat())
+    }
+
   override var suggestions: NativeSuggestions? = null
     set(value) {
       field = value

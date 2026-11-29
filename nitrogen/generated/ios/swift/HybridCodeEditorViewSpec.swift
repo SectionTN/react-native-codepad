@@ -26,6 +26,7 @@ public protocol HybridCodeEditorViewSpec_protocol: HybridObject, HybridView {
   var contentInsets: NativeInsets? { get set }
   var textPadding: Double? { get set }
   var avoidKeyboard: Bool? { get set }
+  var keyboardOffset: Double? { get set }
   var suggestions: NativeSuggestions? { get set }
   var autoFocus: Bool? { get set }
   var tabSize: Double? { get set }

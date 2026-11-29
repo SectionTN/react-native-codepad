@@ -63,6 +63,7 @@ export type ViewOptions = {
   suggestions: Suggestions;
   autoFocus: boolean;
   avoidKeyboard: boolean;
+  keyboardOffset: number;
   onFocus?: () => void;
   onBlur?: () => void;
   onGapLayout?: (gaps: GapRect[]) => void;
@@ -92,6 +93,7 @@ export const DEFAULT_OPTIONS: ViewOptions = {
   suggestions: 'off',
   autoFocus: false,
   avoidKeyboard: false,
+  keyboardOffset: 0,
 };
 
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';

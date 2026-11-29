@@ -127,6 +127,8 @@ namespace margelo::nitro::codepad {
       virtual void setTextPadding(std::optional<double> textPadding) = 0;
       virtual std::optional<bool> getAvoidKeyboard() = 0;
       virtual void setAvoidKeyboard(std::optional<bool> avoidKeyboard) = 0;
+      virtual std::optional<double> getKeyboardOffset() = 0;
+      virtual void setKeyboardOffset(std::optional<double> keyboardOffset) = 0;
       virtual std::optional<NativeSuggestions> getSuggestions() = 0;
       virtual void setSuggestions(std::optional<NativeSuggestions> suggestions) = 0;
       virtual std::optional<bool> getAutoFocus() = 0;

@@ -148,6 +148,7 @@ export interface CodeEditorViewProps extends HybridViewProps {
   contentInsets?: NativeInsets;
   textPadding?: number;
   avoidKeyboard?: boolean;
+  keyboardOffset?: number;
   suggestions?: NativeSuggestions;
   autoFocus?: boolean;
   tabSize?: number;

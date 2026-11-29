@@ -46,6 +46,8 @@ namespace margelo::nitro::codepad {
       prototype.registerHybridSetter("textPadding", &HybridCodeEditorViewSpec::setTextPadding);
       prototype.registerHybridGetter("avoidKeyboard", &HybridCodeEditorViewSpec::getAvoidKeyboard);
       prototype.registerHybridSetter("avoidKeyboard", &HybridCodeEditorViewSpec::setAvoidKeyboard);
+      prototype.registerHybridGetter("keyboardOffset", &HybridCodeEditorViewSpec::getKeyboardOffset);
+      prototype.registerHybridSetter("keyboardOffset", &HybridCodeEditorViewSpec::setKeyboardOffset);
       prototype.registerHybridGetter("suggestions", &HybridCodeEditorViewSpec::getSuggestions);
       prototype.registerHybridSetter("suggestions", &HybridCodeEditorViewSpec::setSuggestions);
       prototype.registerHybridGetter("autoFocus", &HybridCodeEditorViewSpec::getAutoFocus);

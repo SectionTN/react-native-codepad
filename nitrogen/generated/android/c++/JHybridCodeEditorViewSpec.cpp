@@ -279,6 +279,15 @@ namespace margelo::nitro::codepad {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* avoidKeyboard */)>("setAvoidKeyboard");
     method(_javaPart, avoidKeyboard.has_value() ? jni::JBoolean::valueOf(avoidKeyboard.value()) : nullptr);
   }
+  std::optional<double> JHybridCodeEditorViewSpec::getKeyboardOffset() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getKeyboardOffset");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridCodeEditorViewSpec::setKeyboardOffset(std::optional<double> keyboardOffset) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* keyboardOffset */)>("setKeyboardOffset");
+    method(_javaPart, keyboardOffset.has_value() ? jni::JDouble::valueOf(keyboardOffset.value()) : nullptr);
+  }
   std::optional<NativeSuggestions> JHybridCodeEditorViewSpec::getSuggestions() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JNativeSuggestions>()>("getSuggestions");
     auto __result = method(_javaPart);
