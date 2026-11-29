@@ -7,4 +7,9 @@ enum KeyboardInset {
   static func overlap(viewBottomInWindow: CGFloat, windowHeight: CGFloat, keyboardTop: CGFloat) -> CGFloat {
     max(0, viewBottomInWindow - min(keyboardTop, windowHeight))
   }
+
+  /// Whether a keyboard layout guide's top sits above where it rests with the keyboard down, both in window points.
+  static func isUp(keyboardTop: CGFloat, restingTop: CGFloat) -> Bool {
+    keyboardTop < restingTop - 0.5
+  }
 }
