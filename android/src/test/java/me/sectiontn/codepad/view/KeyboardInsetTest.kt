@@ -8,11 +8,17 @@ import org.junit.Test
 
 class KeyboardInsetTest {
   @Test
-  fun overlapIsTheViewBandUnderTheKeyboard() {
-    assertEquals(0, KeyboardInset.overlap(viewBottomInWindow = 1000, windowHeight = 2000, imeBottom = 0))
-    assertEquals(0, KeyboardInset.overlap(1000, 2000, 900))
-    assertEquals(300, KeyboardInset.overlap(1500, 2000, 800))
-    assertEquals(800, KeyboardInset.overlap(2000, 2000, 800))
+  fun theKeyboardTopIsTheWindowLessTheImeAndOutOfReachWithNone() {
+    assertEquals(Int.MAX_VALUE, KeyboardInset.keyboardTop(windowHeight = 2000, imeBottom = 0))
+    assertEquals(1200, KeyboardInset.keyboardTop(2000, 800))
+  }
+
+  @Test
+  fun overlapIsTheViewBandUnderTheKeyboardTop() {
+    assertEquals(0, KeyboardInset.overlap(viewBottomInWindow = 1000, keyboardTop = Int.MAX_VALUE))
+    assertEquals(0, KeyboardInset.overlap(1000, 1100))
+    assertEquals(300, KeyboardInset.overlap(1500, 1200))
+    assertEquals(800, KeyboardInset.overlap(2000, 1200))
   }
 
   @Test
