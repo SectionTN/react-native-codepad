@@ -232,4 +232,98 @@ class PageKeyboardTest {
       onMain { assertEquals(scrolled, page.scrollY) }
     }
   }
+
+  @Test
+  fun anEditorResizeKeepsAPageScrolledByHand() {
+    launch().use { s ->
+      val page = page(s)
+      val editor = s.editor()
+      val scrolled = onMain {
+        editor.requestFocus()
+        caretLow(page, editor)
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() - 150)
+        page.scrollBy(0, -100)
+        // The app grows the editor, as a gap opening under a line does through onContentSizeChange.
+        editor.layoutParams = editor.layoutParams.apply { height += 120 }
+        page.scrollY
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertEquals(scrolled, page.scrollY) }
+    }
+  }
+
+  @Test
+  fun theEditorGrowingAfterAShortRevealShowsTheCaret() {
+    launch().use { s ->
+      // The editor ends the page at its end, so the reveal comes up short until the app grows the editor.
+      val page = page(s, below = 0)
+      val editor = s.editor()
+      val keyboard = onMain {
+        editor.requestFocus()
+        page.scrollTo(0, (page.getChildAt(0).height - page.height).coerceAtLeast(0))
+        caretLow(page, editor)
+        val keyboard = caretRow(editor).second.toInt() - 150
+        editor.applyKeyboardTop(keyboard)
+        assertTrue("the row starts covered", caretRow(editor).second > keyboard)
+        editor.layoutParams = editor.layoutParams.apply { height += 300 }
+        keyboard
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard + 0.5f) }
+    }
+  }
+
+  @Test
+  fun enterOnTheLastLineShowsTheNewRowOnceTheEditorGrows() {
+    launch().use { s ->
+      // The page sits at its end, so the new row only rises once the app grows the editor.
+      val page = page(s, below = 100)
+      val editor = s.editor()
+      // Sizes the editor to its text, as an app does from onContentSizeChange.
+      fun fit() {
+        val h = kotlin.math.ceil(editor.frame.contentHeight * density(editor)).toInt()
+        editor.layoutParams = editor.layoutParams.apply { height = h }
+      }
+      onMain { fit() }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      val keyboard = onMain {
+        editor.requestFocus()
+        page.scrollTo(0, (page.getChildAt(0).height - page.height).coerceAtLeast(0))
+        editor.core.setSelection(text.length, text.length)
+        draw(editor)
+        val (top, bottom) = caretRow(editor)
+        val keyboard = (bottom + (bottom - top) / 2).toInt()
+        editor.applyKeyboardTop(keyboard)
+        editor.typeText("\n")
+        keyboard
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { fit() }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard + 0.5f) }
+    }
+  }
+
+  @Test
+  fun aNarrowerEditorThatRewrapsItsTextShowsTheCaret() {
+    launch().use { s ->
+      val page = page(s)
+      val editor = s.editor()
+      val wrapped = List(60) { "word ".repeat(12) }.joinToString("\n")
+      val keyboard = onMain {
+        editor.setSoftWrap(true)
+        editor.setInitialText(wrapped)
+        editor.requestFocus()
+        editor.core.setSelection(wrapped.indexOf("\n") * 10, wrapped.indexOf("\n") * 10)
+        draw(editor)
+        val keyboard = caretRow(editor).second.toInt() + 50
+        editor.applyKeyboardTop(keyboard)
+        // More rows above the caret move its row under the keyboard, and the scroller keeps its size.
+        editor.layoutParams = editor.layoutParams.apply { width = 400 }
+        keyboard
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard + 0.5f) }
+    }
+  }
 }
