@@ -230,10 +230,12 @@ class CodeEditorView(context: Context) : View(context) {
   private var keyboardInset = 0
   private var keyboardTop = Int.MAX_VALUE
   private val windowSpot = IntArray(2)
-  // Page mode under avoidKeyboard: a reveal due before the next draw, and the scroller height the layout watch saw.
+  // Page mode under avoidKeyboard: a reveal due before the next draw, the scroller height the layout watch saw, and
+  // whether the last reveal left the row short of where it should be.
   private var pageRevealPending = false
   private var watchingPage = false
   private var pageHeight = -1
+  private var pageShort = false
   private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener {
     val h = pageScroller()?.height ?: -1
     if (h != pageHeight) {
@@ -455,7 +457,11 @@ class CodeEditorView(context: Context) : View(context) {
    */
   private fun revealInPage() {
     if (isScrollEnabled || !avoidsKeyboard || !isFocused) return
-    val page = pageScroller() ?: return
+    // No scroller has room yet, so the next resize tries again.
+    val page = pageScroller() ?: run {
+      pageShort = true
+      return
+    }
     // From the layout, as revealCaret reads it, so a reveal before the draw sees the caret's new row.
     val m = rowMetrics()
     val head = core.selection.head
@@ -469,7 +475,13 @@ class CodeEditorView(context: Context) : View(context) {
       rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, keyboardTop, keyboardOffset,
       if (page.canScrollVertically(-1)) Int.MAX_VALUE else 0, if (page.canScrollVertically(1)) Int.MAX_VALUE else 0,
     )
+    val wanted = CoreNative.pageRevealDelta(
+      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, keyboardTop, keyboardOffset,
+      Int.MAX_VALUE, Int.MAX_VALUE,
+    )
+    val before = page.scrollY
     if (delta != 0) page.scrollBy(0, delta)
+    pageShort = page.scrollY - before != wanted
   }
 
   // The nearest parent that scrolls vertically: a horizontal scroller in between is skipped.
@@ -479,8 +491,8 @@ class CodeEditorView(context: Context) : View(context) {
     return p
   }
 
-  // While a page-mode editor under avoidKeyboard has the focus, any layout (a scroller shrinking with an avoiding
-  // view, the editor growing a line) shows the caret again.
+  // While a page-mode editor under avoidKeyboard has the focus, the scroller changing height (an avoiding view
+  // shrinking it) shows the caret again.
   private fun watchPage() {
     val on = isFocused && isAttachedToWindow && !isScrollEnabled && avoidsKeyboard
     if (on == watchingPage) return
@@ -492,6 +504,7 @@ class CodeEditorView(context: Context) : View(context) {
       observer.addOnPreDrawListener(onPagePreDraw)
     } else {
       pageRevealPending = false
+      pageShort = false
       observer.removeOnGlobalLayoutListener(onPageLayout)
       observer.removeOnPreDrawListener(onPagePreDraw)
     }
@@ -1166,12 +1179,17 @@ class CodeEditorView(context: Context) : View(context) {
     val widthChanged = viewport.resize(w, h)
     cache.capacity = maxOf(64, 3 * (h / rowMetrics().rowHeight + 1))
     scroller.setSize(w, h)
+    var moved = widthChanged
     when {
       widthChanged -> relayout()
-      viewport.clamp() -> onScrolled()
+      viewport.clamp() -> {
+        onScrolled()
+        moved = true
+      }
       else -> invalidate()
     }
-    if (oldh != 0 && isFocused) revealPending = true
+    // In page mode a resize leaves the page alone unless it gives a short reveal its room or moved the text.
+    if (oldh != 0 && isFocused && (!watchingPage || pageShort || moved)) revealPending = true
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
