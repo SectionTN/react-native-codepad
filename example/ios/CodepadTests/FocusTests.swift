@@ -68,4 +68,23 @@ final class FocusTests: XCTestCase {
     XCTAssertEqual(input.autocorrectionType, .no)
     XCTAssertEqual(input.smartDashesType, .no)
   }
+
+  // Without the component's command handler, Keyboard.dismiss resigns the wrapper and the editor keeps the keyboard.
+  func testFocusAndBlurCommandsFromReactNativeReachTheEditor() throws {
+    let type: AnyObject = try XCTUnwrap(NSClassFromString("HybridCodeEditorViewComponent"))
+    let made = type.perform(NSSelectorFromString("new"))?.takeRetainedValue()
+    let component = try XCTUnwrap(made as? UIView)
+    let window = try XCTUnwrap(launch().window)
+    component.frame = window.bounds
+    window.addSubview(component)
+    let editor = try XCTUnwrap(component.value(forKey: "contentView") as? CodeEditorView)
+    editor.frame = component.bounds
+    editor.setInitialText("abc")
+    layout(editor)
+    let command = NSSelectorFromString("handleCommand:args:")
+    _ = component.perform(command, with: "focus", with: [])
+    XCTAssertTrue(editor.hasFocus)
+    _ = component.perform(command, with: "blur", with: [])
+    XCTAssertFalse(editor.hasFocus)
+  }
 }

@@ -102,3 +102,5 @@ Read `canUndo()` and `canRedo()` in `onChange` to turn the Undo and Redo keys on
 `suggestions` controls what the keyboard offers. `off`, the default, asks the keyboard for no suggestions. `forceOff` goes further on Android: most keyboards then type each letter straight into the editor, without an underlined word in progress. `on` allows suggestions and autocorrect. Code wants `off`, and a Markdown editor might want `on`. On iOS, `forceOff` is the same as `off`. Keyboards that build characters from several keys, such as Japanese and Chinese, work in every mode.
 
 `autoFocus` focuses the editor and opens the keyboard when the editor first appears. `focus()` and `blur()` do it on demand. When `readOnly` is on, `focus()` doesn't open the keyboard.
+
+The editor counts as a text field for React Native, like a `TextInput`. `Keyboard.dismiss()` closes its keyboard on every platform. On iOS and Android, a tap outside the editor inside a `ScrollView` also closes the keyboard. With the default `keyboardShouldPersistTaps`, a button under that tap doesn't respond, so set `keyboardShouldPersistTaps="handled"` on a `ScrollView` that holds buttons.

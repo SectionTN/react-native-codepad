@@ -8,6 +8,7 @@
 package com.margelo.nitro.codepad.views
 
 import android.view.View
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.uimanager.ReactStylesDiffMap
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.StateWrapper
@@ -88,6 +89,12 @@ public class HybridCodeEditorViewManager: SimpleViewManager<View>() {
     } else {
       return null
     }
+  }
+
+  // Added by scripts/sync-view-config.mjs: React Native sends focus and blur to a registered text field as commands.
+  override fun receiveCommand(view: View, commandId: String, args: ReadableArray?) {
+    val handled = getHybridViewHolder(view)?.hybridView?.receiveCommand(commandId) == true
+    if (!handled) super.receiveCommand(view, commandId, args)
   }
 
   private fun getHybridViewHolder(view: View): HybridViewHolder? {

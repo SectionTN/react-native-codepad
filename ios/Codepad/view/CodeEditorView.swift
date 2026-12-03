@@ -391,6 +391,16 @@ final class CodeEditorView: UIScrollView {
     _ = textInput.resignFirstResponder()
   }
 
+  /// React Native's view commands, which its TextInputState sends to a registered field. false leaves one to RN.
+  @objc(codepadReceiveCommand:) func receiveCommand(_ command: String) -> Bool {
+    switch command {
+    case "focus": focus()
+    case "blur": blur()
+    default: return false
+    }
+    return true
+  }
+
   /// Focuses once, right away in a window or when the view joins one.
   func setAutoFocus(_ enabled: Bool) {
     autoFocusPending = enabled

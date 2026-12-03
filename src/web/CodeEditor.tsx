@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { View } from 'react-native';
+import { type HostInstance, TextInput, View } from 'react-native';
 import { githubLight } from '../themes/githubLight';
 import type { CodeEditorProps, CodeEditorRef, ContentInsets } from '../types';
 import { EditorView, type ViewOptions } from './EditorView';
@@ -115,7 +115,11 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       autoFocus,
       avoidKeyboard,
       keyboardOffset,
-      onFocus: () => handlers.current.onFocus?.(),
+      onFocus: (input) => {
+        // react-native-web's record of the focused field, which Keyboard.dismiss blurs.
+        TextInput.State?.focusTextInput(input as unknown as HostInstance);
+        handlers.current.onFocus?.();
+      },
       onBlur: () => handlers.current.onBlur?.(),
       onContentSize: (width, height) => handlers.current.onContentSizeChange?.({ width, height }),
       onScroll: (x, y, contentWidth, contentHeight) =>

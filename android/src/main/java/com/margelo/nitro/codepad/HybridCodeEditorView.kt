@@ -437,6 +437,19 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun blur(): Promise<Unit> = onMain { editor.blur() }
 
+  /** React Native's view commands, which its TextInputState sends to a registered field. Runs on the main thread. */
+  fun receiveCommand(command: String): Boolean = when (command) {
+    "focus" -> {
+      editor.focus()
+      true
+    }
+    "blur" -> {
+      editor.blur()
+      true
+    }
+    else -> false
+  }
+
   private fun toOrigin(origin: ChangeOrigin): NativeChangeOrigin = when (origin) {
     ChangeOrigin.Input -> NativeChangeOrigin.INPUT
     ChangeOrigin.Api -> NativeChangeOrigin.API
