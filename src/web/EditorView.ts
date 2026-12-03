@@ -256,6 +256,12 @@ export class EditorView {
   // Bumped when the theme, the font or the text's place changes, so every overlay is planned again.
   private overlayVersion = 0;
   private placedAt = '';
+  // The view size configure() last read, and the content size the last frame wrote.
+  private viewWidth = 0;
+  private viewHeight = 0;
+  private contentWidth = 0;
+  private contentHeight = 0;
+  private scrollbarMayChange = false;
   private baseline = 0;
   // A text span's box in its row, where underline backgrounds are placed from.
   private textBox = { top: 0, bottom: 0 };
@@ -1716,12 +1722,17 @@ export class EditorView {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    for (const copy of this.measuring.values()) copy.el.remove();
-    this.measuring.clear();
+    this.dropCopies();
     this.configure();
     this.restaleRefreshed();
     const caretMoved = this.revealing;
     let moved = this.frame();
+    // A scrollbar this frame added or removed resized the view after configure() read it, so the frame runs again.
+    if (this.scrollbarMayChange && this.viewResized()) {
+      this.dropCopies();
+      this.configure();
+      moved = this.frame() || moved;
+    }
     // A caret moved off screen scrolls into view before the paint: by row while its line is not drawn, then by x.
     for (let pass = 0; this.revealing && pass < 2; pass++) {
       if (this.drawnCaret) this.revealing = false;
@@ -1897,8 +1908,10 @@ export class EditorView {
   private configure(): void {
     const o = this.o;
     const insets = o.contentInsets;
-    const width = Math.round(this.scroller.clientWidth);
-    const height = o.scrollEnabled ? Math.round(this.scroller.clientHeight) : window.innerHeight;
+    const width = this.measureWidth();
+    const height = this.measureHeight();
+    this.viewWidth = width;
+    this.viewHeight = height;
     const digits = Math.max(2, String(this.core.lineCount).length);
     const gutter = o.lineNumbers ? Math.ceil(this.charWidth * (digits + 2)) : 0;
     const before = this.layout.textAreaWidth;
@@ -1929,6 +1942,26 @@ export class EditorView {
       this.overlayVersion++;
     }
     if (o.softWrap && this.layout.textAreaWidth !== before) this.relayout();
+  }
+
+  private measureWidth(): number {
+    return Math.round(this.scroller.clientWidth);
+  }
+
+  // With scrolling off the page scrolls, so the window is the view.
+  private measureHeight(): number {
+    return this.o.scrollEnabled ? Math.round(this.scroller.clientHeight) : window.innerHeight;
+  }
+
+  // The hidden copies were measured at the last view size.
+  private dropCopies(): void {
+    for (const copy of this.measuring.values()) copy.el.remove();
+    this.measuring.clear();
+  }
+
+  // Reading the view lays the page out, so it runs only after a frame that may have changed a scrollbar.
+  private viewResized(): boolean {
+    return this.measureWidth() !== this.viewWidth || this.measureHeight() !== this.viewHeight;
   }
 
   // The scroll the core draws at: the editor's own, or with scrolling off where the page shows the editor.
@@ -2095,6 +2128,13 @@ export class EditorView {
     const left = layout.textAreaLeft + layout.textPadding;
     const width = layout.textAreaLeft + layout.contentWidth + layout.insetRight;
     const height = layout.insetTop + layout.contentHeight + layout.insetBottom;
+    // The editor's scrollbars change when a size crosses the view, and with scrolling off any height can change the page's.
+    this.scrollbarMayChange =
+      crosses(this.contentWidth, width, this.viewWidth) ||
+      crosses(this.contentHeight, height, this.viewHeight) ||
+      (!this.o.scrollEnabled && height !== this.contentHeight);
+    this.contentWidth = width;
+    this.contentHeight = height;
     put(this.content, 'width', `${width}px`);
     put(this.content, 'height', `${height}px`);
     put(this.gutter, 'width', `${layout.insetLeft + layout.gutterWidth}px`);
@@ -2512,6 +2552,10 @@ function caretEdge(el: HTMLElement, column: number): { x: number; top: number; h
   if (prev) return at(prev.rect.left, prev.rect);
   const box = el.getBoundingClientRect();
   return { x: box.left, top: box.top, height: 0 };
+}
+
+function crosses(from: number, to: number, view: number): boolean {
+  return from > view !== to > view;
 }
 
 const written = new WeakMap<HTMLElement, Record<string, string>>();
