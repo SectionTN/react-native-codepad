@@ -758,6 +758,9 @@ export class EditorView {
     }
     const el = (node instanceof Element ? node : node?.parentElement)?.closest('[data-line]');
     if (!node || !(el instanceof HTMLElement) || !this.textLayer.contains(el)) return null;
+    // Over an empty line the browser snaps to the nearest text, so a point off this line's rows goes to the row lookup.
+    const box = el.getBoundingClientRect();
+    if (clientY < box.top || clientY >= box.bottom) return null;
     const line = Number(el.dataset.line);
     const column = columnOf(el, node, offset);
     return this.core.lineStart(line) + Math.min(column, this.core.line(line).length);
