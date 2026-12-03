@@ -236,6 +236,9 @@ class CodeEditorView(context: Context) : View(context) {
   private var watchingPage = false
   private var pageHeight = -1
   private var pageShort = false
+  // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
+  private var pageLeft: View? = null
+  private var pageLeftY = 0
   private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener {
     val h = pageScroller()?.height ?: -1
     if (h != pageHeight) {
@@ -434,9 +437,11 @@ class CodeEditorView(context: Context) : View(context) {
 
   /** The keyboard's top in window pixels from KeyboardInsetTracker, Int.MAX_VALUE with none. Tests inject one here. */
   fun applyKeyboardTop(px: Int) {
+    val moved = px != keyboardTop
     keyboardTop = px
     updateKeyboardInset()
-    revealInPage()
+    // The tracker repeats an unchanged top on every insets pass, which must not undo a scroll by hand.
+    if (moved) revealInPage()
   }
 
   // A scrolling editor takes its overlap with the keyboard's top raised by keyboardOffset as a bottom inset.
@@ -460,6 +465,7 @@ class CodeEditorView(context: Context) : View(context) {
     // No scroller has room yet, so the next resize tries again.
     val page = pageScroller() ?: run {
       pageShort = true
+      pageLeft = null
       return
     }
     // From the layout, as revealCaret reads it, so a reveal before the draw sees the caret's new row.
@@ -482,6 +488,14 @@ class CodeEditorView(context: Context) : View(context) {
     val before = page.scrollY
     if (delta != 0) page.scrollBy(0, delta)
     pageShort = page.scrollY - before != wanted
+    pageLeft = page
+    pageLeftY = page.scrollY
+  }
+
+  // A short reveal tries again on a resize only while the page sits where the reveal left it.
+  private fun pageStillShort(): Boolean {
+    if (pageShort && pageLeft?.let { it.scrollY != pageLeftY } == true) pageShort = false
+    return pageShort
   }
 
   // The nearest parent that scrolls vertically: a horizontal scroller in between is skipped.
@@ -505,6 +519,7 @@ class CodeEditorView(context: Context) : View(context) {
     } else {
       pageRevealPending = false
       pageShort = false
+      pageLeft = null
       observer.removeOnGlobalLayoutListener(onPageLayout)
       observer.removeOnPreDrawListener(onPagePreDraw)
     }
@@ -1189,7 +1204,7 @@ class CodeEditorView(context: Context) : View(context) {
       else -> invalidate()
     }
     // In page mode a resize leaves the page alone unless it gives a short reveal its room or moved the text.
-    if (oldh != 0 && isFocused && (!watchingPage || pageShort || moved)) revealPending = true
+    if (oldh != 0 && isFocused && (!watchingPage || pageStillShort() || moved)) revealPending = true
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
