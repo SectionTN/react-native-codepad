@@ -64,7 +64,8 @@ export type ViewOptions = {
   autoFocus: boolean;
   avoidKeyboard: boolean;
   keyboardOffset: number;
-  onFocus?: () => void;
+  /** Receives the element that holds the keyboard focus. */
+  onFocus?: (input: HTMLElement) => void;
   onBlur?: () => void;
   onGapLayout?: (gaps: GapRect[]) => void;
 };
@@ -353,7 +354,7 @@ export class EditorView {
       focusChanged: (focused) => {
         // Chrome blurs the textarea during a long press, and the release focuses it again.
         if (!focused && !this.pointer.holdsTouch) this.hideMenu();
-        this.safely(() => (focused ? this.o.onFocus?.() : this.o.onBlur?.()));
+        this.safely(() => (focused ? this.o.onFocus?.(this.input.textarea) : this.o.onBlur?.()));
         this.invalidate();
       },
       changed: () => this.invalidate(),

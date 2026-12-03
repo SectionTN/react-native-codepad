@@ -1,8 +1,9 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { render } from '@testing-library/react-native';
-import { createRef } from 'react';
+import { Activity, createRef } from 'react';
 import { CodeEditor } from '../CodeEditor';
 import type { CodeEditorViewProps } from '../specs/CodeEditorView.nitro';
+import { textInputState } from '../textInputState';
 import { githubLight } from '../themes/githubLight';
 import type { CodeEditorProps, CodeEditorRef, Decoration } from '../types';
 
@@ -11,6 +12,16 @@ jest.mock('react-native-nitro-modules', () => ({
   callback: (f: unknown) => ({ f }),
   NitroModules: { createHybridObject: () => ({ availableLanguages: () => [] }) },
 }));
+
+jest.mock('../textInputState', () => ({
+  textInputState: {
+    registerInput: jest.fn(),
+    unregisterInput: jest.fn(),
+    focusInput: jest.fn(),
+    blurInput: jest.fn(),
+  },
+}));
+const state = jest.mocked(textInputState);
 
 // The mocked callback() wraps every function prop as { f }, so the host props follow the Nitro spec in that shape.
 type Wrapped<T> = T extends (...args: infer A) => infer R ? { f: (...args: A) => R } : T;
@@ -429,5 +440,42 @@ describe('CodeEditor', () => {
     props.hybridRef.f({ getGapRect: (line: number) => (line === 2 ? rect : undefined) });
     expect(ref.current?.getGapRect(1)).toBeNull();
     expect(ref.current?.getGapRect(2)).toEqual(rect);
+  });
+});
+
+describe('CodeEditor in TextInputState', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  // Unregistered, Keyboard.dismiss and keyboardShouldPersistTaps leave the editor focused with the keyboard up.
+  it('registers while mounted and records its focus, and unmounting clears both', async () => {
+    const api = await render(<CodeEditor />);
+    const instance = state.registerInput.mock.calls[0]?.[0];
+    expect(instance).toBeTruthy();
+    host(api).onEditorFocus.f();
+    expect(state.focusInput).toHaveBeenLastCalledWith(instance);
+    host(api).onEditorBlur.f();
+    expect(state.blurInput).toHaveBeenLastCalledWith(instance);
+    host(api).onEditorFocus.f();
+    await api.unmount();
+    expect(state.blurInput).toHaveBeenCalledTimes(2);
+    expect(state.unregisterInput).toHaveBeenCalledWith(instance);
+  });
+
+  // An Activity hides by running effect cleanups, which clear the record while the native editor keeps its focus.
+  it('records a focused editor again when a hidden Activity shows it', async () => {
+    const tree = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <CodeEditor />
+      </Activity>
+    );
+    const api = await render(tree('visible'));
+    host(api).hybridRef.f({ isFocused: () => true });
+    await api.rerender(tree('hidden'));
+    await api.rerender(tree('visible'));
+    const instance = state.registerInput.mock.calls[0]?.[0];
+    expect(state.registerInput).toHaveBeenCalledTimes(2);
+    expect(state.focusInput).toHaveBeenLastCalledWith(instance);
   });
 });

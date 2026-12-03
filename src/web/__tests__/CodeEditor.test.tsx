@@ -1,6 +1,7 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, render } from '@testing-library/react-native';
 import { createRef, Suspense, startTransition, use, useLayoutEffect, useState } from 'react';
+import { TextInput } from 'react-native';
 import type { CodeEditorRef } from '../../types';
 import type { ViewOptions } from '../EditorView';
 
@@ -29,9 +30,11 @@ class MockView {
     edit();
   }
   focused = false;
+  // Stands in for the textarea that holds the keyboard focus.
+  input = {} as HTMLElement;
   focus = jest.fn(() => {
     this.focused = true;
-    this.options.onFocus?.();
+    this.options.onFocus?.(this.input);
   });
   blur = jest.fn(() => {
     this.focused = false;
@@ -161,6 +164,20 @@ test('focus and blur reach the view, isFocused reads it, and onFocus and onBlur 
   await ref.current?.blur();
   expect(ref.current?.isFocused()).toBe(false);
   expect([onFocus.mock.calls.length, onBlur.mock.calls.length]).toEqual([1, 1]);
+});
+
+// Unrecorded, Keyboard.dismiss on react-native-web leaves the textarea focused and the keyboard up.
+test('focus records the textarea in TextInput.State, which Keyboard.dismiss blurs', async () => {
+  const focusTextInput = jest.spyOn(TextInput.State, 'focusTextInput').mockImplementation(() => {});
+  const ref = createRef<CodeEditorRef>();
+  await render(<CodeEditor ref={ref} />);
+  await act(async () => {
+    mockCore.resolve({});
+    await tick();
+  });
+  await ref.current?.focus();
+  expect(focusTextInput).toHaveBeenCalledWith(mockViews[0]?.input);
+  focusTextInput.mockRestore();
 });
 
 test('typeText, deleteBackward, deleteForward and moveCaret made before the core loads reach the view', async () => {

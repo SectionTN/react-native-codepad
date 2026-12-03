@@ -1,4 +1,5 @@
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react';
+import type { HostInstance } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
 import type {
   CodeEditorViewMethods,
@@ -14,6 +15,7 @@ import type {
   NativeTokenStyle,
 } from './specs/CodeEditorView.nitro';
 import CodeEditorViewConfig from './specs/CodeEditorViewConfig';
+import { textInputState } from './textInputState';
 import { githubLight } from './themes/githubLight';
 import type {
   CodeEditorProps,
@@ -171,8 +173,34 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     () => callback((text: string) => onChangeTextRef.current?.(text)),
     [],
   );
-  const onFocusCallback = useMemo(() => callback(() => onFocusRef.current?.()), []);
-  const onBlurCallback = useMemo(() => callback(() => onBlurRef.current?.()), []);
+  const host = useRef<HostInstance | null>(null);
+  const onFocusCallback = useMemo(
+    () =>
+      callback(() => {
+        if (host.current) textInputState.focusInput(host.current);
+        onFocusRef.current?.();
+      }),
+    [],
+  );
+  const onBlurCallback = useMemo(
+    () =>
+      callback(() => {
+        if (host.current) textInputState.blurInput(host.current);
+        onBlurRef.current?.();
+      }),
+    [],
+  );
+  // Registered like a TextInput, so Keyboard.dismiss and keyboardShouldPersistTaps treat the editor as one.
+  useLayoutEffect(() => {
+    const instance = host.current;
+    if (!instance) return;
+    textInputState.registerInput(instance);
+    if (native.current?.isFocused()) textInputState.focusInput(instance);
+    return () => {
+      textInputState.blurInput(instance);
+      textInputState.unregisterInput(instance);
+    };
+  }, []);
   const onContentSizeChangeCallback = useMemo(
     () => callback((e: NativeContentSize) => onContentSizeChangeRef.current?.(e)),
     [],
@@ -291,6 +319,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       decorationsRevision={decorations ? decorationsRevision : -1}
       onGapLayout={gapsListened.current ? onGapLayoutCallback : undefined}
       hybridRef={hybridRef}
+      ref={host}
     />
   );
 });
