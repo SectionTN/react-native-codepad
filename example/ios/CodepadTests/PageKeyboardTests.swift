@@ -249,4 +249,46 @@ final class PageKeyboardTests: XCTestCase {
     page.contentSize.height += 150
     XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
   }
+
+  // A reveal that comes up short at the page's end, then the reader scrolls up 300 pt. Returns the page offset.
+  private func shortRevealThenHandScroll(_ page: UIScrollView, _ editor: CodeEditorView) -> CGFloat {
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    page.contentOffset.y -= 300
+    return page.contentOffset.y
+  }
+
+  func testAPageScrolledByHandAfterAShortRevealStaysWhenItGrows() {
+    let (page, editor) = page(below: 0)
+    let scrolled = shortRevealThenHandScroll(page, editor)
+    // A sibling grows the page.
+    page.contentSize.height += 150
+    draw(editor)
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testAPageScrolledByHandAfterAShortRevealStaysWhenTheEditorGrows() {
+    let (page, editor) = page(below: 0)
+    let scrolled = shortRevealThenHandScroll(page, editor)
+    // A gap opening under a line grows the editor.
+    editor.frame.size.height += 1
+    draw(editor)
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testTheSameKeyboardTopAgainLeavesAPageScrolledByHand() {
+    // The tracker applies the top on every frame of a keyboard animation and once at its end.
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    page.contentOffset.y -= 80
+    let scrolled = page.contentOffset.y
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
 }

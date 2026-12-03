@@ -149,6 +149,9 @@ final class CodeEditorView: UIScrollView {
   private var pageWatch: [NSKeyValueObservation] = []
   private var pageSizes: [ObjectIdentifier: CGSize] = [:]
   private var pageShort = false
+  // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
+  private weak var pageLeft: UIScrollView?
+  private var pageLeftY: CGFloat = 0
   private var avoidsKeyboard = false
   private var keyboardOffset: CGFloat = 0
   private(set) var keyboardTracker: KeyboardInsetTracker?
@@ -336,9 +339,11 @@ final class CodeEditorView: UIScrollView {
   /// The top of the keyboard layout guide in window points from KeyboardInsetTracker, .greatestFiniteMagnitude with
   /// none. Tests inject one here.
   func applyKeyboardTop(_ points: CGFloat) {
+    let moved = points != keyboardTop
     keyboardTop = points
     updateKeyboardInset()
-    revealInPage()
+    // The tracker repeats an unchanged top, which must not undo a scroll by hand.
+    if moved { revealInPage() }
   }
 
   // Up while the guide sits above where it rests, so a resting guide takes neither the offset nor a page reveal.
@@ -368,6 +373,7 @@ final class CodeEditorView: UIScrollView {
     // No scroller has room yet, so the next size change tries again.
     guard let page = pageScroller() else {
       pageShort = true
+      pageLeft = nil
       return
     }
     let rowTop: CGFloat = convert(CGPoint(x: 0, y: caret.minY + contentOffset.y), to: window).y
@@ -388,8 +394,17 @@ final class CodeEditorView: UIScrollView {
     let wanted: Int32 = cp_page_reveal_delta(
       top, bottom, visibleTop, visibleBottom, keyboard, offset, Int32.max, Int32.max)
     pageShort = delta != wanted
-    if delta == 0 { return }
-    page.setContentOffset(CGPoint(x: page.contentOffset.x, y: page.contentOffset.y + CGFloat(delta)), animated: false)
+    if delta != 0 {
+      page.setContentOffset(CGPoint(x: page.contentOffset.x, y: page.contentOffset.y + CGFloat(delta)), animated: false)
+    }
+    pageLeft = page
+    pageLeftY = page.contentOffset.y
+  }
+
+  // A short reveal tries again on a size change only while the page sits where the reveal left it.
+  private func pageStillShort() -> Bool {
+    if pageShort, let pageLeft, abs(pageLeft.contentOffset.y - pageLeftY) > 0.5 { pageShort = false }
+    return pageShort
   }
 
   private static func int32(_ value: CGFloat) -> Int32 {
@@ -449,7 +464,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   private func pageGrew() {
-    if pageShort { revealInPage() }
+    if pageStillShort() { revealInPage() }
   }
 
   /// Follows the window's keyboard while attached; off by default.
@@ -1224,7 +1239,7 @@ final class CodeEditorView: UIScrollView {
     }
     // An editor that grows with its text gives the page the room a short reveal lacked, and takes back the row its
     // own reveal scrolled to, which moves the caret on screen.
-    if (pageShort || moved) && watchesPage { pageRevealPending = true }
+    if (moved || pageStillShort()) && watchesPage { pageRevealPending = true }
   }
 
   /// Builds missing layouts for [first, last] with one highlight query per run of dirty lines: the lines the snapshot's
