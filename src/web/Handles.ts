@@ -27,7 +27,7 @@ export class Handles {
 
   constructor(parent: HTMLElement) {
     this.layer.style.cssText =
-      'position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:3;';
+      'position:absolute;left:0;top:0;overflow:hidden;pointer-events:none;z-index:3;display:none;';
     for (const kind of ORDER) {
       const box = document.createElement('div');
       box.dataset.handle = kind;
@@ -50,8 +50,13 @@ export class Handles {
 
   // Shows the handles of the given ends, each a rect of its end in the parent's coordinates, inside a layer of size.
   place(ends: HandleEnds, color: string, size: { width: number; height: number }): void {
-    this.write(this.layer, 'width', `${size.width}px`);
-    this.write(this.layer, 'height', `${size.height}px`);
+    // Hidden and left unsized while no handle shows, so it adds nothing to the scroller's overflow.
+    const shown = ORDER.some((kind) => ends[kind]);
+    this.write(this.layer, 'display', shown ? 'block' : 'none');
+    if (shown) {
+      this.write(this.layer, 'width', `${size.width}px`);
+      this.write(this.layer, 'height', `${size.height}px`);
+    }
     if (color !== this.fill) {
       this.fill = color;
       for (const { path } of this.els.values()) path.setAttribute('fill', color);
