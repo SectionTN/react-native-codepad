@@ -54,7 +54,8 @@ int32_t cp_page_reveal_delta(int32_t row_top, int32_t row_bottom, int32_t visibl
   int64_t band_bottom = visible_bottom;
   if (keyboard_top != INT32_MAX) band_bottom = std::min<int64_t>(band_bottom, int64_t{keyboard_top} - offset);
   int64_t delta = 0;
-  if (row_bottom > band_bottom) {
+  // A row taller than the band always aligns its bottom, so a second call does not flip to its top.
+  if (row_bottom > band_bottom || int64_t{row_bottom} - row_top > band_bottom - visible_top) {
     delta = row_bottom - band_bottom;
   } else if (row_top < visible_top) {
     delta = int64_t{row_top} - visible_top;

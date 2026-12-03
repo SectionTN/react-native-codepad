@@ -28,6 +28,8 @@
     { "name": "the page reveal is clamped to the range left above", "ops": [{ "op": "pageReveal", "row": [-40, 10], "visible": [0, 1000], "keyboardTop": 2147483647, "offset": 0, "range": [15, 5000], "expect": { "result": -15 } }] },
     { "name": "the page reveal uses the scroller bottom when it ends above the keyboard", "ops": [{ "op": "pageReveal", "row": [650, 700], "visible": [0, 600], "keyboardTop": 700, "offset": 0, "range": [100, 5000], "expect": { "result": 100 } }] },
     { "name": "the page reveal does nothing with no range left", "ops": [{ "op": "pageReveal", "row": [900, 950], "visible": [0, 1000], "keyboardTop": 700, "offset": 0, "range": [0, 0], "expect": { "result": 0 } }] },
-    { "name": "the page reveal keeps the bottom of a row taller than the band", "ops": [{ "op": "pageReveal", "row": [100, 500], "visible": [0, 300], "keyboardTop": 2147483647, "offset": 0, "range": [1000, 1000], "expect": { "result": 200 } }] }
+    { "name": "the page reveal keeps the bottom of a row taller than the band", "ops": [{ "op": "pageReveal", "row": [100, 500], "visible": [0, 300], "keyboardTop": 2147483647, "offset": 0, "range": [1000, 1000], "expect": { "result": 200 } }] },
+    { "name": "the page reveal leaves a row taller than the band alone once its bottom is shown", "ops": [{ "op": "pageReveal", "row": [-100, 300], "visible": [0, 300], "keyboardTop": 2147483647, "offset": 0, "range": [1000, 1000], "expect": { "result": 0 } }] },
+    { "name": "the page reveal aligns the bottom of a row taller than the band that starts above it", "ops": [{ "op": "pageReveal", "row": [-100, 200], "visible": [0, 300], "keyboardTop": 700, "offset": 450, "range": [1000, 1000], "expect": { "result": -50 } }] }
   ]
 }
