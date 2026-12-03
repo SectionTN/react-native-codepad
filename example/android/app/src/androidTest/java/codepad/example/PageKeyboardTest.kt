@@ -274,6 +274,44 @@ class PageKeyboardTest {
   }
 
   @Test
+  fun aPageScrolledByHandAfterAShortRevealStaysWhenTheEditorGrows() {
+    launch().use { s ->
+      val page = page(s, below = 0)
+      val editor = s.editor()
+      val scrolled = onMain {
+        editor.requestFocus()
+        page.scrollTo(0, (page.getChildAt(0).height - page.height).coerceAtLeast(0))
+        caretLow(page, editor)
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() - 150)
+        page.scrollBy(0, -300)
+        editor.layoutParams = editor.layoutParams.apply { height += 300 }
+        page.scrollY
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertEquals(scrolled, page.scrollY) }
+    }
+  }
+
+  @Test
+  fun theSameKeyboardTopAgainLeavesAPageScrolledByHand() {
+    launch().use { s ->
+      val page = page(s)
+      val editor = s.editor()
+      onMain {
+        editor.requestFocus()
+        caretLow(page, editor)
+        val keyboard = caretRow(editor).second.toInt() - 150
+        editor.applyKeyboardTop(keyboard)
+        page.scrollBy(0, -80)
+        val scrolled = page.scrollY
+        // The tracker applies the same top again on the next insets pass.
+        editor.applyKeyboardTop(keyboard)
+        assertEquals(scrolled, page.scrollY)
+      }
+    }
+  }
+
+  @Test
   fun enterOnTheLastLineShowsTheNewRowOnceTheEditorGrows() {
     launch().use { s ->
       // The page sits at its end, so the new row only rises once the app grows the editor.
