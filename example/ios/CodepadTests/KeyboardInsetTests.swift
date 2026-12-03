@@ -61,4 +61,27 @@ final class KeyboardInsetTests: XCTestCase {
     editor.applyKeyboardTop(300)
     XCTAssertEqual(editor.keyboardInset, 0)
   }
+
+  // UIKit lays the guide out after the keyboard's animation block, so only the notification's duration and curve can
+  // give the frames in between.
+  func testTheInsetFollowsTheKeyboardWhileItAnimates() {
+    let editor = launch(height: 400)
+    editor.setAvoidKeyboard(true)
+    defer { editor.setAvoidKeyboard(false) }
+    guard let window = editor.window, let space = window.windowScene?.screen.coordinateSpace else {
+      return XCTFail("no window")
+    }
+    let end = window.convert(CGRect(x: 0, y: 200, width: 300, height: 200), to: space)
+    NotificationCenter.default.post(
+      name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+      userInfo: [
+        UIResponder.keyboardAnimationDurationUserInfoKey: 2.0,
+        UIResponder.keyboardAnimationCurveUserInfoKey: 7,
+        UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: end),
+      ])
+    // A long animation, so a slow main thread still samples it in flight: the guide never moves without a keyboard.
+    spin(until: { editor.keyboardInset > 0 }, timeout: 1.5)
+    XCTAssertGreaterThan(editor.keyboardInset, 0)
+    XCTAssertLessThan(editor.keyboardInset, 200)
+  }
 }
