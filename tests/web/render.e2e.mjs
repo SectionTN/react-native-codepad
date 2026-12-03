@@ -3556,12 +3556,11 @@ for (const engine of [chromium, webkit]) {
 
     test('content height without scrolling', async () => {
       const { page, errors } = await open();
-      // Chromium scrollbars that take space, as on Windows and Linux: the page's narrows the editor once it grows.
-      if (engine === chromium)
-        await page.addStyleTag({
-          content:
-            '::-webkit-scrollbar { width: 16px; height: 16px; } ::-webkit-scrollbar-thumb { background: #888; }',
-        });
+      // Scrollbars that take space, as on Windows, Linux and Safari with a mouse: the page's narrows the editor once it grows.
+      await page.addStyleTag({
+        content:
+          '::-webkit-scrollbar { width: 16px; height: 16px; } ::-webkit-scrollbar-thumb { background: #888; }',
+      });
       const result = await page.evaluate(async () => {
         const { EditorView, loadCore, until } = window.codepad;
         const host = document.getElementById('c');
