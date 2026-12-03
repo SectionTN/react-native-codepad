@@ -1347,7 +1347,10 @@ class CodeEditorView(context: Context) : View(context) {
     focused = gainFocus
     watchPage()
     if (gainFocus) {
+      // The keyboard may already be up for another field, so its top never changes: show the caret now, as iOS does.
+      revealPending = true
       restartBlink()
+      invalidate()
     } else {
       ime.reset()
       removeCallbacks(blink)

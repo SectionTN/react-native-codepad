@@ -311,6 +311,27 @@ class PageKeyboardTest {
     }
   }
 
+  // A field above can leave the keyboard up when the editor takes the focus, so the top never changes.
+  @Test
+  fun focusWithTheKeyboardAlreadyUpShowsTheCaret() {
+    launch().use { s ->
+      val page = page(s)
+      val editor = s.editor()
+      var keyboard = 0
+      onMain {
+        caretLow(page, editor)
+        keyboard = caretRow(editor).second.toInt() - 150
+        editor.applyKeyboardTop(keyboard)
+        editor.requestFocus()
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain {
+        val (_, after) = caretRow(editor)
+        assertTrue("row ends at $after over a keyboard at $keyboard", after <= keyboard)
+      }
+    }
+  }
+
   @Test
   fun enterOnTheLastLineShowsTheNewRowOnceTheEditorGrows() {
     launch().use { s ->
