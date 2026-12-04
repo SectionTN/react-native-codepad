@@ -3249,6 +3249,37 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('grammars loaded at the same time all register', async () => {
+      const { page, warnings, errors } = await open();
+      const loaded = await page.evaluate(async () => {
+        const { ensureLanguage, loadCore } = window.codepad;
+        const m = await loadCore();
+        // Each grammar links into the core's one symbol table while the others are still loading.
+        const ids = [
+          'c',
+          'css',
+          'go',
+          'html',
+          'java',
+          'javascript',
+          'json',
+          'python',
+          'rust',
+          'yaml',
+        ];
+        const ok = await Promise.all(ids.map((id) => ensureLanguage(m, id)));
+        return Object.fromEntries(ids.map((id, i) => [id, ok[i]]));
+      });
+      assert.deepEqual(
+        Object.values(loaded),
+        Object.values(loaded).map(() => true),
+        JSON.stringify(loaded),
+      );
+      assert.deepEqual(warnings, []);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test("two editors keep separate languages and one survives the other's unmount", async () => {
       const { page, errors } = await open();
       const result = await page.evaluate(async () => {
