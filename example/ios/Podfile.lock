@@ -1,9 +1,9 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
-  - Codepad (0.1.12):
-    - Codepad/Core (= 0.1.12)
-    - Codepad/TreeSitter (= 0.1.12)
+  - Codepad (0.2.0):
+    - Codepad/Core (= 0.2.0)
+    - Codepad/TreeSitter (= 0.2.0)
     - hermes-engine
     - NitroModules
     - RCTRequired
@@ -28,7 +28,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - Codepad/Core (0.1.12):
+  - Codepad/Core (0.2.0):
     - hermes-engine
     - NitroModules
     - RCTRequired
@@ -53,7 +53,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - Codepad/TreeSitter (0.1.12):
+  - Codepad/TreeSitter (0.2.0):
     - hermes-engine
     - NitroModules
     - RCTRequired
@@ -78,45 +78,45 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - CodepadLangC (0.1.12):
+  - CodepadLangC (0.2.0):
     - Codepad
-  - CodepadLangCss (0.1.12):
+  - CodepadLangCss (0.2.0):
     - Codepad
-  - CodepadLangGo (0.1.12):
+  - CodepadLangGo (0.2.0):
     - Codepad
-  - CodepadLangHtml (0.1.12):
+  - CodepadLangHtml (0.2.0):
     - Codepad
-  - CodepadLangIni (0.1.12):
+  - CodepadLangIni (0.2.0):
     - Codepad
-  - CodepadLangJava (0.1.12):
+  - CodepadLangJava (0.2.0):
     - Codepad
-  - CodepadLangJavascript (0.1.12):
+  - CodepadLangJavascript (0.2.0):
     - Codepad
-  - CodepadLangJson (0.1.12):
+  - CodepadLangJson (0.2.0):
     - Codepad
-  - CodepadLangKotlin (0.1.12):
+  - CodepadLangKotlin (0.2.0):
     - Codepad
   - CodepadLangKvLite (1.0.0):
     - Codepad
-  - CodepadLangMarkdown (0.1.12):
+  - CodepadLangMarkdown (0.2.0):
     - Codepad
-  - CodepadLangPhp (0.1.12):
+  - CodepadLangPhp (0.2.0):
     - Codepad
-  - CodepadLangPython (0.1.12):
+  - CodepadLangPython (0.2.0):
     - Codepad
-  - CodepadLangRust (0.1.12):
+  - CodepadLangRust (0.2.0):
     - Codepad
-  - CodepadLangSql (0.1.12):
+  - CodepadLangSql (0.2.0):
     - Codepad
-  - CodepadLangSwift (0.1.12):
+  - CodepadLangSwift (0.2.0):
     - Codepad
-  - CodepadLangTsx (0.1.12):
+  - CodepadLangTsx (0.2.0):
     - Codepad
-  - CodepadLangTypescript (0.1.12):
+  - CodepadLangTypescript (0.2.0):
     - Codepad
-  - CodepadLangXml (0.1.12):
+  - CodepadLangXml (0.2.0):
     - Codepad
-  - CodepadLangYaml (0.1.12):
+  - CodepadLangYaml (0.2.0):
     - Codepad
   - DoubleConversion (1.1.6):
     - ReactNativeDependencies
@@ -2657,27 +2657,27 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 8502bfdc46e2804408af2e163049ece181009af4
-  Codepad: 39973fa57eb5da35ecf80fb9bfe3e7d55a0fb116
-  CodepadLangC: e30862c626200f7fbe3c0ecfeeac43eeac282302
-  CodepadLangCss: 4977c2d344cb9db884c4258bf49a38dd4c89c912
-  CodepadLangGo: 923d96bcc4fa86e090c71789c2b679edf7211e3e
-  CodepadLangHtml: a3dae25a230a106cabaeb6a6dbc1f2246cc98476
-  CodepadLangIni: 2822569cb1a301c087aa31da6303c9a24755a090
-  CodepadLangJava: bdc508785c3d1fbfcc0a8e7d7ad1ec038b4f4c39
-  CodepadLangJavascript: 02236b6c46b73a35ce9e99a6f66c984dabd3bcfe
-  CodepadLangJson: ebccec0a1715584d7ce6fefb5c0f150544cc9009
-  CodepadLangKotlin: 0dac8c004b904ff00cd7446abb65f754114a8c6c
+  Codepad: 71a70cc6bf407c7bd0c4d7e7c30a9f5555059e3a
+  CodepadLangC: 2227fc3f7ad6b6404cf7231d35891d3179499143
+  CodepadLangCss: cbb5d580b29d0799cdc9b2cba50360f3b908c087
+  CodepadLangGo: afbfdc8a11fe61b9a3a7b4faee2dfc1c9ea7bca6
+  CodepadLangHtml: 1691eabd80bff4c77b4507adf2f85dbe9ef49d05
+  CodepadLangIni: 9270c2fe0e46d00a255a1e2912c34664ca8e61c9
+  CodepadLangJava: e42cace87e231dfa1fd9fdd550d7789536731412
+  CodepadLangJavascript: 172153d638cd05e5993239a942ba16abb118237b
+  CodepadLangJson: 309b5c28104e1a0714fcfdc8a3aad82590a44e55
+  CodepadLangKotlin: 53715b7f8749350598c388f456cea2fec8d2eb41
   CodepadLangKvLite: 9253cabc0ae1762339d0d732631ee140a7dbd173
-  CodepadLangMarkdown: 8a9db0764ca7ac3210382c520bae1488ee860b0b
-  CodepadLangPhp: 77acf5b2a91f66aa1a44bb33e5b4167375b647e8
-  CodepadLangPython: bf4c0bd52c0b14db7852be5ebb497209eb836b4f
-  CodepadLangRust: e313759765e4645f6288d10e3db1bb5bd6273a79
-  CodepadLangSql: 9b9caaf8e0952fa81aca4a63c0a17db578b9a44f
-  CodepadLangSwift: 66f26a1807ea158113ef3b8bcb978408c81b6cff
-  CodepadLangTsx: 490283f3a1b01298989964661796d3811af23e04
-  CodepadLangTypescript: 7ccebafa2509bad8fddb295881057feed39a84eb
-  CodepadLangXml: 88cdee301d0ea6886c23a70814c86a071af64aad
-  CodepadLangYaml: 8e0268e17db86fa6a86292559a54fd93c4a1a654
+  CodepadLangMarkdown: ef854cbd025ee5510ce918fd37112f841fab38db
+  CodepadLangPhp: 4a78632ad2821f7021fc45760ab0c38a151fa47b
+  CodepadLangPython: db52da583ad3b3764c7e095a8bf1cc596a3f83de
+  CodepadLangRust: 36b65fb2b773a21844f31bfa85089cca97a3a72a
+  CodepadLangSql: 4be0f9d70475509fe6032fd561a691fa86bcf808
+  CodepadLangSwift: 6ae61234cad1be82b0389d28c44807dbc9a11941
+  CodepadLangTsx: 8f2da9b7d25a8676aa92f75ffa96856aa655d787
+  CodepadLangTypescript: 72a9feecd1c697d663c901da77598d8a72df4a83
+  CodepadLangXml: bb0807cc0baff11b5a5d15c0e230140de1ca4c9d
+  CodepadLangYaml: 60ed8052e78bad072057c55ce07c570c5c7c1d33
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
   Expo: 33d33ea37083184aaae88925fc3e685add007fed
