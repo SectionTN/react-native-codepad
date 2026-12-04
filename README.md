@@ -21,7 +21,7 @@ A native code editor for React Native. It runs one C++ core on Android, iOS and 
 - Hardware keyboards, a toolbar API and three themes that set a color for each kind of code, such as `keyword` or `string`
 - An editor that follows the keyboard animation frame by frame
 - Underlines, line tints and space under a line for your own view, kept on their text through every edit
-- The same engine and the same test vectors on both platforms
+- The same engine and the same test vectors on Android, iOS and the web
 
 ## Installation
 
@@ -36,6 +36,7 @@ Requirements:
 - iOS 17+, with `platform :ios, '17.0'` in the Podfile
 - Android 7.0+ (API 24)
 - Expo: a development build or `npx expo prebuild` (Expo Go isn't supported)
+- Web: React Native Web and `npx react-native-codepad web public`, as the [web guide](https://reactnativecodepad.pages.dev/guides/web/) shows
 - One `react-native-codepad-lang-*` package for each language you highlight
 
 ## Usage
@@ -73,8 +74,8 @@ export function Screen() {
 | `initialValue` | `string` | `''` | Sets the initial text. It is read once, so use `setText()` to replace the document later. |
 | `language` | `string` | undefined | The id of an installed language package. Without it the editor shows plain text. |
 | `theme` | `Theme` | `githubLight` | The colors. `githubDark` and `oneDark` ship too, and a theme is a plain object you can write yourself. |
-| `fontFamily` | `string` | `monospace` on Android, `Menlo` on iOS | The font, by the name React Native's `Text` takes, such as the `expo-font` key `JetBrainsMono_400Regular`. iOS also takes a PostScript name. Load the font before the editor mounts. An unknown name falls back to the default. |
-| `fontSize` | `number` | `14` | In dp on Android and points on iOS. |
+| `fontFamily` | `string` | `monospace` on Android, `Menlo` on iOS, the system monospace font on the web | The font, by the name React Native's `Text` takes, such as the `expo-font` key `JetBrainsMono_400Regular`. iOS also takes a PostScript name. Load the font before the editor mounts. An unknown name falls back to the default. |
+| `fontSize` | `number` | `14` | Sets the font size. |
 | `lineHeight` | `number` | `1.4` | A multiplier of the font size. |
 | `softWrap` | `boolean` | `false` | Wraps long lines. Off means horizontal scrolling. |
 | `lineNumbers` | `boolean` | `true` | Shows the line number gutter. |
@@ -136,10 +137,10 @@ The docs are also available as plain text in [`llms-full.txt`](https://reactnati
 - [x] 0.1.3 and 0.1.4: text padding, one font name for both platforms and horizontal scroll in a ScrollView
 - [x] 0.1.6: decorations (underlines, space under a line and line backgrounds)
 - [x] 0.1.7: PHP and SQL language packages
+- [x] 0.2: the web, through React Native Web
 - [ ] Autocomplete and an LSP client
 - [ ] Code folding and a minimap
 - [ ] Multiple cursors, diagnostics, font ligatures and bidi editing
-- [ ] Web
 - [ ] 1.0: First stable release
 
 ## Contributing

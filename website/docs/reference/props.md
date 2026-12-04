@@ -19,8 +19,8 @@ sidebar_position: 1
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `theme` | `Theme` | `githubLight` | Sets the editor's colors. The prop is compared by reference, so define the object outside your component. See [theme tokens](/reference/theme-tokens/). |
-| `fontFamily` | `string` | `monospace` on Android, `Menlo` on iOS | The font, by the name React Native's `Text` takes: an `expo-font` key such as `JetBrainsMono_400Regular`, a font linked with `react-native-asset` or a system family. iOS also takes a PostScript name. Load the font before the editor mounts. With an unknown name or a font that loads later, the editor draws the default. |
-| `fontSize` | `number` | `14` | Sets the font size, in dp on Android and points on iOS. |
+| `fontFamily` | `string` | `monospace` on Android, `Menlo` on iOS, the system monospace font on the web | The font, by the name React Native's `Text` takes: an `expo-font` key such as `JetBrainsMono_400Regular`, a font linked with `react-native-asset` or a system family. iOS also takes a PostScript name. Load the font before the editor mounts. With an unknown name or a font that loads later, the editor draws the default. |
+| `fontSize` | `number` | `14` | Sets the font size, in dp on Android, points on iOS and CSS pixels on the web. |
 | `lineHeight` | `number` | `1.4` | Sets the line height as a multiple of `fontSize`. The row height is `round(fontSize * lineHeight)`. |
 | `lineNumbers` | `boolean` | `true` | Shows the line number gutter. |
 | `softWrap` | `boolean` | `false` | Wraps long lines to the editor's width. When it's off, long lines scroll sideways. |
@@ -44,8 +44,8 @@ sidebar_position: 1
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `scrollEnabled` | `boolean` | `true` | Lets the editor scroll up and down. When it's off, vertical drags go to a parent `ScrollView`, and lines wider than the editor still scroll sideways. |
-| `contentInsets` | `ContentInsets` | All 0 | Adds space inside the scrollable area, in dp on Android and points on iOS. A bottom inset keeps the caret above a toolbar. |
-| `textPadding` | `number` | `8` | The space between the text and the editor's left and right edges, inside `contentInsets`, in dp on Android and points on iOS. Set it to `0` to start the text exactly at `contentInsets.left`. |
+| `contentInsets` | `ContentInsets` | All 0 | Adds space inside the scrollable area, in dp on Android, points on iOS and CSS pixels on the web. A bottom inset keeps the caret above a toolbar. |
+| `textPadding` | `number` | `8` | The space between the text and the editor's left and right edges, inside `contentInsets`, in dp on Android, points on iOS and CSS pixels on the web. Set it to `0` to start the text exactly at `contentInsets.left`. |
 | `avoidKeyboard` | `boolean` | `false` | Keeps the caret above the keyboard. A scrolling editor adds the keyboard overlap to its bottom inset on every frame of the keyboard animation, and an editor with `scrollEnabled` off scrolls the page around it instead. See the [keyboard guide](/guides/keyboard/). |
 | `keyboardOffset` | `number` | `0` | Raises the keyboard's top by this much while the keyboard is up, in dp on Android, points on iOS and CSS pixels on the web. Use it to keep the caret above a toolbar that rides on the keyboard. It needs `avoidKeyboard`. |
 
