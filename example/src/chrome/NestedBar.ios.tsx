@@ -42,7 +42,8 @@ export function NestedBar({ scheme, title, topInset, onBack }: NestedBarProps) {
             alignment="center"
             spacing={0}
             modifiers={[
-              frame({ maxWidth: Infinity, height: BAR_HEIGHT }),
+              frame({ height: BAR_HEIGHT }),
+              frame({ maxWidth: Infinity }),
               padding({ horizontal: 16 }),
             ]}
           >

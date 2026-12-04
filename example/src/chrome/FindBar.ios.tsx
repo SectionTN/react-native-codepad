@@ -49,7 +49,8 @@ export function FindBar({ scheme, editor, onStatus, onClose }: FindBarProps) {
   const find = useFind(editor, onStatus);
   const anyOption = OPTIONS.some(({ option }) => find.options[option]);
   const capsule = [
-    frame({ maxWidth: Infinity, height: FIELD_HEIGHT }),
+    frame({ height: FIELD_HEIGHT }),
+    frame({ maxWidth: Infinity }),
     padding({ horizontal: 12 }),
     glassEffect({ shape: 'capsule' }),
   ];
@@ -137,7 +138,7 @@ export function FindBar({ scheme, editor, onStatus, onClose }: FindBarProps) {
             />
           </HStack>
           <HStack alignment="center" spacing={8}>
-            <HStack alignment="center" modifiers={capsule}>
+            <HStack alignment="center" spacing={0} modifiers={capsule}>
               <TextField
                 placeholder="Replace"
                 onTextChange={find.setReplacement}

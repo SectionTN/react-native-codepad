@@ -43,7 +43,8 @@ export function StatusLine({
           alignment="center"
           spacing={14}
           modifiers={[
-            frame({ maxWidth: Infinity, height: 44 }),
+            frame({ height: 44 }),
+            frame({ maxWidth: Infinity }),
             padding({ horizontal: 16 }),
             glassEffect({ shape: 'capsule' }),
           ]}
