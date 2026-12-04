@@ -272,6 +272,8 @@ class CodeEditorView(context: Context) : View(context) {
   init {
     isFocusable = true
     isFocusableInTouchMode = true
+    // The caret shows focus. The system overlay would tint the whole editor after a mouse click or a hardware key.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
     gutterPaint.textAlign = Paint.Align.RIGHT
     applyFont(Typeface.MONOSPACE, 14f)
     paint.color = theme.foreground

@@ -6,7 +6,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import me.sectiontn.codepad.core.Selection
+import me.sectiontn.codepad.view.ThemeColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +25,29 @@ class HardwareKeysTest {
     val now = SystemClock.uptimeMillis()
     view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
     view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+  }
+
+  // A mouse click or a hardware key leaves touch mode, and a view focused there gets Android's focus overlay.
+  @Test
+  fun focusOutsideTouchModeKeepsTheBackground() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.setInTouchMode(false)
+    try {
+      launch().use { s ->
+        val editor = s.editor()
+        onMain {
+          editor.setLineNumbers(false)
+          editor.setInitialText("a")
+          layout(editor)
+          editor.requestFocus()
+          assertTrue("focused out of touch mode", editor.isFocused && !editor.isInTouchMode)
+          val pixel = draw(editor).getPixel(editor.width - 20, editor.height - 20)
+          assertEquals("background", Integer.toHexString(ThemeColors.default.background), Integer.toHexString(pixel))
+        }
+      }
+    } finally {
+      instrumentation.setInTouchMode(true)
+    }
   }
 
   @Test
