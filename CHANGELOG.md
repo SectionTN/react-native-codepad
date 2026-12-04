@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0 (2026-12-04)
+
+### Web
+
+- CodePad now runs in the browser through React Native Web, with the same `CodeEditor` props and ref as on Android and iOS. The browser runs the same C++ core, compiled to WebAssembly, and CodePad draws its own caret, selection handles and edit menu there. The [web guide](https://reactnativecodepad.pages.dev/guides/web/) covers the setup and what works differently.
+- The new `web` command copies the core and every installed language package to your app's `public/codepad/` folder: `npx react-native-codepad web public`. Run it again after you add or remove a language or update CodePad.
+- The new `configureWeb({ assetsUrl })` loads those files from another address, such as a CDN. It does nothing on Android and iOS, so it can stay in shared code.
+- The `language` command now also builds the web version of a custom language. When that build fails, it prints a warning and still writes the package for Android and iOS. Pass `--no-web` when your app doesn't run on the web.
+- In the browser, the editor types, selects with a mouse or touch, searches and replaces, shows decorations and bracket pairs, and opens an edit menu with Cut, Copy, Paste and Select all. The web tests run in Chromium and WebKit, the engines of Chrome and Safari. Firefox is untested.
+
+### Editor
+
+- CodePad now needs `react-native-nitro-modules` 0.37.2 or later. With 0.37.1, an app built with Xcode 27 crashes at launch on iOS versions before 18.
+- With `scrollEnabled={false}` and `avoidKeyboard`, the editor now scrolls the nearest scroll view above it so the caret stays above the keyboard, on Android, iOS and the web. On Android and iOS the page moves with the keyboard animation, and a page you scrolled by hand stays where you left it. Before, the editor scrolled its own text inside its box and hid its first lines, while the page stayed where it was.
+- The new `keyboardOffset` prop raises the keyboard's top by that much while the keyboard is up, in dp on Android, points on iOS and CSS pixels on the web. Use it to keep the caret above a key row that rides on the keyboard, such as a `KeyboardStickyView`. It needs `avoidKeyboard`.
+- `Keyboard.dismiss()` now closes the editor's keyboard, and a ScrollView's `keyboardShouldPersistTaps` and `keyboardDismissMode` treat the editor like a `TextInput`. With the default `keyboardShouldPersistTaps`, a tap outside the editor in a ScrollView now closes the keyboard first. Set it to `'handled'` when buttons in the ScrollView should work on the first tap. On the web, `Keyboard.dismiss()` blurs the editor.
+- On Android, focusing the editor while another field already has the keyboard open now keeps the caret above the keyboard in a page. Before, the caret stayed under the keyboard.
+- Removing the `decorations` prop now clears the underlines, gaps and line backgrounds on Android and iOS. Before, they stayed on screen when the app still passed a `decorationsRevision` older than the last 256 edits.
+- On Android, the editor no longer turns gray while it has focus after a mouse click, a Tab or a key typed on a hardware keyboard. Before, Android drew its focus highlight over the whole editor.
+
 ## 0.1.12 (2026-11-14)
 
 ### Editor
