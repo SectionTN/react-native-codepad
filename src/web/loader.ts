@@ -24,6 +24,15 @@ let ids: string[] = [];
 // Each language registered on its own, resolving to the ids its injection query names, or null when it failed.
 const languages = new Map<string, Promise<string[] | null>>();
 const registered = new Set<(id: string) => void>();
+// The grammar being linked into the core, which the next one waits for.
+let linking: Promise<unknown> = Promise.resolve();
+
+// Emscripten checks every module's symbols when one finishes linking, so a grammar still linking fails the other.
+function linkInTurn<T>(link: () => Promise<T>): Promise<T> {
+  const turn = linking.then(link);
+  linking = turn.catch(() => undefined);
+  return turn;
+}
 
 // Calls the listener with each language id the first time it registers, and returns its removal.
 export function onRegistered(listener: (id: string) => void): () => void {
@@ -179,16 +188,19 @@ async function loadLanguage(m: CoreModule, id: string): Promise<string[] | null>
     if (target && target !== id && installed(target)) injected.add(target);
   }
   const path = `/${id}.so`;
-  const compiled = await new Promise<boolean>((resolve) =>
-    m.FS.createPreloadedFile(
-      '/',
-      `${id}.so`,
-      wasm,
-      true,
-      false,
-      () => resolve(true),
-      () => resolve(false),
-    ),
+  const compiled = await linkInTurn(
+    () =>
+      new Promise<boolean>((resolve) =>
+        m.FS.createPreloadedFile(
+          '/',
+          `${id}.so`,
+          wasm,
+          true,
+          false,
+          () => resolve(true),
+          () => resolve(false),
+        ),
+      ),
   );
   if (!compiled) {
     console.warn(`[codepad] could not compile ${base}${entry.wasm}`);
