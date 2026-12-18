@@ -101,8 +101,9 @@ const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mo
 const SNAPSHOT_INFO_INTS = 7;
 // How long an animated scrollToLine runs, as ScrollController.kt.
 const LINE_SCROLL_MS = 250;
-// The keyboard top the core reads as no keyboard, INT32_MAX.
-const NO_KEYBOARD = 2147483647;
+const INT32_MAX = 2147483647;
+// The keyboard top the core reads as no keyboard.
+const NO_KEYBOARD = INT32_MAX;
 // How long the insertion handle shows after a tap, as Android.
 const INSERTION_HANDLE_MS = 4000;
 
@@ -209,9 +210,9 @@ export class EditorView {
     this.invalidate();
   };
   private readonly onPageEvent = () => this.invalidate();
-  // The window or the page scroller changed size: a page-mode editor shows its caret again.
+  // The window or the page scroller changed size: a page-mode editor checks its caret's room.
   private readonly onPageResize = () => {
-    this.pageReveal = true;
+    this.pageCheck = true;
     this.invalidate();
   };
   // A pointer drag writes the textarea once at its end, or before the next key when one comes first.
@@ -223,9 +224,15 @@ export class EditorView {
   // The lowest textarea top in view coordinates that the keyboard leaves visible, and whether placeInput holds to it.
   private inputLimit = 0;
   private clampInput = false;
-  // Page mode under avoidKeyboard: the keyboard top of the last reveal, a reveal due in this draw, the scroller watched.
+  // Page mode under avoidKeyboard: the keyboard top of the last reveal, a reveal due in this draw, a room check due,
+  // the room the caret had at the last check, whether the last reveal came up short and the scroll it left, and the
+  // scroller watched.
   private pageKeyboard = NO_KEYBOARD;
   private pageReveal = false;
+  private pageCheck = false;
+  private pageRoomSeen = -1;
+  private pageShort = false;
+  private pageLeftY = 0;
   private pageWatched: Element | null = null;
   private readonly pageResize: ResizeObserver | null;
   // Injection names the engine found no language for, and the ids this view already refreshed after.
@@ -455,11 +462,8 @@ export class EditorView {
       before.lineNumbers !== this.o.lineNumbers ||
       before.scrollEnabled !== this.o.scrollEnabled;
     if (before.scrollEnabled !== this.o.scrollEnabled) this.listenToPage(!this.o.scrollEnabled);
-    if (
-      before.scrollEnabled !== this.o.scrollEnabled ||
-      before.keyboardOffset !== this.o.keyboardOffset
-    )
-      this.pageReveal = true;
+    if (before.scrollEnabled !== this.o.scrollEnabled) this.pageReveal = true;
+    if (before.keyboardOffset !== this.o.keyboardOffset) this.pageCheck = true;
     if (before.avoidKeyboard !== this.o.avoidKeyboard) {
       this.offViewport();
       this.offViewport = this.o.avoidKeyboard ? watchViewport(this.onPageEvent) : () => {};
@@ -1219,6 +1223,38 @@ export class EditorView {
       layout.scrollY +
       layout.lineTop(line) +
       this.drawnCaretRow * this.rowHeight;
+    const { host, top, bottom, up, down } = this.pageBand();
+    const reveal = (rangeUp: number, rangeDown: number) =>
+      this.m._cp_page_reveal_delta(
+        Math.floor(rowTop),
+        Math.ceil(rowTop + this.rowHeight),
+        Math.ceil(top),
+        Math.floor(bottom),
+        this.pageKeyboard,
+        Math.round(Math.max(0, o.keyboardOffset)),
+        rangeUp,
+        rangeDown,
+      );
+    const delta = reveal(Math.max(0, Math.floor(up)), Math.max(0, Math.floor(down)));
+    const before = host ? host.scrollTop : window.scrollY;
+    if (delta !== 0) {
+      if (host) host.scrollTop += delta;
+      else window.scrollBy(0, delta);
+    }
+    this.pageLeftY = host ? host.scrollTop : window.scrollY;
+    this.pageShort = Math.abs(this.pageLeftY - before - reveal(INT32_MAX, INT32_MAX)) > 1;
+    return delta !== 0;
+  }
+
+  // The scroller a page reveal moves, the part of it the caret can show in, in page coordinates, and how far it can
+  // scroll up and down.
+  private pageBand(): {
+    host: HTMLElement | null;
+    top: number;
+    bottom: number;
+    up: number;
+    down: number;
+  } {
     const host = this.pageScroller();
     let top = 0;
     let bottom = window.innerHeight;
@@ -1237,20 +1273,29 @@ export class EditorView {
         bottom = shownBottom;
       }
     }
-    const delta = this.m._cp_page_reveal_delta(
-      Math.floor(rowTop),
-      Math.ceil(rowTop + this.rowHeight),
-      Math.ceil(top),
-      Math.floor(bottom),
-      this.pageKeyboard,
-      Math.round(Math.max(0, o.keyboardOffset)),
-      Math.max(0, Math.floor(up)),
-      Math.max(0, Math.floor(down)),
-    );
-    if (delta === 0) return false;
-    if (host) host.scrollTop += delta;
-    else window.scrollBy(0, delta);
-    return true;
+    return { host, top, bottom, up, down };
+  }
+
+  // The height the caret's row can show in: the page band down to the keyboard's top raised by keyboardOffset.
+  // Scrolling leaves it alone, -1 outside a focused page-mode editor.
+  private pageRoom(): number {
+    const o = this.o;
+    if (o.scrollEnabled || !o.avoidKeyboard || !this.input.focused) return -1;
+    const { top, bottom } = this.pageBand();
+    const keyboard =
+      this.pageKeyboard === NO_KEYBOARD
+        ? bottom
+        : this.pageKeyboard - Math.round(Math.max(0, o.keyboardOffset));
+    return Math.min(bottom, keyboard) - top;
+  }
+
+  // A short reveal tries again only while the page sits where the reveal left it.
+  private pageStillShort(): boolean {
+    if (!this.pageShort) return false;
+    const host = this.pageScroller();
+    if (Math.abs((host ? host.scrollTop : window.scrollY) - this.pageLeftY) > 1)
+      this.pageShort = false;
+    return this.pageShort;
   }
 
   // What scrolls the editor with scrolling off: its nearest scrolling ancestor, as a ScrollView on the web, or null for the window.
@@ -1770,9 +1815,16 @@ export class EditorView {
       moved = this.frame();
     }
     this.revealing = false;
-    if (caretMoved || this.pageReveal) {
+    if (caretMoved || this.pageReveal || this.pageCheck) {
+      // Less room can cover the caret. More room, as when the keyboard closes, leaves the page where it is and only
+      // gives a short reveal another try.
+      const room = this.pageRoom();
+      const shrank = room < this.pageRoomSeen - 0.5;
+      this.pageRoomSeen = room;
+      const reveal = caretMoved || this.pageReveal || shrank || this.pageStillShort();
       this.pageReveal = false;
-      if (this.revealInPage()) moved = this.frame() || moved;
+      this.pageCheck = false;
+      if (reveal && this.revealInPage()) moved = this.frame() || moved;
     }
     if (moved) {
       this.syncScroll();
@@ -1951,7 +2003,7 @@ export class EditorView {
     const pageKeyboard = pageMode && this.input.focused ? this.keyboardTop() : NO_KEYBOARD;
     if (pageKeyboard !== this.pageKeyboard) {
       this.pageKeyboard = pageKeyboard;
-      this.pageReveal = true;
+      this.pageCheck = true;
     }
     this.watchPageScroller(pageMode && this.input.focused ? this.pageScroller() : null);
     const bottom = (insets.bottom ?? 0) + keyboard;
