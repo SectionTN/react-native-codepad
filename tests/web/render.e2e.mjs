@@ -1309,7 +1309,8 @@ for (const engine of [chromium, webkit]) {
       const to = await pointAt(page, 'a', 0, 8);
       await touch(page, 'a', 'pointerdown', { x: tip.x, y: tip.y + 10 });
       await touch(page, 'a', 'pointermove', { x: to.x, y: tip.y + 10 });
-      await page.waitForTimeout(4300);
+      // On the page's own timers, so a 4 s fade started by the move fires first.
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 4300)));
       await settle(page);
       assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
       await touch(page, 'a', 'pointerup', { x: to.x, y: tip.y + 10 });
