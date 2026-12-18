@@ -661,7 +661,9 @@ export class EditorView {
       return;
     }
     this.pointerSelect(offset, offset);
-    this.showInsertion();
+    // Held, the handle never fades: endHandleDrag starts its 4 s.
+    this.insertionShown = true;
+    this.invalidate();
   }
 
   private showMenu(at?: { x: number; y: number }): void {

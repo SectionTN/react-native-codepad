@@ -1240,6 +1240,21 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('the insertion handle moved and then held still stays past its 4 s', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'alpha beta gamma');
+      await tap(page, 'a', await pointAt(page, 'a', 0, 3));
+      const tip = (await tips(page, 'a')).insertion;
+      const to = await pointAt(page, 'a', 0, 8);
+      await touch(page, 'a', 'pointerdown', { x: tip.x, y: tip.y + 10 });
+      await touch(page, 'a', 'pointermove', { x: to.x, y: tip.y + 10 });
+      await page.waitForTimeout(4300);
+      await settle(page);
+      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
+      await touch(page, 'a', 'pointerup', { x: to.x, y: tip.y + 10 });
+      await page.close();
+    });
+
     test('an arrow key after a long-pressed word shows no insertion handle from an earlier tap', async () => {
       const { page } = await open();
       await editor(page, 'a', 'alpha beta gamma');
