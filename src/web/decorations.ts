@@ -83,30 +83,82 @@ export function underlinePieces<R extends { text: string }, U extends { a: numbe
   runs: R[],
   under: U[],
 ): (R & { chain: UnderlineLink<U>[] })[] {
-  const cuts = [...new Set(under.flatMap((u) => [u.a, u.b]))].sort((x, y) => x - y);
-  const out: (R & { chain: UnderlineLink<U>[] })[] = [];
+  const text = runs.map((r) => r.text).join('');
+  // An edge between the two halves of a surrogate pair moves out to the pair, so no piece splits a character.
+  const edge = (o: number, back: boolean) => {
+    const c = Math.min(Math.max(o, 0), text.length);
+    const split =
+      c > 0 &&
+      c < text.length &&
+      isHighSurrogate(text.charCodeAt(c - 1)) &&
+      isLowSurrogate(text.charCodeAt(c));
+    return split ? (back ? c - 1 : c + 1) : c;
+  };
+  type Span = { u: U; i: number; a: number; b: number };
+  const events = new Map<number, { start: Span[]; end: Span[] }>();
+  const at = (o: number) => {
+    const e = events.get(o) ?? { start: [], end: [] };
+    events.set(o, e);
+    return e;
+  };
+  under.forEach((u, i) => {
+    const s = { u, i, a: edge(u.a, true), b: edge(u.b, false) };
+    if (s.a >= s.b) return;
+    at(s.a).start.push(s);
+    at(s.b).end.push(s);
+  });
+  const cuts = [...events.keys()].sort((x, y) => x - y);
+  // The open spans outermost first, each with its place, so an end finds what closes after it at once.
   let open: UnderlineLink<U>[] = [];
+  const spans: Span[] = [];
+  const place = new Map<Span, number>();
   let next = 0;
-  let at = 0;
+  const step = (o: number) => {
+    const e = events.get(o) as { start: Span[]; end: Span[] };
+    let keep = spans.length;
+    for (const s of e.end) keep = Math.min(keep, place.get(s) ?? keep);
+    const opening: Span[] = [];
+    const ended = new Set(e.end);
+    for (const s of spans.splice(keep)) {
+      place.delete(s);
+      if (!ended.has(s)) opening.push(s);
+    }
+    opening.push(...e.start);
+    if (keep === open.length && opening.length === 0) return;
+    // The longer ones open outside, and the same text nests in list order so the later one draws on top.
+    opening.sort((x, y) => y.u.b - x.u.b || x.i - y.i);
+    open = open.slice(0, keep);
+    for (const s of opening) {
+      place.set(s, spans.length);
+      spans.push(s);
+      open.push({ id: next++, u: s.u });
+    }
+  };
+  const out: (R & { chain: UnderlineLink<U>[] })[] = [];
+  let c = 0;
+  let start = 0;
   for (const run of runs) {
-    const end = at + run.text.length;
-    let from = at;
-    for (const to of [...cuts.filter((c) => c > at && c < end), end]) {
-      const over = under.filter((u) => u.a < to && u.b > from);
-      let keep = 0;
-      while (keep < open.length && over.includes((open[keep] as UnderlineLink<U>).u)) keep++;
-      open = open.slice(0, keep);
-      // The longer ones open outside, and the same text nests in list order so the later one draws on top.
-      const opening = over
-        .filter((u) => !open.some((l) => l.u === u))
-        .sort((x, y) => y.b - x.b || under.indexOf(x) - under.indexOf(y));
-      for (const u of opening) open.push({ id: next++, u });
-      out.push({ ...run, text: run.text.slice(from - at, to - at), chain: open });
+    const end = start + run.text.length;
+    let from = start;
+    for (;;) {
+      while (c < cuts.length && (cuts[c] as number) <= from) step(cuts[c++] as number);
+      const to = c < cuts.length && (cuts[c] as number) < end ? (cuts[c] as number) : end;
+      // A piece's chain is never changed after it is handed out: a change copies it first.
+      out.push({ ...run, text: run.text.slice(from - start, to - start), chain: open });
+      if (to >= end) break;
       from = to;
     }
-    at = end;
+    start = end;
   }
   return out;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 // A span's box in a row, from the row's top: the area an inline background paints in.

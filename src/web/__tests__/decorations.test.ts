@@ -92,3 +92,66 @@ test('underlines on the same text nest in their order, so the later one draws on
   expect(piece?.chain.map((c) => c.u)).toEqual([first, second]);
   expect(piece?.chain[1]?.u).toBe(second);
 });
+
+test('an underline edge inside a surrogate pair moves out to the pair, so no piece splits the emoji', () => {
+  const pieces = underlinePieces([{ key: '', text: 'A\u{1F600}B' }], [{ a: 1, b: 2 }]);
+  expect(chains(pieces)).toEqual([
+    ['A', []],
+    ['\u{1F600}', [0]],
+    ['B', []],
+  ]);
+});
+
+// The cut-by-cut splitter the sweep replaced, kept to check the nesting order on random underlines.
+function slowPieces<R extends { text: string }, U extends { a: number; b: number }>(
+  runs: R[],
+  under: U[],
+) {
+  const cuts = [...new Set(under.flatMap((u) => [u.a, u.b]))].sort((x, y) => x - y);
+  const out: (R & { chain: { id: number; u: U }[] })[] = [];
+  let open: { id: number; u: U }[] = [];
+  let next = 0;
+  let at = 0;
+  for (const run of runs) {
+    const end = at + run.text.length;
+    let from = at;
+    for (const to of [...cuts.filter((c) => c > at && c < end), end]) {
+      const over = under.filter((u) => u.a < to && u.b > from);
+      let keep = 0;
+      while (keep < open.length && over.includes((open[keep] as { u: U }).u)) keep++;
+      open = open.slice(0, keep);
+      const opening = over
+        .filter((u) => !open.some((l) => l.u === u))
+        .sort((x, y) => y.b - x.b || under.indexOf(x) - under.indexOf(y));
+      for (const u of opening) open.push({ id: next++, u });
+      out.push({ ...run, text: run.text.slice(from - at, to - at), chain: open });
+      from = to;
+    }
+    at = end;
+  }
+  return out;
+}
+
+test('the sweep nests random underlines as the cut-by-cut splitter did', () => {
+  let seed = 7;
+  const rand = (n: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  for (let round = 0; round < 500; round++) {
+    const runs = Array.from({ length: 1 + rand(5) }, (_, i) => ({
+      key: `k${i}`,
+      text: 'x'.repeat(1 + rand(6)),
+    }));
+    const length = runs.reduce((n, r) => n + r.text.length, 0);
+    const under = Array.from({ length: rand(7) }, () => {
+      const a = rand(length + 4) - 2;
+      return { a, b: a + 1 + rand(length) };
+    });
+    const fast = underlinePieces(runs, under);
+    const slow = slowPieces(runs, under);
+    expect(
+      fast.map((p) => [p.key, p.text, p.chain.map((c) => [c.id, under.indexOf(c.u)])]),
+    ).toEqual(slow.map((p) => [p.key, p.text, p.chain.map((c) => [c.id, under.indexOf(c.u)])]));
+  }
+});
