@@ -51,7 +51,7 @@ import { configureWeb } from 'react-native-codepad';
 configureWeb({ assetsUrl: 'https://cdn.example.com/codepad/' });
 ```
 
-A CDN on another domain has to allow requests from your app's origin through CORS. Otherwise the browser blocks the files and the editor shows plain text.
+A CDN on another domain has to allow requests from your app's origin through CORS. Otherwise the browser blocks the files. A blocked core leaves the editor empty, and a blocked language file leaves its text plain.
 
 `configureWeb` does nothing on Android and iOS, so it can stay in shared code.
 
