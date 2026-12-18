@@ -742,6 +742,24 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('in page mode closing the keyboard leaves a page scrolled by hand', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      // The caret scrolled out above the scroller by hand, then the keyboard closes with the focus kept.
+      await page.evaluate(async () => {
+        document.getElementById('sv').scrollTop += 400;
+        await window.codepad.frames(2);
+      });
+      const scrolled = await hostScroll(page);
+      const row = await caretRow(page, 'd');
+      const box = await hostBox(page);
+      assert.ok(row.bottom < box.top, JSON.stringify({ row, box }));
+      await setKeyboard(page, await page.evaluate(() => innerHeight));
+      assert.equal(await hostScroll(page), scrolled);
+      await page.close();
+    });
+
     test('in page mode with no keyboard a scroller that runs past the window keeps the caret row in the window', async () => {
       const { page } = await open();
       await scrollingHost(page);
