@@ -120,7 +120,8 @@ final class ScrollTests: XCTestCase {
     XCTAssertLessThan(editor.contentOffset.y, CGFloat(editor.viewport.rowHeight), "the scroll is animating")
     // The rows the passed lines would get from the draws on the way.
     for line in 1..<400 { editor.viewport.measured(line, 3) }
-    spin(until: { false }, timeout: 1)
+    let target = editor.viewport.rowStart(400) * editor.viewport.rowHeight
+    spin(until: { editor.viewport.scrollY == target }, timeout: 5)
     draw(editor)
     XCTAssertEqual(editor.viewport.firstVisibleLine(), 400)
     XCTAssertEqual(editor.viewport.scrollY, editor.viewport.rowStart(400) * editor.viewport.rowHeight)
