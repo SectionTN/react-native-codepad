@@ -150,6 +150,30 @@ final class PageKeyboardTests: XCTestCase {
     XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
   }
 
+  func testClosingTheKeyboardLeavesAPageScrolledByHand() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    // The caret scrolled out above the page by hand, then the keyboard closes with the focus kept.
+    page.contentOffset.y += 700
+    let scrolled = page.contentOffset.y
+    editor.applyKeyboardTop((caretRow(editor).bottom + 2000).rounded())
+    editor.applyKeyboardTop(.greatestFiniteMagnitude)
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testTheScrollerMovingDownUnderTheKeyboardRevealsAgain() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    let keyboard = (caretRow(editor).bottom + 50).rounded()
+    editor.applyKeyboardTop(keyboard)
+    // A header above grows: the scroller keeps its size and moves down, taking the row under the keyboard.
+    page.frame.origin.y += 100
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
   func testAPageScrolledByHandStaysWhereItIs() {
     let (page, editor) = page()
     editor.focus()

@@ -230,22 +230,16 @@ class CodeEditorView(context: Context) : View(context) {
   private var keyboardInset = 0
   private var keyboardTop = Int.MAX_VALUE
   private val windowSpot = IntArray(2)
-  // Page mode under avoidKeyboard: a reveal due before the next draw, the scroller height the layout watch saw, and
+  // Page mode under avoidKeyboard: a reveal due before the next draw, the room the caret had at the last check, and
   // whether the last reveal left the row short of where it should be.
   private var pageRevealPending = false
   private var watchingPage = false
-  private var pageHeight = -1
+  private var pageRoom = -1
   private var pageShort = false
   // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
   private var pageLeft: View? = null
   private var pageLeftY = 0
-  private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener {
-    val h = pageScroller()?.height ?: -1
-    if (h != pageHeight) {
-      pageHeight = h
-      revealInPage()
-    }
-  }
+  private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener { pageChanged() }
   // Before the draw, so the page moves in the frame that shows the caret's new row.
   private val onPagePreDraw = ViewTreeObserver.OnPreDrawListener {
     if (revealPending || pageRevealPending) {
@@ -443,7 +437,7 @@ class CodeEditorView(context: Context) : View(context) {
     keyboardTop = px
     updateKeyboardInset()
     // The tracker repeats an unchanged top on every insets pass, which must not undo a scroll by hand.
-    if (moved) revealInPage()
+    if (moved) pageChanged()
   }
 
   // A scrolling editor takes its overlap with the keyboard's top raised by keyboardOffset as a bottom inset.
@@ -494,6 +488,23 @@ class CodeEditorView(context: Context) : View(context) {
     pageLeftY = page.scrollY
   }
 
+  // The height the caret's row can show in: from the page scroller's top down to its bottom, or to the keyboard's top
+  // raised by keyboardOffset. Scrolling leaves it alone.
+  private fun roomIn(page: View): Int {
+    if (keyboardTop == Int.MAX_VALUE) return page.height
+    page.getLocationInWindow(windowSpot)
+    return minOf(page.height, keyboardTop - keyboardOffset - windowSpot[1])
+  }
+
+  // Less room can cover the caret, so it is shown again. More room, as when the keyboard closes, leaves the page where
+  // it is and only gives a short reveal another try.
+  private fun pageChanged() {
+    val room = pageScroller()?.let { roomIn(it) } ?: -1
+    val shrank = room < pageRoom
+    pageRoom = room
+    if (shrank || pageStillShort()) revealInPage()
+  }
+
   // A short reveal tries again on a resize only while the page sits where the reveal left it.
   private fun pageStillShort(): Boolean {
     if (pageShort && pageLeft?.let { it.scrollY != pageLeftY } == true) pageShort = false
@@ -515,7 +526,7 @@ class CodeEditorView(context: Context) : View(context) {
     watchingPage = on
     val observer = viewTreeObserver
     if (on) {
-      pageHeight = pageScroller()?.height ?: -1
+      pageRoom = pageScroller()?.let { roomIn(it) } ?: -1
       observer.addOnGlobalLayoutListener(onPageLayout)
       observer.addOnPreDrawListener(onPagePreDraw)
     } else {
@@ -551,7 +562,7 @@ class CodeEditorView(context: Context) : View(context) {
     if (px == keyboardOffset) return
     keyboardOffset = px
     updateKeyboardInset()
-    revealInPage()
+    pageChanged()
   }
 
   private fun applyInsets() {

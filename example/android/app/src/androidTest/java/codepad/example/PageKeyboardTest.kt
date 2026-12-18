@@ -23,8 +23,15 @@ import org.junit.runner.RunWith
 class PageKeyboardTest {
   private val text = List(60) { "line $it" }.joinToString("\n")
 
-  // The editor 600 px wide and 3200 px tall between spacers of above and below px, in a ScrollView.
-  private fun page(s: ActivityScenario<TestActivity>, above: Int = 0, sideways: Boolean = false, below: Int = 4000): ScrollView {
+  // The editor 600 px wide and 3200 px tall between spacers of above and below px, in a ScrollView. Framed, the
+  // ScrollView is 1600 px tall at the top of a FrameLayout, so a top margin moves it without resizing it.
+  private fun page(
+    s: ActivityScenario<TestActivity>,
+    above: Int = 0,
+    sideways: Boolean = false,
+    below: Int = 4000,
+    framed: Boolean = false,
+  ): ScrollView {
     var page: ScrollView? = null
     s.onActivity { a ->
       val editor = a.editor
@@ -41,7 +48,11 @@ class PageKeyboardTest {
       }
       if (below > 0) column.addView(View(a), LinearLayout.LayoutParams(600, below))
       page = ScrollView(a).apply { addView(column) }
-      a.setContentView(page)
+      if (framed) {
+        a.setContentView(FrameLayout(a).apply { addView(page, FrameLayout.LayoutParams(600, 1600)) })
+      } else {
+        a.setContentView(page)
+      }
       editor.setScrollEnabled(false)
       editor.setAvoidKeyboard(true)
       editor.setInitialText(text)
@@ -308,6 +319,68 @@ class PageKeyboardTest {
         editor.applyKeyboardTop(keyboard)
         assertEquals(scrolled, page.scrollY)
       }
+    }
+  }
+
+  @Test
+  fun closingTheKeyboardLeavesAPageScrolledByHand() {
+    launch().use { s ->
+      val page = page(s)
+      val editor = s.editor()
+      onMain {
+        editor.requestFocus()
+        caretLow(page, editor)
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() - 150)
+        // The caret scrolled out above the page by hand, then the keyboard closes with the focus kept.
+        page.scrollBy(0, page.height)
+        val scrolled = page.scrollY
+        assertTrue("the row is above the page", caretRow(editor).second < windowTop(page))
+        editor.applyKeyboardTop(windowTop(page) + page.height + 500)
+        editor.applyKeyboardTop(Int.MAX_VALUE)
+        assertEquals(scrolled, page.scrollY)
+      }
+    }
+  }
+
+  @Test
+  fun aShortRevealTakesTheRoomOfContentGrowingBelow() {
+    launch().use { s ->
+      // A 100 px spacer ends the page and the page sits at its end, so the first reveal comes up short.
+      val page = page(s, below = 100)
+      val editor = s.editor()
+      val keyboard = onMain {
+        editor.requestFocus()
+        page.scrollTo(0, (page.getChildAt(0).height - page.height).coerceAtLeast(0))
+        caretLow(page, editor)
+        val keyboard = caretRow(editor).second.toInt() - 600
+        editor.applyKeyboardTop(keyboard)
+        assertTrue("the row starts covered", caretRow(editor).second > keyboard)
+        // The spacer grows: the page gets more to scroll and the scroller keeps its size.
+        val spacer = (page.getChildAt(0) as ViewGroup).getChildAt(1)
+        spacer.layoutParams = spacer.layoutParams.apply { height += 800 }
+        keyboard
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard + 0.5f) }
+    }
+  }
+
+  @Test
+  fun theScrollerMovingDownUnderTheKeyboardRevealsAgain() {
+    launch().use { s ->
+      val page = page(s, framed = true)
+      val editor = s.editor()
+      val keyboard = onMain {
+        editor.requestFocus()
+        caretLow(page, editor)
+        val keyboard = caretRow(editor).second.toInt() + 100
+        editor.applyKeyboardTop(keyboard)
+        // A header above grows: the scroller keeps its size and moves down, taking the row under the keyboard.
+        page.layoutParams = (page.layoutParams as FrameLayout.LayoutParams).apply { topMargin = 300 }
+        keyboard
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard + 0.5f) }
     }
   }
 

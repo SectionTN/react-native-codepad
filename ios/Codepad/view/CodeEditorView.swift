@@ -143,11 +143,11 @@ final class CodeEditorView: UIScrollView {
   private var contentInsetRight: CGFloat = 0
   private(set) var keyboardInset: CGFloat = 0
   private var keyboardTop: CGFloat = .greatestFiniteMagnitude
-  // Page mode under avoidKeyboard: a reveal due at the end of the next layout, the scrollers above watched for their
-  // size, and whether the last reveal left the row short of where it should be.
+  // Page mode under avoidKeyboard: a reveal due at the end of the next layout, the scrollers above watched, the room
+  // the caret had at the last check, and whether the last reveal left the row short of where it should be.
   private var pageRevealPending = false
   private var pageWatch: [NSKeyValueObservation] = []
-  private var pageSizes: [ObjectIdentifier: CGSize] = [:]
+  private var pageRoom: CGFloat = -1
   private var pageShort = false
   // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
   private weak var pageLeft: UIScrollView?
@@ -343,7 +343,7 @@ final class CodeEditorView: UIScrollView {
     keyboardTop = points
     updateKeyboardInset()
     // The tracker repeats an unchanged top, which must not undo a scroll by hand.
-    if moved { revealInPage() }
+    if moved { pageChanged() }
   }
 
   // Up while the guide sits above where it rests, so a resting guide takes neither the offset nor a page reveal.
@@ -426,45 +426,50 @@ final class CodeEditorView: UIScrollView {
 
   private var watchesPage: Bool { hasFocus && window != nil && !scrollsVertically && avoidsKeyboard }
 
-  // Any scroller above changing size shows the caret again, since the one with room can change after focus.
-  // A frame set (autoresizing does that) skips the bounds setter, and the bounds move on every scroll, so both are
-  // watched and only a new size counts. A new content size gives a short reveal another try.
+  // Any scroller above changing shape checks the caret's room, since the one with room can change after focus. A
+  // frame set (autoresizing does that) skips the bounds setter, so both are watched. A new content size gives a short
+  // reveal another try.
   private func watchPage() {
     for watch in pageWatch { watch.invalidate() }
     pageWatch = []
-    pageSizes = [:]
     guard watchesPage else {
       pageRevealPending = false
       pageShort = false
       return
     }
-    let resized: (UIScrollView) -> Void = { [weak self] scroller in
-      MainActor.assumeIsolated { self?.pageResized(scroller) }
-    }
-    let grew: () -> Void = { [weak self] in
-      MainActor.assumeIsolated { self?.pageGrew() }
+    pageRoom = currentPageRoom()
+    let changed: () -> Void = { [weak self] in
+      MainActor.assumeIsolated { self?.pageChanged() }
     }
     var view = superview
     while let current = view {
       if let scroller = current as? UIScrollView {
-        pageSizes[ObjectIdentifier(scroller)] = scroller.bounds.size
-        pageWatch.append(scroller.observe(\.frame, options: []) { scroller, _ in resized(scroller) })
-        pageWatch.append(scroller.observe(\.bounds, options: []) { scroller, _ in resized(scroller) })
-        pageWatch.append(scroller.observe(\.contentSize, options: []) { _, _ in grew() })
+        pageWatch.append(scroller.observe(\.frame, options: []) { _, _ in changed() })
+        pageWatch.append(scroller.observe(\.bounds, options: []) { _, _ in changed() })
+        pageWatch.append(scroller.observe(\.contentSize, options: []) { _, _ in changed() })
       }
       view = current.superview
     }
   }
 
-  private func pageResized(_ page: UIScrollView) {
-    let id = ObjectIdentifier(page)
-    if pageSizes[id] == page.bounds.size { return }
-    pageSizes[id] = page.bounds.size
-    revealInPage()
+  // The height the caret's row can show in: the page scroller's visible band, down to the keyboard's top raised by
+  // keyboardOffset while it is up. Scrolling leaves it alone, -1 with no scroller.
+  private func currentPageRoom() -> CGFloat {
+    guard let window, let page = pageScroller() else { return -1 }
+    let inset: UIEdgeInsets = page.adjustedContentInset
+    let band: CGRect = page.convert(page.bounds, to: window)
+    var bottom: CGFloat = band.maxY - inset.bottom
+    if keyboardUp { bottom = min(bottom, keyboardTop - keyboardOffset) }
+    return bottom - (band.minY + inset.top)
   }
 
-  private func pageGrew() {
-    if pageStillShort() { revealInPage() }
+  // Less room can cover the caret, so it is shown again. More room, as when the keyboard closes, leaves the page where
+  // it is and only gives a short reveal another try.
+  private func pageChanged() {
+    let room = currentPageRoom()
+    let shrank = room < pageRoom - 0.5
+    pageRoom = room
+    if shrank || pageStillShort() { revealInPage() }
   }
 
   /// Follows the window's keyboard while attached; off by default.
@@ -480,7 +485,7 @@ final class CodeEditorView: UIScrollView {
     if points == keyboardOffset { return }
     keyboardOffset = points
     updateKeyboardInset()
-    revealInPage()
+    pageChanged()
   }
 
   private func startKeyboardTracker() {
