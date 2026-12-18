@@ -10,6 +10,7 @@ struct Hit {
   int32_t start;
   int32_t end;
   int32_t style;
+  int32_t priority;
   int32_t layer;
   uint32_t pattern;
 };
@@ -45,15 +46,16 @@ void collect(const CompiledQuery &query, const TSTree *tree, const TextView &tex
     int32_t style = name == "none" ? -1 : query.style_id(capture.index);
     int32_t s = units(ts_node_start_byte(capture.node));
     int32_t e = units(ts_node_end_byte(capture.node));
+    int32_t priority = query.priority(match.pattern_index);
     if (clip.empty()) {
-      out.push_back({s + shift, e + shift, style, layer, match.pattern_index});
+      out.push_back({s + shift, e + shift, style, priority, layer, match.pattern_index});
       continue;
     }
     // A combined tree only paints its own ranges: a node can span the host text between two of them.
     for (size_t i = 0; i + 1 < clip.size() && clip[i] < e; i += 2) {
       int32_t a = std::max(s, clip[i]);
       int32_t b = std::min(e, clip[i + 1]);
-      if (a < b) out.push_back({a + shift, b + shift, style, layer, match.pattern_index});
+      if (a < b) out.push_back({a + shift, b + shift, style, priority, layer, match.pattern_index});
     }
   }
 }
@@ -103,7 +105,9 @@ void highlight(const cp_snapshot &snapshot, const Lines &lines, size_t first, si
     collect(*inj.language->highlights, inj.tree.get(), TextView{text, inj.shift}, range_start, range_end,
             static_cast<int32_t>(i) + 1, inj.shift, inj.clip, hits);
   }
+  // Painted in order, so later hits win: the priority ranks first, as in Neovim, then injections over their host.
   std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
+    if (a.priority != b.priority) return a.priority < b.priority;
     if (a.layer != b.layer) return a.layer < b.layer;
     if (a.start != b.start) return a.start < b.start;
     return a.pattern < b.pattern;

@@ -35,6 +35,9 @@ struct Predicate {
 };
 
 // An offset! directive: row and column deltas for the start and end of one capture.
+// Neovim's rank for a highlight pattern without #set! priority: a higher rank paints over a lower one.
+constexpr int32_t DEFAULT_PRIORITY = 100;
+
 struct OffsetDirective {
   uint32_t capture;
   int32_t start_row, start_column, end_row, end_column;
@@ -57,6 +60,7 @@ class CompiledQuery {
   bool matches(const TSQueryMatch &match, const TextView &text) const;
   const std::unordered_map<std::string, std::string> &settings(uint32_t pattern) const { return settings_[pattern]; }
   const std::optional<OffsetDirective> &offset(uint32_t pattern) const { return offsets_[pattern]; }
+  int32_t priority(uint32_t pattern) const { return priorities_[pattern]; }
 
  private:
   CompiledQuery() = default;
@@ -68,6 +72,7 @@ class CompiledQuery {
   std::vector<std::vector<Predicate>> predicates_;
   std::vector<std::unordered_map<std::string, std::string>> settings_;
   std::vector<std::optional<OffsetDirective>> offsets_;
+  std::vector<int32_t> priorities_;
 };
 
 }  // namespace codepad

@@ -53,6 +53,7 @@ std::unique_ptr<CompiledQuery> CompiledQuery::compile(const TSLanguage *language
   out->predicates_.resize(patterns);
   out->settings_.resize(patterns);
   out->offsets_.resize(patterns);
+  out->priorities_.assign(patterns, DEFAULT_PRIORITY);
   for (uint32_t pattern = 0; pattern < patterns; pattern++) {
     uint32_t count = 0;
     const TSQueryPredicateStep *steps = ts_query_predicates_for_pattern(query, pattern, &count);
@@ -77,6 +78,11 @@ std::unique_ptr<CompiledQuery> CompiledQuery::compile(const TSLanguage *language
         }
         if (raw == "set!") {
           if (!strings.empty()) out->settings_[pattern][strings[0]] = strings.size() > 1 ? strings[1] : "true";
+          if (strings.size() > 1 && strings[0] == "priority") {
+            char *end = nullptr;
+            long parsed = std::strtol(strings[1].c_str(), &end, 10);
+            if (!strings[1].empty() && end && *end == 0) out->priorities_[pattern] = static_cast<int32_t>(parsed);
+          }
         } else if (raw == "offset!") {
           if (first_capture >= 0 && strings.size() >= 4 && !out->offsets_[pattern]) {
             int32_t v[4];
