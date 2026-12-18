@@ -487,8 +487,11 @@ for (const engine of [chromium, webkit]) {
       await page.mouse.down();
       await page.mouse.move(from.x, box.bottom + 30, { steps: 4 });
       await page.waitForFunction(() => window.views.a.visibleLines().first > 20);
-      const shown = await page.evaluate(() => window.views.a.visibleLines());
-      const [anchor, head] = await selectionOf(page, 'a');
+      // Read together, since the held drag scrolls about a row a frame.
+      const { shown, anchor, head } = await page.evaluate(() => {
+        const v = window.views.a;
+        return { shown: v.visibleLines(), ...v.core.selection };
+      });
       await page.mouse.up();
       const line = await page.evaluate((head) => window.views.a.core.lineAt(head), head);
       assert.equal(anchor, 1);
@@ -1017,6 +1020,21 @@ for (const engine of [chromium, webkit]) {
         }
         return out;
       }, id);
+    // Marks the page's clock for fadeSince.
+    const markNow = (page) =>
+      page.evaluate(() => {
+        window.mark = performance.now();
+      });
+    // Waits frame by frame until no handle shows, and returns the ms since markNow on the page's clock.
+    const fadeSince = (page, id) =>
+      page.evaluate(async (id) => {
+        const shown = () =>
+          [...document.querySelectorAll(`#${id} [data-handle]`)].some(
+            (el) => getComputedStyle(el).display !== 'none',
+          );
+        while (shown()) await new Promise((r) => requestAnimationFrame(r));
+        return performance.now() - window.mark;
+      }, id);
     // Drags a handle, held 10 px under its tip, until the text point it reads is at.
     async function dragHandle(page, id, kind, at) {
       const tip = (await tips(page, id))[kind];
@@ -1055,6 +1073,7 @@ for (const engine of [chromium, webkit]) {
       await editor(page, 'a', 'abcdef\nghijkl');
       const at = await pointAt(page, 'a', 1, 3);
       await tap(page, 'a', at);
+      await markNow(page);
       const shown = await tips(page, 'a');
       assert.deepEqual(Object.keys(shown), ['insertion']);
       const caret = await page.evaluate(() => {
@@ -1065,9 +1084,8 @@ for (const engine of [chromium, webkit]) {
       });
       assert.ok(Math.abs(shown.insertion.x - caret.x) <= 1, JSON.stringify({ shown, caret }));
       assert.ok(Math.abs(shown.insertion.y - caret.y) <= 1, JSON.stringify({ shown, caret }));
-      await page.waitForTimeout(4200);
-      await settle(page);
-      assert.deepEqual(await tips(page, 'a'), {});
+      const fade = await fadeSince(page, 'a');
+      assert.ok(fade > 3800 && fade < 5000, `hid ${fade} ms after the tap`);
       assert.deepEqual(errors, []);
       await page.close();
     });
@@ -1272,15 +1290,13 @@ for (const engine of [chromium, webkit]) {
       await touch(page, 'a', 'pointerdown', { x: tip.x, y: tip.y + 10 });
       await page.waitForTimeout(1500);
       await touch(page, 'a', 'pointerup', { x: tip.x, y: tip.y + 10 });
+      await markNow(page);
       await settle(page);
       assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
       const before = (await menuOf(page))?.box;
       assert.ok(before);
-      await page.waitForTimeout(1500);
-      assert.deepEqual(Object.keys(await tips(page, 'a')), ['insertion']);
-      await page.waitForTimeout(3200);
-      await settle(page);
-      assert.deepEqual(await tips(page, 'a'), {});
+      const fade = await fadeSince(page, 'a');
+      assert.ok(fade > 3800 && fade < 5000, `hid ${fade} ms after the release`);
       assert.deepEqual((await menuOf(page))?.box, before);
       await page.close();
     });
@@ -1757,7 +1773,6 @@ for (const engine of [chromium, webkit]) {
 
     test("a typed letter keeps its line's element", async () => {
       const { page } = await open();
-      await page.evaluate(() => window.codepad.ensureLanguage('python'));
       await editor(page, 'a', 'def a():\n    return b\n');
       await page.evaluate(async () => {
         window.views.a.setLanguage('python');
@@ -1781,7 +1796,6 @@ for (const engine of [chromium, webkit]) {
 
     test('a typed letter keeps the span elements of its line when the spans keep their styles', async () => {
       const { page } = await open();
-      await page.evaluate(() => window.codepad.ensureLanguage('python'));
       await editor(page, 'a', 'def a():\n    return b\n');
       await page.evaluate(async () => {
         window.views.a.setLanguage('python');
@@ -2085,7 +2099,7 @@ for (const engine of [chromium, webkit]) {
     test('a selection over an underlined word draws every box the height of the text', async () => {
       const { page } = await open();
       await editor(page, 'a', 'let total = 1');
-      const bottoms = await page.evaluate(async () => {
+      const { boxes, from, to } = await page.evaluate(async () => {
         const v = window.views.a;
         const underline = { start: 4, end: 9 };
         v.setDecorations(
@@ -2095,15 +2109,25 @@ for (const engine of [chromium, webkit]) {
         await window.codepad.frames(2);
         v.apply(() => v.core.setSelection(0, 13));
         await window.codepad.frames(2);
-        return [...document.querySelectorAll('#a [data-selection] > div')].map(
-          (d) => d.getBoundingClientRect().bottom,
-        );
+        const root = document.getElementById('a').firstElementChild.getBoundingClientRect();
+        return {
+          boxes: [...document.querySelectorAll('#a [data-selection] > div')].map((d) => {
+            const r = d.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+          }),
+          from: v.caretRect(0).x + root.left,
+          to: v.caretRect(13).x + root.left,
+        };
       });
-      assert.ok(bottoms.length > 0, 'no selection');
+      assert.ok(boxes.length > 0, 'no selection');
+      const spread = (edge) => Math.max(...boxes.map(edge)) - Math.min(...boxes.map(edge));
+      // One box or several, they share the text's top and bottom and together cover the selected text.
+      assert.ok(spread((b) => b.top) < 0.5 && spread((b) => b.bottom) < 0.5, JSON.stringify(boxes));
       assert.ok(
-        Math.max(...bottoms) - Math.min(...bottoms) < 0.5,
-        `selection bottoms ${bottoms.join(', ')}`,
+        Math.min(...boxes.map((b) => b.left)) <= from + 0.5,
+        JSON.stringify({ boxes, from }),
       );
+      assert.ok(Math.max(...boxes.map((b) => b.right)) >= to - 0.5, JSON.stringify({ boxes, to }));
       await page.close();
     });
 
@@ -2501,7 +2525,6 @@ for (const engine of [chromium, webkit]) {
 
     test('a bracket inside a string has no pair once the snapshot is in', async () => {
       const { page } = await open();
-      await page.evaluate(() => window.codepad.ensureLanguage('python'));
       await editor(page, 'a', 'x = "(" + y)');
       const count = await page.evaluate(async () => {
         const v = window.views.a;
@@ -2816,7 +2839,6 @@ for (const engine of [chromium, webkit]) {
 
     test('replacing a match with the same text keeps a caret on its line', async () => {
       const { page } = await open();
-      await page.evaluate(() => window.codepad.ensureLanguage('python'));
       await editor(page, 'a', 'foo = 1\nbar = foo\n');
       const caret = await page.evaluate(async () => {
         const v = window.views.a;
@@ -3366,7 +3388,14 @@ for (const engine of [chromium, webkit]) {
           'rust',
           'yaml',
         ];
-        const ok = await Promise.all(ids.map((id) => ensureLanguage(m, id)));
+        // A grammar that never registers fails the test instead of holding it.
+        const stalled = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('a grammar load never settled')), 30000),
+        );
+        const ok = await Promise.race([
+          Promise.all(ids.map((id) => ensureLanguage(m, id))),
+          stalled,
+        ]);
         return Object.fromEntries(ids.map((id, i) => [id, ok[i]]));
       });
       assert.deepEqual(

@@ -46,6 +46,8 @@
       function underlineBars(id) {
         return [...document.querySelectorAll(`#${id} [data-underline]`)].flatMap((span) => {
           const style = getComputedStyle(span);
+          // A span with no image paints no line, so it counts as none.
+          if (style.backgroundImage === 'none') return [];
           const y = Number.parseFloat(style.backgroundPositionY);
           const [width, height] = style.backgroundSize.split(' ').map(Number.parseFloat);
           const wavy = style.backgroundImage.includes('svg');
