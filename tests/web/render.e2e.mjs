@@ -759,6 +759,7 @@ for (const engine of [chromium, webkit]) {
         let line = 0;
         while (top(line) + h <= innerHeight + 5) line++;
         v.apply(() => v.core.setSelection(v.core.lineStart(line), v.core.lineStart(line)));
+        v.revealSelection();
         await window.codepad.frames(3);
         return { bottom: top(line) + h, window: innerHeight };
       });
