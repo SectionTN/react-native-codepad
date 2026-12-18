@@ -2801,6 +2801,23 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('paste edits nothing when the selection moves while the clipboard read is pending', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'hello world');
+      await slowClipboard(page);
+      const text = await page.evaluate(async () => {
+        const v = window.views.a;
+        v.apply(() => v.core.setSelection(0, 5));
+        const paste = v.pasteClipboard();
+        v.apply(() => v.core.setSelection(6, 11));
+        window.release();
+        await paste;
+        return v.core.text();
+      });
+      assert.equal(text, 'hello world');
+      await page.close();
+    });
+
     test('ref cut and paste edit nothing when readOnly turns on while the clipboard is pending', async () => {
       const { page } = await open();
       await editor(page, 'a', 'hello world');

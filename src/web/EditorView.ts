@@ -399,8 +399,8 @@ export class EditorView {
       hideMenu: () => this.hideMenu(),
     });
     this.menu = new EditMenu({
-      canCut: () => !this.o.readOnly && this.selectedText() !== '',
-      canCopy: () => this.selectedText() !== '',
+      canCut: () => !this.o.readOnly && this.hasSelection(),
+      canCopy: () => this.hasSelection(),
       canPaste: () =>
         !this.o.readOnly &&
         typeof navigator !== 'undefined' &&
@@ -1321,10 +1321,20 @@ export class EditorView {
   // Puts the clipboard's text over the selection as one API edit. Nothing under readOnly, as native.
   async pasteClipboard(): Promise<void> {
     if (this.o.readOnly) return;
+    const { anchor, head } = this.core.selection;
+    const revision = this.core.revision;
     const text = await browserClipboard().readText();
-    if (text && !this.destroyed && !this.o.readOnly) {
-      this.apply(() => this.core.insertText(text, 'api'));
-    }
+    // The read is async, so it skips a selection or text that changed meanwhile, as cutSelection does.
+    if (!text || this.destroyed || this.o.readOnly || this.core.revision !== revision) return;
+    const now = this.core.selection;
+    if (now.anchor !== anchor || now.head !== head) return;
+    this.apply(() => this.core.insertText(text, 'api'));
+  }
+
+  private hasSelection(): boolean {
+    if (this.destroyed) return false;
+    const { anchor, head } = this.core.selection;
+    return anchor !== head;
   }
 
   private selectedText(): string {
