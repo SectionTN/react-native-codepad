@@ -6,15 +6,26 @@ type TextInputStateModule = {
   unregisterInput(host: HostInstance): void;
   focusInput(host: HostInstance): void;
   blurInput(host: HostInstance): void;
+  currentlyFocusedInput(): HostInstance | null;
+  blurTextInput(host: HostInstance): void;
 };
 
-const KEYS = ['registerInput', 'unregisterInput', 'focusInput', 'blurInput'] as const;
+const KEYS = [
+  'registerInput',
+  'unregisterInput',
+  'focusInput',
+  'blurInput',
+  'currentlyFocusedInput',
+  'blurTextInput',
+] as const;
 const noop = () => {};
 const detached: TextInputStateModule = {
   registerInput: noop,
   unregisterInput: noop,
   focusInput: noop,
   blurInput: noop,
+  currentlyFocusedInput: () => null,
+  blurTextInput: noop,
 };
 
 function load(): TextInputStateModule {

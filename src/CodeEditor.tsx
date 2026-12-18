@@ -197,8 +197,10 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     textInputState.registerInput(instance);
     if (native.current?.isFocused()) textInputState.focusInput(instance);
     return () => {
-      textInputState.blurInput(instance);
       textInputState.unregisterInput(instance);
+      // As a TextInput does: unmounted while focused, Android hands the focus and the keyboard to another field.
+      if (textInputState.currentlyFocusedInput() === instance)
+        textInputState.blurTextInput(instance);
     };
   }, []);
   const onContentSizeChangeCallback = useMemo(

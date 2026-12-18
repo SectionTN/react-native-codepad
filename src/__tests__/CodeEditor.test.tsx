@@ -13,14 +13,25 @@ jest.mock('react-native-nitro-modules', () => ({
   NitroModules: { createHybridObject: () => ({ availableLanguages: () => [] }) },
 }));
 
-jest.mock('../textInputState', () => ({
-  textInputState: {
-    registerInput: jest.fn(),
-    unregisterInput: jest.fn(),
-    focusInput: jest.fn(),
-    blurInput: jest.fn(),
-  },
-}));
+// Keeps one focused field, as React Native's registry does.
+jest.mock('../textInputState', () => {
+  let focused: unknown = null;
+  const blur = (h: unknown) => {
+    if (focused === h) focused = null;
+  };
+  return {
+    textInputState: {
+      registerInput: jest.fn(),
+      unregisterInput: jest.fn(),
+      focusInput: jest.fn((h: unknown) => {
+        focused = h;
+      }),
+      blurInput: jest.fn(blur),
+      currentlyFocusedInput: jest.fn(() => focused),
+      blurTextInput: jest.fn(blur),
+    },
+  };
+});
 const state = jest.mocked(textInputState);
 
 // The mocked callback() wraps every function prop as { f }, so the host props follow the Nitro spec in that shape.
@@ -457,10 +468,19 @@ describe('CodeEditor in TextInputState', () => {
     expect(state.focusInput).toHaveBeenLastCalledWith(instance);
     host(api).onEditorBlur.f();
     expect(state.blurInput).toHaveBeenLastCalledWith(instance);
+    await api.unmount();
+    expect(state.unregisterInput).toHaveBeenCalledWith(instance);
+    expect(state.blurTextInput).not.toHaveBeenCalled();
+  });
+
+  // Unmounted while focused, the editor left Android to give the focus and the open keyboard to the editor behind it.
+  it('blurs a focused editor before it unmounts, as a TextInput does', async () => {
+    const api = await render(<CodeEditor />);
+    const instance = state.registerInput.mock.calls[0]?.[0];
     host(api).onEditorFocus.f();
     await api.unmount();
-    expect(state.blurInput).toHaveBeenCalledTimes(2);
-    expect(state.unregisterInput).toHaveBeenCalledWith(instance);
+    expect(state.blurTextInput).toHaveBeenCalledWith(instance);
+    expect(state.currentlyFocusedInput()).toBeNull();
   });
 
   // An Activity hides by running effect cleanups, which clear the record while the native editor keeps its focus.
