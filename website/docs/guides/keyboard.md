@@ -19,6 +19,8 @@ On Android the prop does nothing in two window modes, which you set with `androi
 - `adjustPan`: Android moves the whole window up, and an inset would move the text a second time.
 - `adjustResize` without edge-to-edge: the window already got smaller. React Native apps are edge-to-edge since 0.81.
 
+On iPad, the editor follows only a keyboard docked at the bottom of the screen. A floating or undocked keyboard can cover the caret.
+
 `onContentSizeChange` never includes the keyboard. The prop is off by default on both platforms.
 
 ## Inside a page that scrolls
@@ -68,6 +70,8 @@ A toolbar that rides on the keyboard covers the lines just above it. `keyboardOf
 ```tsx
 <CodeEditor scrollEnabled={false} avoidKeyboard keyboardOffset={toolbarHeight} />
 ```
+
+When the editor ends the page, also leave the toolbar's height as space under the editor, for example with a `paddingBottom` on the `ScrollView` content. The page can then scroll the last line above the toolbar.
 
 A toolbar laid out below the `ScrollView`, inside the `KeyboardAvoidingView`, doesn't need an offset, because the `ScrollView` already ends above it.
 

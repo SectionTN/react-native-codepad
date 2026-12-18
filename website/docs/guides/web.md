@@ -24,7 +24,7 @@ The browser loads the core and the languages while the app runs, from your app's
 npx react-native-codepad web public
 ```
 
-It copies the core and every installed language package to `public/codepad/`, including the custom languages in `modules/`. Run it again after you add or remove a language or update CodePad. Pass `--root <app-root>` to run it from another folder.
+It copies the core and every installed language package to `public/codepad/`, including the custom languages in `modules/`. Run it again after you add or remove a language or update CodePad. Pass `--root <app-root>` to run it from another folder. The public folder is relative to the folder you run the command in. From the folder that holds your app, run `npx react-native-codepad web app/public --root app`.
 
 Expo serves `public/` at the root of the site and copies it into `dist/` on export, so run the command before both:
 
@@ -51,13 +51,15 @@ import { configureWeb } from 'react-native-codepad';
 configureWeb({ assetsUrl: 'https://cdn.example.com/codepad/' });
 ```
 
+A CDN on another domain has to allow requests from your app's origin through CORS. Otherwise the browser blocks the files and the editor shows plain text.
+
 `configureWeb` does nothing on Android and iOS, so it can stay in shared code.
 
 ## Languages
 
-The `language` prop works as it does on Android and iOS. The editor loads a language the first time an editor uses it. A language inside another one, such as JavaScript in HTML, loads when the text first needs it.
+The `language` prop works as it does on Android and iOS. The editor loads a language the first time an editor uses it, together with the languages it always embeds, such as JavaScript and CSS in HTML. A language that the text names, such as the language of a Markdown code block, loads when the text first needs it.
 
-`Codepad.availableLanguages()` returns an empty list on the web until an editor has loaded its first language.
+`Codepad.availableLanguages()` returns an empty list on the web until the first editor starts loading a language and the list of copied languages arrives. A language in that list can still fail to load.
 
 The `language` command also builds the web version of a [custom language](/guides/custom-languages/). It uses tree-sitter's own command-line tool, which downloads its compiler the first time, and it needs `grammar.js` next to `src/` in the grammar folder. When the web build fails, the command prints a warning and still writes the package for Android and iOS. The `web` command then stops on that package until it has a web build. Pass `--no-web` only when your app doesn't run on the web.
 
@@ -80,7 +82,7 @@ With touch, the editor follows Android:
 
 The handles show only after a touch or pen press, never after a mouse press. They take the theme's `cursor` color.
 
-The edit menu has Cut, Copy, Paste and Select all. Cut and Copy need selected text. Cut and Paste are hidden when `readOnly` is on, and Paste is also hidden when the browser doesn't let the page read the clipboard.
+The edit menu has Cut, Copy, Paste and Select all. Cut and Copy need selected text. Cut and Paste are hidden when `readOnly` is on, and Paste is also hidden when the browser has no way to read the clipboard. When the browser refuses a read, Paste doesn't change the text and the console shows a warning.
 
 ## Limits
 

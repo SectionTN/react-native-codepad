@@ -37,7 +37,7 @@ export function SnippetPage() {
 
 ## Keep the caret on screen
 
-With `avoidKeyboard` on, the editor scrolls the page whenever the caret would leave its visible part or go under the keyboard. When the editor is the last thing on the page, the page needs room to scroll its last lines up. The [keyboard guide](/guides/keyboard/#inside-a-page-that-scrolls) shows how to give it room on each platform.
+With `avoidKeyboard` on, the editor scrolls the page whenever the caret would leave its visible part or go under the keyboard. When little of the page follows the editor, such as the short field in this example, the page also needs room to scroll the editor's last lines up. The [keyboard guide](/guides/keyboard/#inside-a-page-that-scrolls) shows how to give it room on each platform.
 
 ## Keep nested documents small
 
