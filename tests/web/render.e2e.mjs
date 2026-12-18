@@ -742,6 +742,30 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('in page mode with no keyboard a scroller that runs past the window keeps the caret row in the window', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => {
+        document.getElementById('sv').style.height = `${innerHeight}px`;
+      });
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await clickAt(page, 'd', 2, 1);
+      const row = await page.evaluate(async () => {
+        const v = window.views.d;
+        const top = (line) =>
+          document.querySelector(`#d [data-line="${line}"]`).getBoundingClientRect().top;
+        const h = v.layout.rowHeight;
+        // The first line whose row ends below the window but still inside the scroller.
+        let line = 0;
+        while (top(line) + h <= innerHeight + 5) line++;
+        v.apply(() => v.core.setSelection(v.core.lineStart(line), v.core.lineStart(line)));
+        await window.codepad.frames(3);
+        return { bottom: top(line) + h, window: innerHeight };
+      });
+      assert.ok(row.bottom <= row.window + 0.5, JSON.stringify(row));
+      await page.close();
+    });
+
     test('in page mode Enter on the row above the keyboard scrolls the page by one row', async () => {
       const { page } = await open();
       await scrollingHost(page);

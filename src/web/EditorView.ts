@@ -1229,6 +1229,13 @@ export class EditorView {
       bottom = top + host.clientHeight;
       up = host.scrollTop;
       down = host.scrollHeight - host.clientHeight - up;
+      // A scroller that runs past the window shows only the part inside it.
+      const shownTop = Math.max(top, 0);
+      const shownBottom = Math.min(bottom, window.innerHeight);
+      if (shownBottom > shownTop) {
+        top = shownTop;
+        bottom = shownBottom;
+      }
     }
     const delta = this.m._cp_page_reveal_delta(
       Math.floor(rowTop),
