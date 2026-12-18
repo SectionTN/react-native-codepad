@@ -1519,6 +1519,28 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a historyUndo aimed at another editor undoes only the focused one', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'abc');
+      await editor(page, 'b', 'def');
+      await clickAt(page, 'b', 0, 3);
+      await page.keyboard.type('y');
+      await clickAt(page, 'a', 0, 3);
+      await page.keyboard.type('x');
+      const out = await page.evaluate(() => {
+        const e = new InputEvent('beforeinput', {
+          inputType: 'historyUndo',
+          bubbles: true,
+          cancelable: true,
+        });
+        document.querySelector('#b textarea').dispatchEvent(e);
+        return { a: window.views.a.core.text(), b: window.views.b.core.text() };
+      });
+      assert.deepEqual(out, { a: 'abc', b: 'defy' });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('a key pressed while a mouse drag is held types at the caret it moved to', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

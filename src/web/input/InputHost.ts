@@ -59,7 +59,9 @@ export class InputHost {
         const type = (e as InputEvent).inputType;
         if (type !== 'historyUndo' && type !== 'historyRedo') return;
         if (e.target === ta || document.activeElement !== ta) return;
+        // Stopped here, so another editor's textarea never undoes its own text too.
         e.preventDefault();
+        e.stopPropagation();
         this.hooks.history(type === 'historyUndo');
       },
       true,
