@@ -904,6 +904,26 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('a readOnly editor focused by a touch takes no keyboardOffset, since no keyboard opens', async () => {
+      const { page } = await open();
+      await page.evaluate(() => {
+        Object.assign(document.getElementById('a').style, {
+          position: 'absolute',
+          top: `${innerHeight - 280}px`,
+          height: '280px',
+        });
+      });
+      await editor(page, 'a', lines(60), {
+        avoidKeyboard: true,
+        keyboardOffset: 52,
+        readOnly: true,
+      });
+      await tap(page, 'a', await pointAt(page, 'a', 3, 2));
+      await settle(page);
+      assert.equal(await page.evaluate(() => window.views.a.layout.insetBottom), 0);
+      await page.close();
+    });
+
     test('a touch tap still places the caret and focuses', async () => {
       const { page } = await open();
       await editor(page, 'a', 'abcdef\nghijkl');

@@ -1189,8 +1189,9 @@ export class EditorView {
   }
 
   // The keyboard counts as up while the textarea holds the focus after a touch: with resizes-content no viewport shows it.
+  // A readonly textarea opens none.
   private keyboardUp(): boolean {
-    return this.touchMode && this.input.focused;
+    return this.touchMode && this.input.focused && !this.o.readOnly;
   }
 
   // The keyboard's top in page coordinates for the core, NO_KEYBOARD while it is down.
