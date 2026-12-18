@@ -61,4 +61,16 @@ final class HighlighterTests: XCTestCase {
     XCTAssertEqual(styleAt(spans[0], 0), "number")
     XCTAssertNil(styleAt(spans[0], 3))
   }
+
+  func testAPriorityPastInt32StillRanksFirst() {
+    _ = HostLanguages.javascript()
+    LanguageRegistry.register(
+      HostProvider(
+        id: "javascript_priority", pointer: HostGrammars.language(named: "javascript")!,
+        highlights: "((number) @keyword (#set! priority \"2147483648\"))\n(number) @number", injections: ""))
+    guard let lang = LanguageRegistry.resolve("javascript_priority") else { return XCTFail("javascript_priority did not load") }
+    let (snapshot, doc) = parseSnapshot(lang, "1")
+    let spans = Highlighter(language: lang).spans(snapshot: snapshot, doc: doc, firstLine: 0, lastLine: 0)
+    XCTAssertEqual(styleAt(spans[0], 0), "keyword")
+  }
 }

@@ -1,6 +1,7 @@
 #include "language.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -9,6 +10,19 @@
 #include "styles.hpp"
 
 namespace codepad {
+namespace {
+
+// Neovim takes any number as a priority, so one past int32 clamps and still ranks above or below every other.
+void parse_priority(const std::string &s, int32_t &out) {
+  int64_t v = 0;
+  auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+  if (s.empty() || ptr != s.data() + s.size()) return;
+  if (ec == std::errc::result_out_of_range) v = s[0] == '-' ? INT64_MIN : INT64_MAX;
+  else if (ec != std::errc()) return;
+  out = static_cast<int32_t>(std::clamp<int64_t>(v, INT32_MIN, INT32_MAX));
+}
+
+}  // namespace
 
 std::u16string_view TextView::node(TSNode n, std::u16string &scratch) const {
   // Tree-sitter counts bytes of UTF-16 text, two per unit. A stale tree can reach past the text: clamp.
@@ -78,11 +92,7 @@ std::unique_ptr<CompiledQuery> CompiledQuery::compile(const TSLanguage *language
         }
         if (raw == "set!") {
           if (!strings.empty()) out->settings_[pattern][strings[0]] = strings.size() > 1 ? strings[1] : "true";
-          if (strings.size() > 1 && strings[0] == "priority") {
-            char *end = nullptr;
-            long parsed = std::strtol(strings[1].c_str(), &end, 10);
-            if (!strings[1].empty() && end && *end == 0) out->priorities_[pattern] = static_cast<int32_t>(parsed);
-          }
+          if (strings.size() > 1 && strings[0] == "priority") parse_priority(strings[1], out->priorities_[pattern]);
         } else if (raw == "offset!") {
           if (first_capture >= 0 && strings.size() >= 4 && !out->offsets_[pattern]) {
             int32_t v[4];
