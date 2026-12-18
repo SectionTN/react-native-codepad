@@ -89,7 +89,8 @@ export const GENERATED_FILES: EditorFile[] = [
     id: 'min',
     name: 'minified.js',
     language: 'javascript',
-    load: () => generateMinified(1000),
+    // 55 whole blocks of 18 lines, so the one line ends as valid JavaScript.
+    load: () => generateMinified(990),
   },
 ];
 
