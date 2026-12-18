@@ -25,4 +25,8 @@ describe('chunkBreaks', () => {
   test('a run at or under the limit is not split', () => {
     expect(chunkBreaks('a'.repeat(4096), TEXT_CHUNK)).toEqual([]);
   });
+
+  test('a limit under 2 is refused, since a surrogate pair could then never split', () => {
+    expect(() => chunkBreaks('\u{1F600}', 1)).toThrow('chunk limit must be at least 2');
+  });
 });

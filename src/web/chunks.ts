@@ -15,6 +15,8 @@ function isBreak(code: number): boolean {
 
 // The offsets where a run splits, each after a break character when one is close enough to the limit.
 export function chunkBreaks(text: string, limit: number): number[] {
+  // A split backs off a surrogate pair by one unit, which a limit under 2 could never get past.
+  if (!(limit >= 2)) throw new RangeError(`chunk limit must be at least 2, got ${limit}`);
   const out: number[] = [];
   let start = 0;
   while (text.length - start > limit) {
