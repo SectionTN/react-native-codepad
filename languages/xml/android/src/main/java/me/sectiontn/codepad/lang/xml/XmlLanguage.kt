@@ -7,6 +7,8 @@ class XmlLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -247,5 +249,24 @@ class XmlLanguage : LanguageProvider {
   (#set! injection.include-children)
   (#set! injection.language "sql"))
 """
+    private val INDENTS: String = """(element) @indent.begin
+
+[
+  (Attribute)
+  (AttlistDecl)
+  (contentspec)
+] @indent.align
+
+(ETag) @indent.branch
+
+(doctypedecl) @indent.ignore
+
+[
+  (Comment)
+  (ERROR)
+] @indent.auto
+"""
+    private val INDENT_TRIGGERS: String = """</
+>"""
   }
 }

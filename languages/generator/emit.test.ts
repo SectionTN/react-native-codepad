@@ -8,6 +8,7 @@ import {
   type EmitContext,
   type EmitEntry,
   emitPackage,
+  type GrammarQueries,
   jniName,
   kotlinStringLiteral,
   type PackageIdentity,
@@ -35,6 +36,61 @@ test('a shipped package publishes its third party notices', () => {
     nvimRev: 'n',
   });
   assert.ok((identity.packageJson.files as string[]).includes('THIRD_PARTY_NOTICES.md'));
+});
+
+test('the notices name only the query files the package has', () => {
+  const entry = { id: 'ini', repo: 'r', rev: 'x', grammars: [{ name: 'ini', src: 'src' }] };
+  const of = (queries: Partial<GrammarQueries>) =>
+    shippedIdentity({
+      entry,
+      version: '1.2.3',
+      queries: {
+        ini: { highlights: '(x) @x', injections: null, locals: null, indents: null, ...queries },
+      },
+      grammarLicense: null,
+      nvimRev: 'n',
+    }).notices ?? '';
+  assert.match(of({}), /rewrote predicates in highlights\.scm\.\n/);
+  assert.match(
+    of({ indents: '(b) @indent.begin', locals: '(s) @local.scope' }),
+    /rewrote predicates in highlights\.scm and indents\.scm\. locals\.scm is the upstream file\./,
+  );
+});
+
+test('a grammar with indents embeds them and its trigger set, and writes the trigger file', () => {
+  const entry = {
+    id: 'pair',
+    repo: 'r',
+    rev: 'x',
+    grammars: [
+      { name: 'left', src: 'left/src' },
+      { name: 'right', src: 'right/src' },
+    ],
+  };
+  const base = { highlights: '(x) @x', injections: null, locals: null };
+  const queries = {
+    left: { ...base, indents: '(b) @indent.begin', indentTriggers: 'end\nelse' },
+    right: { ...base, indents: null },
+  };
+  const outDir = mkdtempSync(path.join(tmpdir(), 'codepad-emit-'));
+  const args = { entry, version: '1.2.3', queries, grammarLicense: null, nvimRev: 'n' };
+  emitPackage({ ...args, outDir, grammarDir: outDir, identity: shippedIdentity(args) });
+  const kotlin = (g: string, cls: string) =>
+    readFileSync(
+      path.join(outDir, `android/src/main/java/me/sectiontn/codepad/lang/${g}/${cls}.kt`),
+      'utf8',
+    );
+  assert.match(kotlin('left', 'LeftLanguage'), /override val indents: String\? = INDENTS/);
+  assert.match(kotlin('left', 'LeftLanguage'), /INDENT_TRIGGERS: String = """end\nelse"""/);
+  assert.doesNotMatch(kotlin('right', 'RightLanguage'), /indents/);
+  const swift = readFileSync(path.join(outDir, 'ios/CPLangLeft.swift'), 'utf8');
+  assert.match(swift, /public let indents: String = /);
+  assert.match(swift, /public let indentTriggers: String = /);
+  assert.equal(
+    readFileSync(path.join(outDir, 'queries/left/indent-triggers.txt'), 'utf8'),
+    'end\nelse\n',
+  );
+  assert.ok(!existsSync(path.join(outDir, 'queries/right/indent-triggers.txt')));
 });
 
 // The browser loads each grammar from web/<grammar>.wasm, built before publishing.

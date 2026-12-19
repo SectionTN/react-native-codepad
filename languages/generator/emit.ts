@@ -5,7 +5,8 @@ import { type GrammarEntry, type LanguageEntry, pascal } from './entry.ts';
 import { hasScanner } from './grammar-files.ts';
 import type { QueryKind } from './queries.ts';
 
-export type GrammarQueries = Record<QueryKind, string | null>;
+// indentTriggers holds one trigger per line, set when indents is.
+export type GrammarQueries = Record<QueryKind, string | null> & { indentTriggers?: string | null };
 export type EmitEntry = Pick<LanguageEntry, 'id' | 'grammars'>;
 /** What makes a package ours or the app's: its package.json, README, notices and pod source. */
 export type PackageIdentity = {
@@ -202,7 +203,7 @@ class ${kotlinClass(g)} : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
-
+${q.indents != null ? '  override val indents: String? = INDENTS\n  override val indentTriggers: String? = INDENT_TRIGGERS\n' : ''}
   private external fun nativeLanguage(): Long
 
   companion object {
@@ -211,7 +212,11 @@ class ${kotlinClass(g)} : LanguageProvider {
     }
 
     private val HIGHLIGHTS: String = ${kotlinStringLiteral(q.highlights ?? '')}
-    private val INJECTIONS: String = ${kotlinStringLiteral(q.injections ?? '')}
+    private val INJECTIONS: String = ${kotlinStringLiteral(q.injections ?? '')}${
+      q.indents != null
+        ? `\n    private val INDENTS: String = ${kotlinStringLiteral(q.indents)}\n    private val INDENT_TRIGGERS: String = ${kotlinStringLiteral(q.indentTriggers ?? '')}`
+        : ''
+    }
   }
 }
 `;
@@ -245,7 +250,11 @@ public final class ${cls}: NSObject, CPLanguageProvider {
   public let id: String = "${g.name}"
   public var languagePointer: UnsafeRawPointer { UnsafeRawPointer(tree_sitter_${symbol(g)}()) }
   public let highlights: String = ${swiftRawString(q.highlights ?? '')}
-  public let injections: String = ${swiftRawString(q.injections ?? '')}
+  public let injections: String = ${swiftRawString(q.injections ?? '')}${
+    q.indents != null
+      ? `\n  public let indents: String = ${swiftRawString(q.indents)}\n  public let indentTriggers: String = ${swiftRawString(q.indentTriggers ?? '')}`
+      : ''
+  }
 }
 `;
 }
@@ -379,13 +388,20 @@ function notices(ctx: ShippedArgs): string {
   const grammar = ctx.grammarLicense
     ? `## Grammar (${ctx.entry.repo})\n\n${ctx.grammarLicense}`
     : `## Grammar (${ctx.entry.repo})\n\nSee the upstream repository for its license.`;
+  const has = (kind: 'highlights' | 'injections' | 'indents' | 'locals') =>
+    Object.values(ctx.queries).some((q) => q[kind] != null);
+  const rewritten = (['highlights', 'injections', 'indents'] as const)
+    .filter(has)
+    .map((kind) => `${kind}.scm`);
+  const files = rewritten.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const locals = has('locals') ? ' locals.scm is the upstream file.' : '';
   return `# Third party notices
 
 ${grammar}
 
 ## Queries (nvim-treesitter/nvim-treesitter)
 
-Copyright nvim-treesitter contributors. Licensed under the Apache License, Version 2.0. Query files under queries/ were resolved from the upstream files at ${ctx.nvimRev} and had predicates rewritten by the generator.
+Copyright nvim-treesitter contributors. Licensed under the Apache License, Version 2.0. Query files under queries/ were resolved from the upstream files at ${ctx.nvimRev}. The generator rewrote predicates in ${files}.${locals}
 `;
 }
 
@@ -442,6 +458,9 @@ export function emitPackage(ctx: EmitContext): void {
     for (const kind of ['highlights', 'injections', 'locals', 'indents'] as const) {
       const text = q[kind];
       if (text != null) write(outDir, `queries/${g.name}/${kind}.scm`, text);
+    }
+    if (q.indentTriggers != null) {
+      write(outDir, `queries/${g.name}/indent-triggers.txt`, `${q.indentTriggers}\n`);
     }
   }
 }

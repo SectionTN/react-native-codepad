@@ -122,4 +122,21 @@ public final class CPLangCss: NSObject, CPLanguageProvider {
   (#set! injection.language "comment"))
 
 """#
+  public let indents: String = #"""
+[
+  (block)
+  (declaration)
+] @indent.begin
+
+(block
+  "}" @indent.branch)
+
+"}" @indent.dedent
+
+(comment) @indent.ignore
+
+"""#
+  public let indentTriggers: String = #"""
+}
+"""#
 }
