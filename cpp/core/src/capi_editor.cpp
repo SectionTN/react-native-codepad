@@ -3,6 +3,7 @@
 
 #include "codepad.h"
 #include "editor.hpp"
+#include "language.hpp"
 #include "movement.hpp"
 
 struct cp_text {
@@ -234,6 +235,21 @@ int32_t cp_search_find(const cp_search *search, cp_text *text, cp_search_scan *s
 void cp_search_release(cp_search *search) { delete search; }
 
 #ifdef CODEPAD_TEST_HOOKS
+extern "C" uint32_t cp_test_indent_tree(cp_editor *editor, uint32_t offset, int64_t cap_micros, char *out,
+                                       uint32_t cap) {
+  std::string text;
+  if (codepad::Engine *engine = editor->engine()) {
+    codepad::IndentTree tree = codepad::engine_indent_tree(*engine, editor->doc, offset, cap_micros);
+    if (tree.language) {
+      char *s = ts_node_string(ts_tree_root_node(tree.tree.get()));
+      text = tree.language->id + " " + s;
+      free(s);
+    }
+  }
+  if (out && text.size() < cap) std::copy(text.c_str(), text.c_str() + text.size() + 1, out);
+  return static_cast<uint32_t>(text.size());
+}
+
 uint32_t cp_test_chunk_ends(cp_editor *editor, uint32_t *out, uint32_t cap) {
   const codepad::SharedText &view = editor->doc.view();
   size_t n = view->chunk_count();

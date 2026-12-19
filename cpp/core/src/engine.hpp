@@ -6,6 +6,7 @@
 #include "codepad.h"
 #include "document.hpp"
 #include "text.hpp"
+#include "tree.hpp"
 
 namespace codepad {
 
@@ -18,5 +19,14 @@ uint64_t engine_attach(Engine &engine, SharedText text, int32_t revision);
 // Main thread, right after an edit committed: after is the text it produced. An old epoch is ignored.
 void engine_edit(Engine &engine, uint64_t epoch, const Change &change, cp_point start, cp_point old_end,
                  cp_point new_end, SharedText after);
+
+// The tree an indent query reads for one line of the current text. A null language means no answer.
+struct IndentTree {
+  const cp_language *language = nullptr;
+  Tree tree;
+};
+// Main thread. The smallest of the latest snapshot's trees that contains offset, brought up to the current text
+// by replaying the edits since and one parse capped at cap_micros (0: no cap, -1: always over the cap).
+IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros);
 
 }  // namespace codepad

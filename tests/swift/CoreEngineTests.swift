@@ -23,6 +23,8 @@ final class TestHost: @unchecked Sendable {
   // Maps an injection name to a language id, as the platform registries apply their aliases.
   var canonical: @Sendable (String) -> String? = { $0 }
   private var snapshots: [OpaquePointer] = []
+  private var warned: [String] = []
+  var warnings: [String] { lock.withLock { warned } }
   private var finals = 0
   var finalPosts: Int { lock.withLock { finals } }
   private let delivered = DispatchSemaphore(value: 0)
@@ -43,6 +45,10 @@ final class TestHost: @unchecked Sendable {
     h.post_main = { ctx, work, arg in TestHost.from(ctx).post(work, arg) }
     h.now_micros = { ctx in TestHost.from(ctx).now() }
     h.resolve = { ctx, id in TestHost.from(ctx).resolve(id) }
+    h.warn = { ctx, message in
+      let host = TestHost.from(ctx)
+      host.lock.withLock { host.warned.append(String(cString: message!)) }
+    }
     return h
   }
 
@@ -109,6 +115,8 @@ final class CoreEngineTests: XCTestCase {
   // Loaded languages are immutable and live for the process.
   nonisolated(unsafe) private static let javascript = load("javascript")
   nonisolated(unsafe) private static let json = load("json")
+  nonisolated(unsafe) private static let python = load("python")
+  nonisolated(unsafe) private static let markdown = load("markdown")
 
   private func info(_ s: OpaquePointer) -> cp_snapshot_info {
     var out = cp_snapshot_info()
@@ -282,5 +290,169 @@ final class CoreEngineTests: XCTestCase {
     }
     XCTAssertEqual(host.finalPosts, 1)
     for s in host.takeSnapshots() { cp_engine_release(nil, s) }
+  }
+
+  // MARK: The indent catch-up tree
+
+  private func indentTree(_ editor: OpaquePointer, _ offset: Int, cap: Int64 = 0) -> String {
+    let length = cp_test_indent_tree(editor, UInt32(offset), cap, nil, 0)
+    var buffer = [CChar](repeating: 0, count: Int(length) + 1)
+    _ = cp_test_indent_tree(editor, UInt32(offset), cap, &buffer, UInt32(buffer.count))
+    return String(cString: buffer)
+  }
+
+  private func treeString(_ snapshot: OpaquePointer) -> String {
+    let length = cp_test_tree_string(snapshot, nil, 0)
+    var buffer = [CChar](repeating: 0, count: Int(length) + 1)
+    _ = cp_test_tree_string(snapshot, &buffer, UInt32(buffer.count))
+    return String(cString: buffer)
+  }
+
+  private func settle(_ host: TestHost, _ engine: OpaquePointer) -> OpaquePointer? {
+    host.drain()
+    host.pump()
+    let all = host.takeSnapshots()
+    for s in all.dropLast() { cp_engine_release(engine, s) }
+    return all.last
+  }
+
+  private func finish(_ host: TestHost, _ engine: OpaquePointer, _ snapshots: [OpaquePointer?]) {
+    for s in snapshots.compactMap({ $0 }) { cp_engine_release(engine, s) }
+    cp_engine_close(engine)
+    host.drain()
+    host.pump()
+  }
+
+  func testIndentTreeCatchesUpWithEditsSinceTheSnapshot() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, "function f() {}")
+    let first = settle(host, engine)
+    insert(editor, at: 14, "\n  return 1;")
+    insert(editor, at: 9, "x")
+    let caught = indentTree(editor, 0)
+    let fresh = settle(host, engine)!
+    XCTAssertEqual(info(fresh).revision, 2)
+    XCTAssertEqual(caught, "javascript " + treeString(fresh))
+    finish(host, engine, [first, fresh])
+  }
+
+  // Compiling Swift's indents query takes as long as its highlights, so the first colors never wait for it.
+  func testTheIndentsQueryCompilesAfterTheFirstSnapshot() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.load("javascript"))
+    let editor = attach(engine, "function f() {}")
+    var first: OpaquePointer?
+    while first == nil, host.step() {
+      host.pump()
+      first = host.takeSnapshots().first
+    }
+    XCTAssertNotNil(first)
+    XCTAssertEqual(indentTree(editor, 0), "")
+    host.drain()
+    XCTAssertTrue(indentTree(editor, 0).hasPrefix("javascript "))
+    finish(host, engine, [first])
+  }
+
+  func testABrokenIndentsQueryIsReportedOnceAndKeepsTheHighlights() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    var error = [CChar](repeating: 0, count: 512)
+    let grammar = UnsafeRawPointer(HostGrammars.language(named: "javascript")!)
+    let broken = withQueries([
+      (CP_QUERY_HIGHLIGHTS, "(identifier) @variable"), (CP_QUERY_INDENTS, "(no_such_node) @indent.begin"),
+    ]) { list, count in cp_language_load("javascript", grammar, list, count, &error, 512) }
+    cp_engine_set_language(engine, broken)
+    let editor = attach(engine, "let a = 1;")
+    let first = settle(host, engine)
+    insert(editor, at: 0, " ")
+    let second = settle(host, engine)
+    XCTAssertEqual(host.warnings.count, 1)
+    XCTAssertTrue(host.warnings.first?.hasPrefix("javascript indents") == true, "\(host.warnings)")
+    XCTAssertEqual(indentTree(editor, 0), "")
+    finish(host, engine, [first, second])
+  }
+
+  func testIndentTreeIsEmptyBeforeTheFirstSnapshot() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, "let a = 1;")
+    XCTAssertEqual(indentTree(editor, 0), "")
+    finish(host, engine, [settle(host, engine)])
+  }
+
+  func testIndentTreeIsEmptyAfterALanguageSwitch() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, "[1, 2]")
+    let first = settle(host, engine)
+    cp_engine_set_language(engine, Self.json)
+    insert(editor, at: 1, "0, ")
+    XCTAssertEqual(indentTree(editor, 0), "")
+    finish(host, engine, [first, settle(host, engine)])
+  }
+
+  func testIndentTreeRefusesASnapshotOfTheOldLanguage() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, "[1, 2]")
+    host.drain()
+    cp_engine_set_language(engine, Self.json)
+    host.pump()
+    let old = host.takeSnapshots()
+    XCTAssertEqual(old.map { languageId($0) }, ["javascript"])
+    XCTAssertEqual(indentTree(editor, 0), "")
+    finish(host, engine, old + [settle(host, engine)])
+  }
+
+  func testIndentTreeIsEmptyWhenTheLogOverflows() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, "let a = 1;")
+    let first = settle(host, engine)
+    for i in 0..<257 { insert(editor, at: 10 + i, " ") }
+    XCTAssertEqual(indentTree(editor, 0), "")
+    let fresh = settle(host, engine)
+    XCTAssertTrue(indentTree(editor, 0).hasPrefix("javascript "))
+    finish(host, engine, [first, fresh])
+  }
+
+  func testIndentTreeOverItsCapIsEmpty() {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.javascript)
+    let editor = attach(engine, String(repeating: "let value = call(a, b, [1, 2, 3]);\n", count: 2000))
+    let first = settle(host, engine)
+    insert(editor, at: 0, String(repeating: "if (a) { b(); }\n", count: 300))
+    XCTAssertEqual(indentTree(editor, 0, cap: 20), "")
+    XCTAssertTrue(indentTree(editor, 0).hasPrefix("javascript "))
+    finish(host, engine, [first, settle(host, engine)])
+  }
+
+  func testIndentTreeCatchesUpAnInjectedTree() {
+    let host = TestHost(threaded: false)
+    host.register("python", Self.python)
+    let engine = engine(host)
+    cp_engine_set_language(engine, Self.markdown)
+    let text = "# t\n\n```python\ndef f():\n    pass\n```\n"
+    let editor = attach(engine, text)
+    let first = settle(host, engine)
+    let fence = (text as NSString).range(of: "pass").location
+    insert(editor, at: fence, "x = 1\n    ")
+    let caught = indentTree(editor, fence)
+    // The same content parsed on its own.
+    let other = self.engine(host)
+    cp_engine_set_language(other, Self.python)
+    attach(other, "def f():\n    x = 1\n    pass\n")
+    let alone = settle(host, other)!
+    XCTAssertEqual(caught, "python " + treeString(alone))
+    finish(host, other, [alone])
+    finish(host, engine, [first, settle(host, engine)])
   }
 }

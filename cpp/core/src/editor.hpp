@@ -54,6 +54,7 @@ class Editor {
   BracketPair bracket_match(const cp_snapshot *snapshot, uint32_t caret) const;
   // The engine parses the current text and hears every later edit. nullptr detaches.
   void attach(std::shared_ptr<Engine> engine);
+  Engine *engine() const { return engine_.get(); }
   // The layout takes this document's lines and gaps, then follows every edit before the change callback.
   void attach_layout(std::shared_ptr<Layout> layout);
   // False when the edits since revision are no longer known. A change moves the gaps and keeps the top line.

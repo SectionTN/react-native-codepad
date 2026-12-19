@@ -81,6 +81,8 @@ enum LanguageRegistry {
     }
   }
 
+  static func warn(_ message: String) { log.warning("\(message, privacy: .public)") }
+
   static func resolveInjection(_ name: String) -> LoadedLanguage? {
     canonicalInjectionId(name).flatMap { resolve($0) }
   }

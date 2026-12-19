@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -24,6 +25,8 @@
 
 namespace codepad {
 namespace {
+
+void shift(int32_t *pairs, size_t size, int32_t start, int32_t old_end, int32_t new_end);
 
 // A kept injected tree: hulls are unit pairs over its match's captures, extent the content span after offsets.
 struct Kept {
@@ -67,6 +70,39 @@ struct Kept {
     base = start();
     base_row = row;
     base_col = col;
+  }
+
+  // One edit of the text: a tree it reaches takes it, one before it only moves its start.
+  void apply(const TSInputEdit &e, int32_t start, int32_t old_end, int32_t new_end, cp_point s, cp_point oe,
+             cp_point ne) {
+    int32_t ks = this->start();
+    bool before = old_end <= ks;
+    bool after = start > end();
+    // Only an edit reaching the tree is applied to it: one before it accumulates as a shift, one after is a no-op.
+    bool reaches = combined || !(before || after);
+    if (reaches) {
+      catch_up();
+      ts_tree_edit(tree.get(), &e);
+    }
+    codepad::shift(hulls.data(), hulls.size(), start, old_end, new_end);
+    codepad::shift(extent, 2, start, old_end, new_end);
+    if (before) {
+      // Tree-sitter's point arithmetic: a start at or past the old end moves with the new end.
+      if (row > oe.line) {
+        row += ne.line - oe.line;
+      } else {
+        row = ne.line;
+        col = ne.column + (col - oe.column);
+      }
+    } else if (start < ks) {
+      row = s.line;
+      col = s.column;
+    }
+    if (reaches) {
+      base = this->start();
+      base_row = row;
+      base_col = col;
+    }
   }
 };
 
@@ -122,6 +158,30 @@ std::vector<int32_t> clip_of(const std::vector<int32_t> &ranges6) {
   return out;
 }
 
+// The latest delivered snapshot's trees, kept for a catch-up parse on the main thread.
+struct MainTrees {
+  int32_t revision = 0;
+  uint64_t epoch = 0;
+  const cp_language *language = nullptr;
+  Tree tree;
+  std::shared_ptr<const std::vector<InjectedTree>> injected;
+};
+
+// An edit made since the latest snapshot, with the revision it produced.
+struct LoggedEdit {
+  TSInputEdit edit;
+  int32_t start, old_end, new_end;
+  cp_point s, oe, ne;
+  int32_t revision;
+};
+
+// Edits kept for the catch-up. Past this many nothing catches up until the next snapshot lands.
+constexpr size_t kIndentLogCap = 256;
+
+bool comment_language(const std::string &id) {
+  return id == "comment" || id == "jsdoc" || id == "javadoc" || id == "luadoc" || id == "phpdoc";
+}
+
 }  // namespace
 
 // One engine per editor. Its state belongs to the host's serial worker, except the atomics.
@@ -139,6 +199,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::atomic<int32_t> live_snapshots{0};
   // Main thread: set by close, after which attaches and edits are ignored since the host may be gone.
   bool shut = false;
+  // The indent catch-up. A mutex, since test hosts post from another thread than the one that edits.
+  std::mutex main_mutex;
+  std::shared_ptr<const MainTrees> main_trees;
+  std::vector<LoggedEdit> main_log;
+  const cp_language *main_language = nullptr;
+  // Used only by indent_tree, on the main thread.
+  Parser main_parser;
 
   // Worker only from here on.
   bool closed = false;
@@ -160,6 +227,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::vector<TSInputEdit> replay;
   int32_t revision = 0;
   std::unordered_map<std::string, const cp_language *> resolved;
+  // The languages whose indents query was asked to compile.
+  std::unordered_set<const cp_language *> warmed;
 
   struct Work {
     std::shared_ptr<Engine> engine;
@@ -168,7 +237,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
   struct Post {
     std::shared_ptr<Engine> engine;
     cp_snapshot *snapshot;
+    std::shared_ptr<const MainTrees> trees;
   };
+
+  struct Warning {
+    std::shared_ptr<Engine> engine;
+    std::string text;
+  };
+
+  static void run_warning(void *arg) {
+    std::unique_ptr<Warning> warning(static_cast<Warning *>(arg));
+    const Engine &engine = *warning->engine;
+    if (!engine.shut) engine.host.warn(engine.host.ctx, warning->text.c_str());
+  }
 
   static void run_work(void *arg) {
     std::unique_ptr<Work> work(static_cast<Work *>(arg));
@@ -184,6 +265,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       engine.release(post->snapshot);
       return;
     }
+    if (post->trees) engine.install(std::move(post->trees));
     engine.on_snapshot(engine.host.ctx, post->snapshot);
   }
 
@@ -191,8 +273,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
     host.schedule(host.ctx, run_work, new Work{shared_from_this(), std::move(fn)});
   }
 
-  void post(cp_snapshot *snapshot) {
-    host.post_main(host.ctx, run_post, new Post{shared_from_this(), snapshot});
+  void post(cp_snapshot *snapshot, std::shared_ptr<const MainTrees> trees = nullptr) {
+    host.post_main(host.ctx, run_post, new Post{shared_from_this(), snapshot, std::move(trees)});
   }
 
   int64_t now() const { return host.now_micros(host.ctx); }
@@ -222,6 +304,12 @@ struct Engine : std::enable_shared_from_this<Engine> {
   }
 
   void set_language(const cp_language *next) {
+    {
+      std::lock_guard lock(main_mutex);
+      main_trees.reset();
+      main_log.clear();
+      main_language = next;
+    }
     submit([this, next] {
       language = next;
       tree.reset();
@@ -259,6 +347,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
   // Main thread. Returns the new epoch, 0 once closed.
   uint64_t attach(SharedText next, int32_t rev) {
     if (shut) return 0;
+    {
+      std::lock_guard lock(main_mutex);
+      main_trees.reset();
+      main_log.clear();
+    }
     uint64_t e = epoch.fetch_add(1) + 1;
     submit([this, next = std::move(next), rev, e]() mutable {
       text = std::move(next);
@@ -277,6 +370,16 @@ struct Engine : std::enable_shared_from_this<Engine> {
   void edit(uint64_t e, int32_t start, int32_t removed, int32_t inserted, int32_t rev, cp_point s, cp_point oe,
             cp_point ne, SharedText after) {
     if (shut || e != epoch.load()) return;
+    {
+      std::lock_guard lock(main_mutex);
+      int32_t oend = start + removed;
+      int32_t nend = start + inserted;
+      main_log.push_back({input_edit(start, oend, nend, s, oe, ne), start, oend, nend, s, oe, ne, rev});
+      if (main_log.size() > kIndentLogCap) {
+        main_log.clear();
+        main_trees.reset();
+      }
+    }
     mark_pending();
     schedule([this, start, removed, inserted, rev, s, oe, ne, after = std::move(after)]() mutable {
       if (closed) return;
@@ -291,37 +394,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         ts_tree_edit(tree.get(), &e);
       }
       if (reconciled) ts_tree_edit(reconciled.get(), &e);
-      for (auto &kp : kept) {
-        Kept &k = *kp;
-        int32_t ks = k.start();
-        bool before = old_end <= ks;
-        bool after = start > k.end();
-        // Only an edit reaching the tree is applied to it: one before it accumulates as a shift, one after is a no-op.
-        bool reaches = k.combined || !(before || after);
-        if (reaches) {
-          k.catch_up();
-          ts_tree_edit(k.tree.get(), &e);
-        }
-        shift(k.hulls.data(), k.hulls.size(), start, old_end, new_end);
-        shift(k.extent, 2, start, old_end, new_end);
-        if (before) {
-          // Tree-sitter's point arithmetic: a start at or past the old end moves with the new end.
-          if (k.row > oe.line) {
-            k.row += ne.line - oe.line;
-          } else {
-            k.row = ne.line;
-            k.col = ne.column + (k.col - oe.column);
-          }
-        } else if (start < ks) {
-          k.row = s.line;
-          k.col = s.column;
-        }
-        if (reaches) {
-          k.base = k.start();
-          k.base_row = k.row;
-          k.base_col = k.col;
-        }
-      }
+      for (auto &kp : kept) kp->apply(e, start, old_end, new_end, s, oe, ne);
       shift(dirty.data(), dirty.size(), start, old_end, new_end);
       dirty.push_back(start);
       dirty.push_back(new_end);
@@ -580,7 +653,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
         next.push_back(std::make_unique<Kept>(target, Tree(ts_tree_copy(parsed)), false,
                                               std::vector<int32_t>{m.hull_start, m.hull_end}, m.start, m.end,
                                               m.ranges6[2], m.ranges6[3]));
-        out.push_back(InjectedTree{target, Tree(parsed), m.start, m.end, 0, {}});
+        out.push_back(InjectedTree{target, Tree(parsed), m.start, m.end, 0, {}, m.ranges6[2], m.ranges6[3],
+                                   m.ranges6[2], m.ranges6[3]});
       }
     }
     // A combined group is one tree over every member range. It reparses against its old tree only when the ranges match.
@@ -627,14 +701,17 @@ struct Engine : std::enable_shared_from_this<Engine> {
       int32_t end = group.back().end;
       next.push_back(std::make_unique<Kept>(target, Tree(ts_tree_copy(parsed)), true, hulls, start, end,
                                             group.front().ranges6[2], group.front().ranges6[3]));
-      out.push_back(InjectedTree{target, Tree(parsed), start, end, 0, clip_of(flat)});
+      int32_t row = group.front().ranges6[2];
+      int32_t col = group.front().ranges6[3];
+      out.push_back(InjectedTree{target, Tree(parsed), start, end, 0, clip_of(flat), row, col, row, col});
     }
     counts.carried = static_cast<int32_t>(carried.size());
     std::vector<InjectedTree> result;
     result.reserve(carried.size() + out.size());
     for (Kept *k : carried) {
       std::vector<int32_t> clip = k->combined ? clip_of(included_ranges(k->tree.get())) : std::vector<int32_t>{};
-      result.push_back(InjectedTree{k->language, copy(k->tree), k->start(), k->end(), k->shift(), std::move(clip)});
+      result.push_back(InjectedTree{k->language, copy(k->tree), k->start(), k->end(), k->shift(), std::move(clip),
+                                    k->row, k->col, k->base_row, k->base_col});
     }
     for (auto &i : out) result.push_back(std::move(i));
     std::stable_sort(result.begin(), result.end(),
@@ -680,7 +757,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     snapshot->revision = revision;
     snapshot->language = lang;
     snapshot->tree = Tree(ts_tree_copy(live));
-    snapshot->injected = std::move(*injected);
+    snapshot->injected = std::make_shared<const std::vector<InjectedTree>>(std::move(*injected));
     snapshot->text = text;
     snapshot->epoch = text_epoch;
     live_snapshots.fetch_add(1);
@@ -694,7 +771,109 @@ struct Engine : std::enable_shared_from_this<Engine> {
     snapshot->fresh = counts.fresh;
     snapshot->reused = counts.reused;
     snapshot->carried = counts.carried;
-    post(snapshot);
+    auto trees = std::make_shared<MainTrees>();
+    trees->revision = revision;
+    trees->epoch = text_epoch;
+    trees->language = lang;
+    trees->tree = Tree(ts_tree_copy(live));
+    trees->injected = snapshot->injected;
+    post(snapshot, std::move(trees));
+    warm(lang);
+    for (const auto &k : kept) warm(k->language);
+  }
+
+  // Compiles a language's indents query in its own turn of the worker, after a snapshot that shows it went out.
+  void warm(const cp_language *lang) {
+    if (!lang->indents.present() || !warmed.insert(lang).second) return;
+    schedule([this, lang] {
+      if (closed) return;
+      std::string error = lang->indents.compile(lang->ts);
+      if (error.empty() || !host.warn) return;
+      host.post_main(host.ctx, run_warning, new Warning{shared_from_this(), std::move(error)});
+    });
+  }
+
+  // Main thread, from run_post: the trees of a snapshot the host is about to receive.
+  void install(std::shared_ptr<const MainTrees> trees) {
+    std::lock_guard lock(main_mutex);
+    if (trees->language != main_language) return;
+    int32_t revision = trees->revision;
+    main_trees = std::move(trees);
+    main_log.erase(std::remove_if(main_log.begin(), main_log.end(),
+                                  [revision](const LoggedEdit &l) { return l.revision <= revision; }),
+                   main_log.end());
+  }
+
+  // Main thread. See engine_indent_tree.
+  IndentTree indent_tree(const Document &doc, uint32_t offset, int64_t cap) {
+    std::shared_ptr<const MainTrees> trees;
+    std::vector<LoggedEdit> edits;
+    {
+      std::lock_guard lock(main_mutex);
+      if (shut || !main_trees || main_trees->epoch != epoch.load()) return {};
+      trees = main_trees;
+      for (const LoggedEdit &l : main_log) {
+        if (l.revision > trees->revision) edits.push_back(l);
+      }
+    }
+    int32_t expected = trees->revision;
+    for (const LoggedEdit &l : edits) {
+      if (l.revision != ++expected) return {};
+    }
+    if (expected != doc.revision() || cap < 0) return {};
+    auto at = static_cast<int32_t>(offset);
+    const InjectedTree *best = nullptr;
+    int32_t best_size = INT32_MAX;
+    for (const InjectedTree &inj : *trees->injected) {
+      if (!inj.language->indents.present() || comment_language(inj.language->id)) continue;
+      int32_t extent[2] = {inj.start, inj.end};
+      std::vector<int32_t> pairs = inj.clip.empty() ? std::vector<int32_t>{inj.start, inj.end} : inj.clip;
+      bool usable = true;
+      for (const LoggedEdit &l : edits) {
+        // An edit that removed one of its ends may have closed or opened the injection.
+        auto across = [&l](int32_t end) { return l.start < end && end < l.old_end; };
+        if (across(extent[0]) || across(extent[1])) {
+          usable = false;
+          break;
+        }
+        shift(extent, 2, l.start, l.old_end, l.new_end);
+        shift(pairs.data(), pairs.size(), l.start, l.old_end, l.new_end);
+      }
+      bool inside = false;
+      for (size_t i = 0; usable && i + 1 < pairs.size(); i += 2) inside = inside || (pairs[i] <= at && at <= pairs[i + 1]);
+      if (inside && extent[1] - extent[0] < best_size) {
+        best = &inj;
+        best_size = extent[1] - extent[0];
+      }
+    }
+    const cp_language *lang = best ? best->language : trees->language;
+    // Not compiled yet, or broken.
+    if (!lang->indents.get()) return {};
+    if (!main_parser) main_parser.reset(ts_parser_new());
+    TSParser *parser = main_parser.get();
+    SharedText text = doc.view();
+    Tree old;
+    ts_parser_set_language(parser, lang->ts);
+    if (best) {
+      Kept k(best->language, copy(best->tree), !best->clip.empty(), {}, best->start, best->end, best->row, best->col);
+      k.base = best->start - best->shift;
+      k.base_row = best->base_row;
+      k.base_col = best->base_col;
+      for (const LoggedEdit &l : edits) k.apply(l.edit, l.start, l.old_end, l.new_end, l.s, l.oe, l.ne);
+      k.catch_up();
+      set_included_ranges(parser, included_ranges(k.tree.get()));
+      old = std::move(k.tree);
+    } else {
+      old = copy(trees->tree);
+      for (const LoggedEdit &l : edits) ts_tree_edit(old.get(), &l.edit);
+      ts_parser_set_included_ranges(parser, nullptr, 0);
+    }
+    Tree parsed(parse(parser, old.get(), *text, nullptr, cap, host));
+    if (!parsed) {
+      ts_parser_reset(parser);
+      return {};
+    }
+    return {lang, std::move(parsed)};
   }
 };
 
@@ -707,6 +886,10 @@ struct cp_engine {
 namespace codepad {
 
 std::shared_ptr<Engine> engine_of(cp_engine *engine) { return engine->engine; }
+
+IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros) {
+  return engine.indent_tree(doc, offset, cap_micros);
+}
 
 uint64_t engine_attach(Engine &engine, SharedText text, int32_t revision) {
   return engine.attach(std::move(text), revision);
@@ -769,11 +952,11 @@ extern "C" uint32_t cp_snapshot_length(const cp_snapshot *snapshot) {
 }
 
 extern "C" uint32_t cp_snapshot_injected_count(const cp_snapshot *snapshot) {
-  return static_cast<uint32_t>(snapshot->injected.size());
+  return static_cast<uint32_t>(snapshot->injected->size());
 }
 
 extern "C" void cp_snapshot_injected_get(const cp_snapshot *snapshot, uint32_t index, cp_injected_info *out) {
-  const codepad::InjectedTree &inj = snapshot->injected[index];
+  const codepad::InjectedTree &inj = (*snapshot->injected)[index];
   uint32_t ranges = 0;
   free(ts_tree_included_ranges(inj.tree.get(), &ranges));
   *out = cp_injected_info{inj.language, inj.start, inj.end, inj.shift, ranges};
