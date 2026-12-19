@@ -1,0 +1,440 @@
+{
+  "grammar": "javascript",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 2,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "ecma/array-issue3382.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/binary_expression.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/callback.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/issue-2515.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/new-line-after-class.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/object.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/switch.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/ternary.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "xfail": false
+    },
+    {
+      "file": "ecma/variable.js",
+      "xfail": false
+    }
+  ],
+  "newLine": [
+    {
+      "file": "ecma/binary_expression.js",
+      "line": 1,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/binary_expression.js",
+      "line": 2,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/binary_expression.js",
+      "line": 3,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/new-line-after-class.js",
+      "line": 2,
+      "text": "",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/callback.js",
+      "line": 4,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/callback.js",
+      "line": 6,
+      "text": "//",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 1,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 2,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 3,
+      "text": "//",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 5,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 8,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 11,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/class.js",
+      "line": 13,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 2,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 5,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 7,
+      "text": "//",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 12,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 18,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 19,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 20,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 25,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 42,
+      "text": "//",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 43,
+      "text": "//",
+      "indent": 10,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 44,
+      "text": "//",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 48,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 49,
+      "text": "//",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/func.js",
+      "line": 50,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 1,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 2,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 3,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 5,
+      "text": "hello()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 6,
+      "text": "hello()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 8,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 9,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 12,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 13,
+      "text": "hello()",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 16,
+      "text": "hello()",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/if_else.js",
+      "line": 19,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/object.js",
+      "line": 2,
+      "text": "//",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/object.js",
+      "line": 5,
+      "text": "//",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/ternary.js",
+      "line": 3,
+      "text": "//",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "ecma/ternary.js",
+      "line": 4,
+      "text": "//",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 1,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 2,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 3,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 4,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 5,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 6,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/try_catch.js",
+      "line": 7,
+      "text": "hello()",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/variable.js",
+      "line": 1,
+      "text": "hello()",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "ecma/variable.js",
+      "line": 2,
+      "text": "hello()",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "ecma/issue-2515.js",
+      "line": 2,
+      "text": "{}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/issue-2515.js",
+      "line": 6,
+      "text": "{}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "ecma/array-issue3382.js",
+      "line": 2,
+      "text": "foo();",
+      "indent": 0,
+      "xfail": false
+    }
+  ]
+}

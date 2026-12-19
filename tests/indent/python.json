@@ -1,0 +1,645 @@
+{
+  "grammar": "python",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 4,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "aligned_indent.py",
+      "xfail": false
+    },
+    {
+      "file": "aligned_indent_2.py",
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "xfail": false
+    },
+    {
+      "file": "basic_collections.py",
+      "xfail": false
+    },
+    {
+      "file": "branches.py",
+      "xfail": false
+    },
+    {
+      "file": "break_continue.py",
+      "xfail": false
+    },
+    {
+      "file": "comprehensions.py",
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_def.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_dict.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_funcall.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_list.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_set.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_tuple.py",
+      "xfail": false
+    },
+    {
+      "file": "error_state_tuple_align.py",
+      "xfail": false
+    },
+    {
+      "file": "hanging_indent.py",
+      "xfail": false
+    },
+    {
+      "file": "if_else.py",
+      "xfail": false
+    },
+    {
+      "file": "join_lines.py",
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "xfail": false
+    },
+    {
+      "file": "match_case.py",
+      "xfail": false
+    },
+    {
+      "file": "nested_collections.py",
+      "xfail": false
+    },
+    {
+      "file": "parenthesized_conditions.py",
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "xfail": false
+    },
+    {
+      "file": "strings.py",
+      "xfail": false
+    }
+  ],
+  "newLine": [
+    {
+      "file": "aligned_indent.py",
+      "line": 1,
+      "text": "arg3,",
+      "indent": 19,
+      "xfail": false
+    },
+    {
+      "file": "aligned_indent_2.py",
+      "line": 2,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "aligned_indent_2.py",
+      "line": 9,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "aligned_indent_2.py",
+      "line": 12,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "line": 1,
+      "text": "wait,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "line": 6,
+      "text": "x += 1",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "line": 7,
+      "text": "x += 1",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "line": 10,
+      "text": "x += 1",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "basic_blocks.py",
+      "line": 14,
+      "text": "x += 1",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "basic_collections.py",
+      "line": 3,
+      "text": "4,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "comprehensions.py",
+      "line": 8,
+      "text": "if x != 2",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 2,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 4,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 6,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 9,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 12,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 15,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 18,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 20,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 22,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 24,
+      "text": "c < 6 and",
+      "indent": 7,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 26,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 28,
+      "text": "x = 4",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "control_flow.py",
+      "line": 31,
+      "text": "try:",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "branches.py",
+      "line": 25,
+      "text": "x > 9 and",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "branches.py",
+      "line": 29,
+      "text": "and x > 9",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "hanging_indent.py",
+      "line": 1,
+      "text": "arg0,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "hanging_indent.py",
+      "line": 5,
+      "text": "0,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "error_state_def.py",
+      "line": 6,
+      "text": "b,",
+      "indent": 11,
+      "xfail": false
+    },
+    {
+      "file": "error_state_tuple.py",
+      "line": 7,
+      "text": "b,",
+      "indent": 1,
+      "xfail": false
+    },
+    {
+      "file": "error_state_tuple_align.py",
+      "line": 7,
+      "text": "b,",
+      "indent": 1,
+      "xfail": false
+    },
+    {
+      "file": "error_state_list.py",
+      "line": 5,
+      "text": "3,",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "error_state_dict.py",
+      "line": 6,
+      "text": "9:10,",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "error_state_set.py",
+      "line": 5,
+      "text": "9,",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "error_state_funcall.py",
+      "line": 5,
+      "text": "6,",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "if_else.py",
+      "line": 5,
+      "text": "else:",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.py",
+      "line": 5,
+      "text": "elif False:",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "join_lines.py",
+      "line": 1,
+      "text": "+ 1 \\",
+      "indent": 4,
+      "xfail": true
+    },
+    {
+      "file": "join_lines.py",
+      "line": 4,
+      "text": "+ 1 \\",
+      "indent": 4,
+      "xfail": true
+    },
+    {
+      "file": "join_lines.py",
+      "line": 7,
+      "text": "+ 1 \\",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "nested_collections.py",
+      "line": 5,
+      "text": "0,",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "nested_collections.py",
+      "line": 6,
+      "text": ",0",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "nested_collections.py",
+      "line": 29,
+      "text": "[1, 2],",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "nested_collections.py",
+      "line": 39,
+      "text": "0,",
+      "indent": 5,
+      "xfail": false
+    },
+    {
+      "file": "strings.py",
+      "line": 14,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "strings.py",
+      "line": 15,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "strings.py",
+      "line": 16,
+      "text": "x",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 4,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 8,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 4,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 14,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 20,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 26,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 30,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 34,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 38,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 42,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 46,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 49,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 55,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "line_after_indent.py",
+      "line": 63,
+      "text": "x",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "match_case.py",
+      "line": 4,
+      "text": "pass",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "match_case.py",
+      "line": 5,
+      "text": "pass",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "match_case.py",
+      "line": 10,
+      "text": "pass",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "match_case.py",
+      "line": 15,
+      "text": "pass",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "break_continue.py",
+      "line": 4,
+      "text": "pass",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "break_continue.py",
+      "line": 9,
+      "text": "pass",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 2,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 5,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 8,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 11,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 16,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 21,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 24,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 27,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 34,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "return_dedent.py",
+      "line": 39,
+      "text": "x",
+      "indent": 0,
+      "xfail": false
+    }
+  ]
+}

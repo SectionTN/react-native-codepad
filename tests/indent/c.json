@@ -1,0 +1,617 @@
+{
+  "grammar": "c",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 4,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "aligned_indent.c",
+      "xfail": false
+    },
+    {
+      "file": "array.c",
+      "xfail": false
+    },
+    {
+      "file": "comment.c",
+      "xfail": false
+    },
+    {
+      "file": "compound_lit.c",
+      "xfail": false
+    },
+    {
+      "file": "cond.c",
+      "xfail": false
+    },
+    {
+      "file": "enum.c",
+      "xfail": false
+    },
+    {
+      "file": "expr.c",
+      "xfail": false
+    },
+    {
+      "file": "func.c",
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "xfail": false
+    },
+    {
+      "file": "issue-1568.c",
+      "xfail": false
+    },
+    {
+      "file": "issue-2086.c",
+      "xfail": false
+    },
+    {
+      "file": "issue-4079.c",
+      "xfail": false
+    },
+    {
+      "file": "issue-4117.c",
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "xfail": false
+    },
+    {
+      "file": "label.c",
+      "xfail": false
+    },
+    {
+      "file": "loop.c",
+      "xfail": false
+    },
+    {
+      "file": "no_braces.c",
+      "xfail": false
+    },
+    {
+      "file": "preproc_cond.c",
+      "xfail": false
+    },
+    {
+      "file": "preproc_func.c",
+      "xfail": true
+    },
+    {
+      "file": "string.c",
+      "xfail": false
+    },
+    {
+      "file": "struct.c",
+      "xfail": false
+    },
+    {
+      "file": "switch.c",
+      "xfail": false
+    },
+    {
+      "file": "ternary.c",
+      "xfail": false
+    },
+    {
+      "file": "unfinished_comment.c",
+      "xfail": true
+    }
+  ],
+  "newLine": [
+    {
+      "file": "array.c",
+      "line": 2,
+      "text": "0,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "compound_lit.c",
+      "line": 7,
+      "text": ".z = 5,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "cond.c",
+      "line": 3,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "cond.c",
+      "line": 6,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "cond.c",
+      "line": 8,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "cond.c",
+      "line": 9,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "expr.c",
+      "line": 10,
+      "text": "2 *",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "func.c",
+      "line": 17,
+      "text": "int z,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "label.c",
+      "line": 3,
+      "text": "normal:",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "loop.c",
+      "line": 3,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "preproc_cond.c",
+      "line": 5,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "preproc_func.c",
+      "line": 3,
+      "text": "x++; \\",
+      "indent": 8,
+      "xfail": true
+    },
+    {
+      "file": "string.c",
+      "line": 1,
+      "text": "brave new \\",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "string.c",
+      "line": 4,
+      "text": "\"brave new \"",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "struct.c",
+      "line": 4,
+      "text": "int y;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "switch.c",
+      "line": 3,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "ternary.c",
+      "line": 4,
+      "text": ": (x == 0) : 0",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-1568.c",
+      "line": 4,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-2086.c",
+      "line": 3,
+      "text": "}",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4079.c",
+      "line": 2,
+      "text": "return;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4079.c",
+      "line": 2,
+      "text": "{",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4079.c",
+      "line": 6,
+      "text": "{",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4117.c",
+      "line": 3,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "no_braces.c",
+      "line": 2,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "no_braces.c",
+      "line": 4,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "no_braces.c",
+      "line": 7,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "no_braces.c",
+      "line": 10,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 2,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 5,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 7,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 10,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 12,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 14,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 20,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 22,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 25,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 27,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 28,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 33,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 3,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 6,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 8,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 13,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 15,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 20,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 23,
+      "text": "else",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 36,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 37,
+      "text": "x++;",
+      "indent": 16,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 38,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 39,
+      "text": "x++;",
+      "indent": 16,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 41,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 42,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 45,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 46,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 47,
+      "text": "x++;",
+      "indent": 16,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 48,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 52,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 53,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 54,
+      "text": "x++;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 10,
+      "text": "{}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 12,
+      "text": "{}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "if_else.c",
+      "line": 14,
+      "text": "{}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 8,
+      "text": "x++;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 10,
+      "text": "x++;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 13,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 14,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 15,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 16,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 17,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 18,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 20,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 21,
+      "text": "x++;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4525.c",
+      "line": 22,
+      "text": "x++;",
+      "indent": 4,
+      "xfail": false
+    }
+  ]
+}
