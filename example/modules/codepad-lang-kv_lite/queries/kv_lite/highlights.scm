@@ -9,3 +9,5 @@
 (boolean) @boolean
 
 (comment) @comment
+
+["begin" "end"] @keyword

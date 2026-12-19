@@ -6,6 +6,7 @@ Pass `language="kv_lite"` to `CodeEditor`. Theme token keys this package produce
 
 - `boolean`
 - `comment`
+- `keyword`
 - `number`
 - `operator`
 - `property`
