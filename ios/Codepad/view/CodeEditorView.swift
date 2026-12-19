@@ -500,14 +500,15 @@ final class CodeEditorView: UIScrollView {
     if let seen {
       if let now, now.scroller == seen.scroller {
         // A scroll since the last check owns the band's changes (a large title growing back): only the keyboard counts.
-        let band = now.offset != seen.offset || now.above != seen.above ? seen : now
+        let scrolled = now.offset != seen.offset || now.above != seen.above
+        let band = scrolled ? seen : now
         let lost: CGFloat = seen.room(at: now.above) - band.room(at: now.above, limit: now.limit)
         shrank = lost > 0.5
-        // A loss within the tolerance keeps the old room, so small steps still add up.
+        // A loss within the tolerance keeps the old limit, so small steps still add up, and the band a scroll left.
         if lost > 0 && !shrank {
           pageRoomSeen = PageRoom(
-            scroller: seen.scroller, top: seen.top, bottom: seen.bottom, limit: seen.limit, above: now.above,
-            offset: now.offset)
+            scroller: seen.scroller, top: scrolled ? now.top : seen.top, bottom: scrolled ? now.bottom : seen.bottom,
+            limit: seen.limit, above: now.above, offset: now.offset)
         }
       } else if let now {
         // A new scroller is compared by the room each one gave when it was read.
@@ -1300,8 +1301,8 @@ final class CodeEditorView: UIScrollView {
       moved = true
     }
     // An editor that grows with its text gives the page the room a short reveal lacked, and takes back the row its
-    // own reveal scrolled to, which moves the caret on screen.
-    if (moved || pageStillShort()) && watchesPage { pageRevealPending = true }
+    // own reveal scrolled to, which moves the caret on screen. A finger on a scroller above holds the retry.
+    if watchesPage && (moved || (!pageHeld() && pageStillShort())) { pageRevealPending = true }
   }
 
   /// Builds missing layouts for [first, last] with one highlight query per run of dirty lines: the lines the snapshot's

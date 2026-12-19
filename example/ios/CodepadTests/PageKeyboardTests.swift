@@ -453,6 +453,63 @@ final class PageKeyboardTests: XCTestCase {
     page.contentSize.height += 150
     XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
   }
+
+  func testAnInsetGrowingDuringAScrollAfterASmallKeyboardStepLeavesThePage() {
+    let (page, editor) = page()
+    editor.focus()
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    // The keyboard settles a quarter point higher, a loss too small to count that the next checks carry.
+    editor.applyKeyboardTop(400)
+    editor.applyKeyboardTop(399.75)
+    // A status bar tap scrolls the page to its top and the large title grows back over the caret's row on the way.
+    let scrolled = page.contentOffset.y - 10
+    page.contentInset.top = 100
+    page.contentOffset.y -= 10
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+    page.contentSize.height += 1
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testAShortRevealWaitsWhileAFingerHoldsThePage() {
+    let dragged = DraggedScrollView()
+    // The editor ends the page at its end, so the reveal comes up short.
+    let (page, editor) = page(below: 0, scroller: dragged)
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "the row starts covered")
+    // The editor grows under a resting finger, which gives the reveal the room it lacked.
+    let held = page.contentOffset.y
+    dragged.held = true
+    editor.frame.size.height += 150
+    page.contentSize.height += 150
+    draw(editor)
+    XCTAssertEqual(page.contentOffset.y, held)
+    // The finger lifts with the page where it was, so the next change tries again.
+    dragged.held = false
+    page.contentSize.height += 1
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testACaretMovedUnderARestingFingerStillShowsTheCaret() {
+    let dragged = DraggedScrollView()
+    let (page, editor) = page(scroller: dragged)
+    editor.focus()
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    editor.applyKeyboardTop(400)
+    // A hardware keyboard moves the caret under the software keyboard's top while a finger rests on the page.
+    dragged.held = true
+    let offset = (text as NSString).range(of: "line 30\n").location
+    editor.core.setSelection(anchor: offset, head: offset)
+    editor.revealAfterInput()
+    draw(editor)
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, 400.5)
+  }
 }
 
 /// A scroller whose drag and deceleration a test turns on and off.
