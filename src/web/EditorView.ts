@@ -240,6 +240,9 @@ export class EditorView {
   private pageRoomSeen: PageRoom | null = null;
   private pageShort = false;
   private pageLeftY = 0;
+  // The scroller the last page reveal moved and the scroll above it then, undefined before any reveal.
+  private pageLeftHost: HTMLElement | null | undefined;
+  private pageLeftAbove = 0;
   private pageWatched: Element | null = null;
   // The textarea lost the focus with its window and keeps it as the active element.
   private windowAway = false;
@@ -1262,6 +1265,8 @@ export class EditorView {
       else window.scrollBy(0, delta);
     }
     this.pageLeftY = host ? host.scrollTop : window.scrollY;
+    this.pageLeftHost = host;
+    this.pageLeftAbove = host ? scrollAbove(host) : 0;
     this.pageShort = Math.abs(this.pageLeftY - before - reveal(INT32_MAX, INT32_MAX)) > 1;
     return delta !== 0;
   }
@@ -1316,21 +1321,25 @@ export class EditorView {
     return { scroller: host, top, bottom, limit: Math.min(window.innerHeight, keyboard), above };
   }
 
-  // Less room than the last check left, both at the current scroll so that scrolling never counts. A new scroller starts over.
+  // Less room than the last check, both at the current scroll so scrolling never counts, or each as read for a new scroller.
   private pageRoomShrank(): boolean {
     const now = this.pageRoomNow();
     const seen = this.pageRoomSeen;
     this.pageRoomSeen = now;
-    if (now === null || seen === null || now.scroller !== seen.scroller) return false;
-    return roomAt(now, now.above) < roomAt(seen, now.above) - 0.5;
+    if (now === null || seen === null) return false;
+    const above = now.scroller === seen.scroller ? now.above : seen.above;
+    return roomAt(now, now.above) < roomAt(seen, above) - 0.5;
   }
 
-  // A short reveal tries again only while the page sits where the reveal left it.
+  // A short reveal tries again only while the page and everything above it sit where the reveal left them.
   private pageStillShort(): boolean {
     if (!this.pageShort) return false;
     const host = this.pageScroller();
-    if (Math.abs((host ? host.scrollTop : window.scrollY) - this.pageLeftY) > 1)
-      this.pageShort = false;
+    const moved =
+      host !== this.pageLeftHost ||
+      Math.abs((host ? host.scrollTop : window.scrollY) - this.pageLeftY) > 1 ||
+      Math.abs((host ? scrollAbove(host) : 0) - this.pageLeftAbove) > 1;
+    if (moved) this.pageShort = false;
     return this.pageShort;
   }
 

@@ -388,6 +388,42 @@ final class PageKeyboardTests: XCTestCase {
     XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
   }
 
+  func testAnInnerScrollerThatShrinksIntoThePageShowsTheCaret() {
+    // The inner scroller fits its editor, so the outer one is the page until the inner one gets shorter.
+    let (page, editor) = page(below: 0, nested: true)
+    let outer = page.superview as! UIScrollView
+    outer.contentSize.height = 2500
+    page.frame.size.height = 1600
+    editor.focus()
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    let row = caretRow(editor)
+    let line = Int((400 - row.top) / (row.bottom - row.top))
+    let offset = (text as NSString).range(of: "line \(line)\n").location
+    editor.core.setSelection(anchor: offset, head: offset)
+    draw(editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom + 100).rounded())
+    page.frame.size.height = 300
+    let bottom = page.convert(page.bounds, to: nil).maxY
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, bottom + 0.5)
+  }
+
+  func testAShortRevealIsDroppedWhenAScrollerAboveMoves() {
+    let (page, editor) = page(below: 0, nested: true)
+    let outer = page.superview as! UIScrollView
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    // The page sits at its end, so the reveal comes up short, then the outer scroller moves by hand.
+    editor.applyKeyboardTop((caretRow(editor).bottom - 100).rounded())
+    outer.contentOffset.y -= 200
+    let scrolled = page.contentOffset.y
+    // Content grows below the editor, which retries a short reveal while the page sits where the reveal left it.
+    page.contentSize.height += 400
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
   func testAShortRevealThatScrollsPartWayTriesAgainWhenThePageGrows() {
     // The editor ends the page at its end, so the first reveal comes up short.
     let (page, editor) = page(below: 0)

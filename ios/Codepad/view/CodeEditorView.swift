@@ -148,9 +148,10 @@ final class CodeEditorView: UIScrollView {
   private var pageWatch: [NSKeyValueObservation] = []
   private var pageRoomSeen: PageRoom?
   private var pageShort = false
-  // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
+  // The scroller, its offset and the scroll above it as the last page reveal left them: any scroll ends a short reveal.
   private weak var pageLeft: UIScrollView?
   private var pageLeftY: CGFloat = 0
+  private var pageLeftAbove: CGFloat = 0
   private var avoidsKeyboard = false
   private var keyboardOffset: CGFloat = 0
   private(set) var keyboardTracker: KeyboardInsetTracker?
@@ -400,11 +401,25 @@ final class CodeEditorView: UIScrollView {
     pageShort = delta != wanted
     pageLeft = page
     pageLeftY = page.contentOffset.y
+    pageLeftAbove = scrollAbove(page)
   }
 
-  // A short reveal tries again on a size change only while the page sits where the reveal left it.
+  // The scroll of every view above page, which moves it without a layout.
+  private func scrollAbove(_ page: UIView) -> CGFloat {
+    var above: CGFloat = 0
+    var view = page.superview
+    while let current = view {
+      above += current.bounds.origin.y
+      view = current.superview
+    }
+    return above
+  }
+
+  // A short reveal tries again only while the page and everything above it sit where the reveal left them.
   private func pageStillShort() -> Bool {
-    if pageShort, let pageLeft, abs(pageLeft.contentOffset.y - pageLeftY) > 0.5 { pageShort = false }
+    guard pageShort, let pageLeft else { return pageShort }
+    let moved: Bool = abs(pageLeft.contentOffset.y - pageLeftY) > 0.5 || abs(scrollAbove(pageLeft) - pageLeftAbove) > 0.5
+    if moved || pageScroller() !== pageLeft { pageShort = false }
     return pageShort
   }
 
@@ -458,12 +473,7 @@ final class CodeEditorView: UIScrollView {
     guard let window, let page = pageScroller() else { return nil }
     let inset: UIEdgeInsets = page.adjustedContentInset
     let band: CGRect = page.convert(page.bounds, to: window)
-    var above: CGFloat = 0
-    var view = page.superview
-    while let current = view {
-      above += current.bounds.origin.y
-      view = current.superview
-    }
+    let above = scrollAbove(page)
     let limit: CGFloat = keyboardUp ? keyboardTop - keyboardOffset : .greatestFiniteMagnitude
     return PageRoom(
       scroller: ObjectIdentifier(page), top: band.minY + inset.top + above, bottom: band.maxY - inset.bottom + above,
@@ -488,10 +498,13 @@ final class CodeEditorView: UIScrollView {
     if pageHeld() { return }
     var shrank = false
     if let seen {
-      if let now {
+      if let now, now.scroller == seen.scroller {
         // A scroll since the last check owns the band's changes (a large title growing back): only the keyboard counts.
         let band = now.offset != seen.offset || now.above != seen.above ? seen : now
-        shrank = now.scroller == seen.scroller && band.room(at: now.above, limit: now.limit) < seen.room(at: now.above) - 0.5
+        shrank = band.room(at: now.above, limit: now.limit) < seen.room(at: now.above) - 0.5
+      } else if let now {
+        // A new scroller is compared by the room each one gave when it was read.
+        shrank = now.room(at: now.above) < seen.room(at: seen.above) - 0.5
       } else {
         shrank = true
       }
