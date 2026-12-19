@@ -24,7 +24,15 @@ export interface CoreModule {
   UTF8ToString(ptr: Ptr, maxBytes?: number): string;
 
   _cpw_error(): Ptr;
-  _cpw_language_load(id: Ptr, path: Ptr, symbol: Ptr, highlights: Ptr, injections: Ptr): number;
+  _cpw_language_load(
+    id: Ptr,
+    path: Ptr,
+    symbol: Ptr,
+    highlights: Ptr,
+    injections: Ptr,
+    indents: Ptr,
+    triggers: Ptr,
+  ): number;
   _cpw_language_alias(name: Ptr, id: Ptr): void;
   _cpw_open(text: Ptr, length: number, budgetMicros: bigint): number;
   _cpw_close(e: number): void;

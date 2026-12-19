@@ -11,6 +11,9 @@ type ManifestLanguage = {
   symbol: string;
   highlights: string | null;
   injections: string | null;
+  // Absent in folders written before indentation shipped.
+  indents?: string | null;
+  indentTriggers?: string | null;
 };
 type Manifest = { version: 1; languages: ManifestLanguage[] };
 
@@ -175,10 +178,13 @@ async function loadLanguage(m: CoreModule, id: string): Promise<string[] | null>
     console.warn(`[codepad] language "${id}" is not in ${base}languages.json`);
     return null;
   }
-  const [wasm, highlights, injections] = await Promise.all([
+  const [wasm, highlights, injections, indents, triggers] = await Promise.all([
     fetchBytes(base + entry.wasm),
     entry.highlights ? fetchText(base + entry.highlights) : '',
     entry.injections ? fetchText(base + entry.injections) : '',
+    // Highlighting works without these two, so a missing file only warns.
+    entry.indents ? fetchText(base + entry.indents).then((s) => s ?? '') : '',
+    entry.indentTriggers ? fetchText(base + entry.indentTriggers).then((s) => s ?? '') : '',
   ]);
   if (wasm === null || highlights === null || injections === null) return null;
   const installed = (name: string) => list.languages.some((l) => l.id === name);
@@ -206,11 +212,17 @@ async function loadLanguage(m: CoreModule, id: string): Promise<string[] | null>
     console.warn(`[codepad] could not compile ${base}${entry.wasm}`);
     return null;
   }
+  // A core copied by an older CLI keeps its last error after a load that worked.
+  const before = m.UTF8ToString(m._cpw_error());
   const ok = withCString(m, id, (i) =>
     withCString(m, path, (p) =>
       withCString(m, entry.symbol, (s) =>
         withCString(m, highlights, (h) =>
-          withCString(m, injections, (j) => m._cpw_language_load(i, p, s, h, j)),
+          withCString(m, injections, (j) =>
+            withCString(m, indents, (n) =>
+              withCString(m, triggers, (t) => m._cpw_language_load(i, p, s, h, j, n, t)),
+            ),
+          ),
         ),
       ),
     ),
@@ -221,6 +233,8 @@ async function loadLanguage(m: CoreModule, id: string): Promise<string[] | null>
     );
     return null;
   }
+  const warning = m.UTF8ToString(m._cpw_error());
+  if (warning && warning !== before) console.warn(`[codepad] ${warning}`);
   for (const listener of [...registered]) listener(id);
   return [...injected];
 }

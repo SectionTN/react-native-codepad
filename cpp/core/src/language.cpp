@@ -142,6 +142,21 @@ std::unique_ptr<CompiledQuery> CompiledQuery::compile(const TSLanguage *language
 
 CompiledQuery::~CompiledQuery() { ts_query_delete(query_); }
 
+void LazyQuery::set(std::string_view source, std::string label) {
+  source_ = source;
+  label_ = std::move(label);
+}
+
+std::string LazyQuery::compile(const TSLanguage *language) {
+  std::string error;
+  if (!present()) return error;
+  std::call_once(once_, [&] {
+    query_ = CompiledQuery::compile(language, source_, label_, error);
+    ready_.store(query_.get(), std::memory_order_release);
+  });
+  return query_ ? "" : error;
+}
+
 int32_t CompiledQuery::capture_index(std::string_view name) const {
   for (size_t i = 0; i < capture_names_.size(); i++) {
     if (capture_names_[i] == name) return static_cast<int32_t>(i);
@@ -237,9 +252,8 @@ extern "C" int32_t cp_abi_min(void) { return TREE_SITTER_MIN_COMPATIBLE_LANGUAGE
 
 extern "C" int32_t cp_abi_max(void) { return TREE_SITTER_LANGUAGE_VERSION; }
 
-extern "C" cp_language *cp_language_load(const char *id, const void *ts_language, const char *highlights,
-                                         uint32_t highlights_len, const char *injections, uint32_t injections_len,
-                                         char *error, uint32_t error_cap) {
+extern "C" cp_language *cp_language_load(const char *id, const void *ts_language, const cp_query *queries,
+                                         uint32_t count, char *error, uint32_t error_cap) {
   write_error(error, error_cap, "");
   std::string name = id ? id : "";
   if (!ts_language) {
@@ -255,9 +269,13 @@ extern "C" cp_language *cp_language_load(const char *id, const void *ts_language
                     std::to_string(TREE_SITTER_LANGUAGE_VERSION));
     return nullptr;
   }
+  std::string_view texts[4];
+  for (uint32_t i = 0; queries && i < count; i++) {
+    const cp_query &q = queries[i];
+    if (q.kind >= 0 && q.kind < 4) texts[q.kind] = {q.text ? q.text : "", q.text ? q.length : 0};
+  }
   std::string message;
-  auto compiled = codepad::CompiledQuery::compile(grammar, {highlights ? highlights : "", highlights_len},
-                                                  name + " highlights", message);
+  auto compiled = codepad::CompiledQuery::compile(grammar, texts[CP_QUERY_HIGHLIGHTS], name + " highlights", message);
   if (!compiled) {
     write_error(error, error_cap, message);
     return nullptr;
@@ -266,18 +284,25 @@ extern "C" cp_language *cp_language_load(const char *id, const void *ts_language
   language->id = name;
   language->ts = grammar;
   language->highlights = std::move(compiled);
-  if (injections && injections_len > 0) {
-    language->injections = codepad::CompiledQuery::compile(grammar, {injections, injections_len},
-                                                           name + " injections", message);
-    // A broken injections query leaves the language without injections, as the platform engines did.
+  // A broken injections query leaves the language without injections, as the platform engines did.
+  if (!texts[CP_QUERY_INJECTIONS].empty()) {
+    language->injections =
+        codepad::CompiledQuery::compile(grammar, texts[CP_QUERY_INJECTIONS], name + " injections", message);
     if (!language->injections) write_error(error, error_cap, message);
   }
+  language->indents.set(texts[CP_QUERY_INDENTS], name + " indents");
+  language->indent_triggers = codepad::triggers::parse(texts[CP_QUERY_INDENT_TRIGGERS]);
   return language;
 }
 
 extern "C" const char *cp_language_id(const cp_language *language) { return language->id.c_str(); }
 
 #ifdef CODEPAD_TEST_HOOKS
+extern "C" int32_t cp_test_compile_indents(const cp_language *language, char *error, uint32_t error_cap) {
+  write_error(error, error_cap, language->indents.compile(language->ts));
+  return language->indents.get() != nullptr;
+}
+
 extern "C" int32_t cp_test_predicate(const cp_language *language, const char *query, uint32_t query_len,
                                      const cp_unit *source, uint32_t source_len, char *error, uint32_t error_cap) {
   std::string message;

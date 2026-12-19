@@ -42,8 +42,8 @@ export function utf16<T>(m: RawCore, s: string, use: (ptr: number, length: numbe
   }
 }
 
-function query(dir: string, name: string): string {
-  const path = join(dir, `${name}.scm`);
+function query(dir: string, name: string, extension = 'scm'): string {
+  const path = join(dir, `${name}.${extension}`);
   return existsSync(path) ? readFileSync(path, 'utf8') : '';
 }
 
@@ -56,7 +56,11 @@ export function loadGrammar(m: RawCore, wasm: string, id: string, queries: strin
       cstring(m, `tree_sitter_${id}`, (sym) =>
         cstring(m, query(queries, 'highlights'), (hl) =>
           cstring(m, query(queries, 'injections'), (inj) =>
-            m._cpw_language_load(idp, pathp, sym, hl, inj),
+            cstring(m, query(queries, 'indents'), (ind) =>
+              cstring(m, query(queries, 'indent-triggers', 'txt'), (trg) =>
+                m._cpw_language_load(idp, pathp, sym, hl, inj, ind, trg),
+              ),
+            ),
           ),
         ),
       ),

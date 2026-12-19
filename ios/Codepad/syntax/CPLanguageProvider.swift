@@ -6,4 +6,8 @@ import Foundation
   var languagePointer: UnsafeRawPointer { get }
   var highlights: String { get }
   var injections: String { get }
+  /// The indents query, absent in packages built before indentation shipped.
+  @objc optional var indents: String { get }
+  /// The tokens that can close or continue a block, one per line.
+  @objc optional var indentTriggers: String { get }
 }

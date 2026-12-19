@@ -2,13 +2,16 @@
 
 #include <tree_sitter/api.h>
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
+#include "indent_triggers.hpp"
 #include "regex.hpp"
 #include "text.hpp"
 
@@ -75,6 +78,26 @@ class CompiledQuery {
   std::vector<int32_t> priorities_;
 };
 
+// A query compiled on request: Swift's indents query takes as long as its highlights, and a load runs on the main
+// thread. Any thread may call it.
+class LazyQuery {
+ public:
+  // Before the language is shared.
+  void set(std::string_view source, std::string label);
+  bool present() const { return !source_.empty(); }
+  // nullptr until compile ran, and for a query that does not compile.
+  const CompiledQuery *get() const { return ready_.load(std::memory_order_acquire); }
+  // Compiles on the first call only, which returns the error message of a broken query. Every other call returns "".
+  std::string compile(const TSLanguage *language);
+
+ private:
+  std::string source_;
+  std::string label_;
+  std::once_flag once_;
+  std::unique_ptr<CompiledQuery> query_;
+  std::atomic<const CompiledQuery *> ready_{nullptr};
+};
+
 }  // namespace codepad
 
 struct cp_language {
@@ -82,4 +105,6 @@ struct cp_language {
   const TSLanguage *ts = nullptr;
   std::unique_ptr<codepad::CompiledQuery> highlights;
   std::unique_ptr<codepad::CompiledQuery> injections;
+  mutable codepad::LazyQuery indents;
+  std::vector<codepad::triggers::Trigger> indent_triggers;
 };

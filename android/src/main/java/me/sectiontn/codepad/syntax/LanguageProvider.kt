@@ -6,4 +6,10 @@ interface LanguageProvider {
   val languagePointer: Long
   val highlights: String
   val injections: String
+
+  /** The indents query, absent in packages built before indentation shipped. */
+  val indents: String? get() = null
+
+  /** The tokens that can close or continue a block, one per line. */
+  val indentTriggers: String? get() = null
 }

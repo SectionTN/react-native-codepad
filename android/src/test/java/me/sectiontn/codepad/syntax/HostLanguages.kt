@@ -28,6 +28,8 @@ object HostLanguages {
       override val languagePointer = pointer
       override val highlights = dir.resolve("highlights.scm").readText()
       override val injections = dir.resolve("injections.scm").takeIf { it.exists() }?.readText() ?: ""
+      override val indents = dir.resolve("indents.scm").takeIf { it.exists() }?.readText()
+      override val indentTriggers = dir.resolve("indent-triggers.txt").takeIf { it.exists() }?.readText()
     })
     return LanguageRegistry.resolve(grammar) ?: error("$grammar did not load")
   }

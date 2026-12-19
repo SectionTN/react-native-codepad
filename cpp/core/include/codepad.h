@@ -43,10 +43,17 @@ typedef struct {
 // Languages. A loaded language lives as long as the process. Queries are UTF-8 bytes.
 CP_API int32_t cp_abi_min(void);
 CP_API int32_t cp_abi_max(void);
-// NULL on failure, with a message naming the language and the error written to error.
-CP_API cp_language *cp_language_load(const char *id, const void *ts_language, const char *highlights,
-                                     uint32_t highlights_len, const char *injections, uint32_t injections_len,
-                                     char *error, uint32_t error_cap);
+enum { CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS };
+// One query text in UTF-8. Trigger text holds one token per line.
+typedef struct {
+  int32_t kind;
+  const char *text;
+  uint32_t length;
+} cp_query;
+// NULL on failure, with a message naming the language. A broken injections query leaves the language without it and
+// writes its message too. The indents query is only kept, it compiles later. Unknown kinds are ignored.
+CP_API cp_language *cp_language_load(const char *id, const void *ts_language, const cp_query *queries,
+                                     uint32_t count, char *error, uint32_t error_cap);
 CP_API const char *cp_language_id(const cp_language *language);
 
 // An immutable view of a document's text, cheap to take and safe to read from any thread.
@@ -378,6 +385,8 @@ CP_API uint32_t cp_test_frame_range(const cp_editor *editor, const cp_snapshot *
                                     int32_t last_line, int32_t applied_revision, int32_t use_changed,
                                     const int32_t *entry_revisions, int32_t *out, uint32_t cap, cp_unit *text_out,
                                     uint32_t text_cap, uint32_t *text_len);
+// Compiles the indents query the load kept. 0 when the language has none or it is broken, with a message.
+CP_API int32_t cp_test_compile_indents(const cp_language *language, char *error, uint32_t error_cap);
 // Parses source with the language, runs query over the whole tree and returns how many matches pass their
 // predicates, or -1 with a message in error when the query does not compile.
 CP_API int32_t cp_test_predicate(const cp_language *language, const char *query, uint32_t query_len,

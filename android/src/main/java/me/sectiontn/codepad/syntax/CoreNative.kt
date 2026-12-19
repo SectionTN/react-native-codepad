@@ -101,7 +101,15 @@ internal object CoreNative {
   @JvmStatic external fun layoutResetRows(layout: Long)
 
   @JvmStatic external fun abiRange(): IntArray
-  @JvmStatic external fun languageLoad(id: String, pointer: Long, highlights: ByteArray, injections: ByteArray?, error: Array<String?>): Long
+  @JvmStatic external fun languageLoad(
+    id: String,
+    pointer: Long,
+    highlights: ByteArray,
+    injections: ByteArray?,
+    indents: ByteArray?,
+    indentTriggers: ByteArray?,
+    error: Array<String?>,
+  ): Long
   @JvmStatic external fun languageId(language: Long): String
   @JvmStatic external fun styleId(name: String): Int
   @JvmStatic external fun styleName(id: Int): String

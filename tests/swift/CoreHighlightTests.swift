@@ -14,23 +14,7 @@ final class CoreHighlightTests: XCTestCase {
     var out: [String: OpaquePointer] = [:]
     for (id, grammar) in HostLanguages.packages() {
       HostLanguages.load(id, grammar)
-      let base = FileManager.default.fileExists(atPath: HostLanguages.languagesDir.appendingPathComponent(id).path)
-        ? HostLanguages.languagesDir : HostLanguages.modulesDir
-      let dir = base.appendingPathComponent(id).appendingPathComponent("queries").appendingPathComponent(grammar)
-      let h = Array((try! String(contentsOf: dir.appendingPathComponent("highlights.scm"), encoding: .utf8)).utf8)
-      let i = Array(((try? String(contentsOf: dir.appendingPathComponent("injections.scm"), encoding: .utf8)) ?? "").utf8)
-      var error = [CChar](repeating: 0, count: 512)
-      let pointer = UnsafeRawPointer(HostGrammars.language(named: grammar)!)
-      let language = h.withUnsafeBufferPointer { hb in
-        i.withUnsafeBufferPointer { ib in
-          hb.withMemoryRebound(to: CChar.self) { hc in
-            ib.withMemoryRebound(to: CChar.self) { ic in
-              cp_language_load(grammar, pointer, hc.baseAddress, UInt32(hc.count), ic.baseAddress, UInt32(ic.count), &error, 512)
-            }
-          }
-        }
-      }
-      out[grammar] = language!
+      out[grammar] = HostLanguages.loadCore(id, grammar)
     }
     return out
   }()
