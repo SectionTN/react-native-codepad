@@ -510,6 +510,24 @@ class CodeEditorView(context: Context) : View(context) {
     val top = viewport.lineTop(line) + entry.layout.rowOf(head - core.document.lineStart(line)) * rowMetrics().rowHeight
     outRect.top = scrollY + top
     outRect.bottom = outRect.top + rowMetrics().rowHeight
+    // Clipped to every scroller above by hand (React Native views don't clip children), so a resize never scrolls the rest in.
+    getLocationInWindow(windowSpot)
+    val shift = windowSpot[1] - scrollY
+    var shownTop = outRect.top + shift
+    var shownBottom = outRect.bottom + shift
+    var p = parent as? View
+    while (p != null) {
+      if (p.canScrollVertically(1) || p.canScrollVertically(-1)) {
+        p.getLocationInWindow(windowSpot)
+        shownTop = maxOf(shownTop, windowSpot[1])
+        shownBottom = minOf(shownBottom, windowSpot[1] + p.height)
+      }
+      p = p.parent as? View
+    }
+    if (shownTop < shownBottom) {
+      outRect.top = shownTop - shift
+      outRect.bottom = shownBottom - shift
+    }
   }
 
   // The page scroller's band as laid out (scroll above added back) and the keyboard's limit, null with no scroller.
