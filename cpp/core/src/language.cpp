@@ -120,6 +120,7 @@ std::unique_ptr<CompiledQuery> CompiledQuery::compile(const TSLanguage *language
           else if (name == "contains?") p.kind = Predicate::Kind::Contains;
           else if (name == "has-parent?") p.kind = Predicate::Kind::HasParent;
           else if (name == "has-ancestor?") p.kind = Predicate::Kind::HasAncestor;
+          else if (name == "kind-eq?") p.kind = Predicate::Kind::KindEq;
           for (const std::string &s : strings) p.strings.push_back(utf8_to_utf16(s));
           p.types = strings;
           if (p.kind == Predicate::Kind::Match && !strings.empty()) {
@@ -198,6 +199,8 @@ bool CompiledQuery::holds(const Predicate &p, const TSQueryMatch &match, const T
         }
         return false;
       }
+      case Predicate::Kind::KindEq:
+        return std::find(p.types.begin(), p.types.end(), ts_node_type(n)) != p.types.end();
       case Predicate::Kind::Other:
         return true;
     }

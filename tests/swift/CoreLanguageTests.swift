@@ -84,6 +84,12 @@ final class CoreLanguageTests: XCTestCase {
     XCTAssertEqual(try accepted("((identifier) @x (#lua-match? @x \"^a\"))", "a; b;"), 2)
   }
 
+  func testKindEqMatchesNodeTypes() throws {
+    XCTAssertEqual(try accepted("((identifier) @x (#kind-eq? @x \"identifier\"))", "let a = b;"), 2)
+    XCTAssertEqual(try accepted("((identifier) @x (#not-kind-eq? @x \"identifier\"))", "let a = b;"), 0)
+    XCTAssertEqual(try accepted("((identifier) @x (#not-kind-eq? @x \"number\"))", "let a = b;"), 2)
+  }
+
   func testStyleIdsRoundTrip() {
     let id = cp_style_id("keyword.function")
     XCTAssertEqual(cp_style_id("keyword.function"), id)
