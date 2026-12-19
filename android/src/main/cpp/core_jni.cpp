@@ -21,6 +21,7 @@ jmethodID schedule_id = nullptr;
 jmethodID post_id = nullptr;
 jmethodID snapshot_id = nullptr;
 jmethodID resolve_id = nullptr;
+jmethodID warn_id = nullptr;
 
 JNIEnv *env() {
   JNIEnv *e = nullptr;
@@ -97,6 +98,15 @@ const cp_language *resolve(void *ctx, const char *id) {
     return nullptr;
   }
   return reinterpret_cast<const cp_language *>(static_cast<intptr_t>(handle));
+}
+
+void warn(void *ctx, const char *message) {
+  JNIEnv *e = env();
+  if (jstring text = java_string(e, message)) {
+    e->CallVoidMethod(static_cast<HostRef *>(ctx)->host, warn_id, text);
+    e->DeleteLocalRef(text);
+  }
+  clear(e);
 }
 
 void on_snapshot(void *ctx, cp_snapshot *snapshot) {
@@ -193,6 +203,7 @@ FN(engineNew)(JNIEnv *e, jclass, jobject host, jlong budget) -> jlong {
     post_id = e->GetMethodID(host_class, "postMain", "(JJ)V");
     snapshot_id = e->GetMethodID(host_class, "snapshot", "(J)V");
     resolve_id = e->GetMethodID(host_class, "resolve", "(Ljava/lang/String;)J");
+    warn_id = e->GetMethodID(host_class, "warn", "(Ljava/lang/String;)V");
   }
   auto *ref = new HostRef{e->NewGlobalRef(host)};
   cp_host h{};
@@ -201,6 +212,7 @@ FN(engineNew)(JNIEnv *e, jclass, jobject host, jlong budget) -> jlong {
   h.post_main = post_main;
   h.now_micros = now_micros;
   h.resolve = resolve;
+  h.warn = warn;
   return handle(cp_engine_new(&h, budget, on_snapshot));
 }
 

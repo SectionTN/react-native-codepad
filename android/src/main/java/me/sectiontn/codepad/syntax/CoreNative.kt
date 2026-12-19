@@ -176,4 +176,7 @@ internal class CoreHost(
 
   @DoNotStrip
   fun resolve(name: String): Long = LanguageRegistry.resolveInjection(name)?.handle ?: 0L
+
+  @DoNotStrip
+  fun warn(message: String) = LanguageRegistry.warn(message)
 }

@@ -98,8 +98,8 @@ void highlight(const cp_snapshot &snapshot, const Lines &lines, size_t first, si
   collect(*snapshot.language->highlights, snapshot.tree.get(), TextView{text, 0}, range_start, range_end, 0, 0, {},
           hits);
   // Injections are sorted by start: skip trees ending before the range, stop at the first one starting past it.
-  for (size_t i = 0; i < snapshot.injected.size(); i++) {
-    const InjectedTree &inj = snapshot.injected[i];
+  for (size_t i = 0; i < snapshot.injected->size(); i++) {
+    const InjectedTree &inj = (*snapshot.injected)[i];
     if (inj.end <= range_start) continue;
     if (inj.start >= range_end) break;
     collect(*inj.language->highlights, inj.tree.get(), TextView{text, inj.shift}, range_start, range_end,

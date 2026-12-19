@@ -55,6 +55,10 @@ object LanguageRegistry {
 
   fun resolveInjection(name: String): LoadedLanguage? = canonicalInjectionId(name)?.let { resolve(it) }
 
+  fun warn(message: String) {
+    Log.w(TAG, message)
+  }
+
   private fun load(id: String): LoadedLanguage? {
     val provider = providers[id] ?: reflect(id)
     if (provider == null) {

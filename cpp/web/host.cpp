@@ -1,6 +1,7 @@
 // The browser side of the CodePad core: one thread, the engine's worker and main queues drained by the page's pump.
 #include <codepad.h>
 #include <dlfcn.h>
+#include <emscripten/console.h>
 #include <emscripten/emscripten.h>
 
 #include <algorithm>
@@ -55,6 +56,7 @@ Editor *at(int32_t e) {
 void schedule(void *, void (*fn)(void *), void *arg) { worker_q.push_back({fn, arg}); }
 void post_main(void *, void (*fn)(void *), void *arg) { main_q.push_back({fn, arg}); }
 int64_t now_micros(void *) { return static_cast<int64_t>(emscripten_get_now() * 1000.0); }
+void warn(void *, const char *message) { emscripten_console_warn(("[codepad] " + std::string(message)).c_str()); }
 
 int64_t now_millis(void *ctx) {
   double clock = static_cast<Editor *>(ctx)->clock;
@@ -164,7 +166,7 @@ CPW int32_t cpw_open(const cp_unit *text, uint32_t length, int64_t budget_micros
   ed->editor = cp_editor_new(&editor_host, text, length);
   ed->layout = cp_layout_new();
   cp_editor_attach_layout(ed->editor, ed->layout);
-  cp_host host{ed, schedule, post_main, now_micros, resolve};
+  cp_host host{ed, schedule, post_main, now_micros, resolve, warn};
   ed->engine = cp_engine_new(&host, budget_micros, on_snapshot);
   cp_editor_attach(ed->editor, ed->engine);
   return index;
