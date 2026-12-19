@@ -9,7 +9,9 @@ module.exports = grammar({
   extras: ($) => [/\s/, $.comment],
 
   rules: {
-    document: ($) => repeat($.pair),
+    document: ($) => repeat(choice($.pair, $.group)),
+
+    group: ($) => seq('begin', field('name', $.key), repeat(choice($.pair, $.group)), 'end'),
 
     pair: ($) =>
       seq(field('key', $.key), '=', field('value', choice($.string, $.number, $.boolean))),

@@ -9,6 +9,7 @@ import { copyTree, parserAbi, readAbiRange } from './grammar-files.ts';
 import { languageSymbol } from './host.ts';
 import { parseInherits } from './queries.ts';
 import { rewriteQuery } from './rewrite.ts';
+import { type GrammarJson, indentTokens } from './triggers.ts';
 import { grammarImportsOutside } from './wasm-imports.ts';
 
 /** A grammar folder, an id or an output folder the command refuses, with the reason for the user. */
@@ -76,6 +77,8 @@ export type CustomResult = {
   npmName: string;
   outDir: string;
   webSkipped: string | null;
+  // What the package was built without, for the command to print.
+  warnings: string[];
 };
 
 function fail(message: string): never {
@@ -103,6 +106,27 @@ function authorString(author: unknown): string | undefined {
   const { name, email, url } = author as { name?: string; email?: string; url?: string };
   if (!name) return undefined;
   return [name, email && `<${email}>`, url && `(${url})`].filter(Boolean).join(' ');
+}
+
+const INDENT_CAPTURE = /@indent\.(begin|end|branch|dedent|align|auto|ignore|zero)\b/;
+const INDENT_TOKENS = 'indent-triggers.txt';
+
+// The words an author lists for a grammar whose scanner reads them, one per line with tabs between its columns: a word
+// that closes or continues a block, then "i" when it ignores case, or an opener's node type, "o" or "oi", and what
+// closes it.
+function ownTokens(text: string): string[] {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  for (const [at, line] of lines.entries()) {
+    const [word, flag, close, ...rest] = line.split('\t');
+    const trigger = flag === undefined || (flag === 'i' && close === undefined);
+    const pair = (flag === 'o' || flag === 'oi') && !!close;
+    if (!word || rest.length > 0 || !(trigger || pair)) {
+      fail(
+        `queries/${INDENT_TOKENS}: entry ${at + 1}, "${line}", is neither a word, a word with "i", nor an opener, "o" and its closer, split by tabs.`,
+      );
+    }
+  }
+  return lines;
 }
 
 function customQuery(file: string, rel: string, injections: boolean): string {
@@ -240,6 +264,7 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     webSkipped = 'react-native-codepad has no web core build (lib/web).';
   }
   const injectionsFile = path.join(grammarDir, 'queries/injections.scm');
+  const indentsFile = path.join(grammarDir, 'queries/indents.scm');
   const queries: GrammarQueries = {
     highlights: customQuery(highlightsFile, 'queries/highlights.scm', false),
     injections: existsSync(injectionsFile)
@@ -248,6 +273,51 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     locals: null,
     indents: null,
   };
+  const warnings: string[] = [];
+  if (existsSync(indentsFile)) {
+    // Another editor's query may be there, and the language works without it.
+    let why: string | null = null;
+    try {
+      const query = customQuery(indentsFile, 'queries/indents.scm', false);
+      if (INDENT_CAPTURE.test(query)) queries.indents = query;
+      else
+        why =
+          'queries/indents.scm captures nothing as @indent.begin, @indent.branch or @indent.end.';
+    } catch (e) {
+      if (!(e instanceof CustomLanguageError)) throw e;
+      why = e.message;
+    }
+    if (why) warnings.push(`${why}\nThe package is built without indentation rules.`);
+  }
+  if (queries.indents != null) {
+    const file = path.join(src, 'grammar.json');
+    const json = readJson(file);
+    const grammarJson = json?.rules ? (json as unknown as GrammarJson) : null;
+    if (!grammarJson) {
+      const why = existsSync(file)
+        ? 'src/grammar.json is not a tree-sitter grammar'
+        : 'no src/grammar.json';
+      warnings.push(`${why}, trigger tokens come from the indents query only`);
+    }
+    let tokens: string[];
+    try {
+      tokens = indentTokens(queries.indents, grammarJson);
+    } catch {
+      // A grammar.json no tree-sitter wrote, or one nested past the stack.
+      tokens = indentTokens(queries.indents, null);
+      warnings.push(
+        'src/grammar.json cannot be read, trigger tokens come from the indents query only',
+      );
+    }
+    const listed = readIfExists(path.join(grammarDir, 'queries', INDENT_TOKENS));
+    if (listed != null) tokens = [...new Set([...tokens, ...ownTokens(listed)])];
+    else if (tokens.length === 0) {
+      warnings.push(
+        `no word that closes or continues a block found in src/grammar.json. When a scanner reads them, list them in queries/${INDENT_TOKENS}.`,
+      );
+    }
+    queries.indentTriggers = tokens.join('\n');
+  }
 
   const npmName = opts.name ?? `codepad-lang-${id}`;
   const outDir = path.resolve(cwd, opts.outDir ?? path.join('modules', `codepad-lang-${id}`));
@@ -298,7 +368,7 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
   if (allowed && !webSkipped) {
     webSkipped = buildWeb(grammarDir, outDir, id, allowed, opts.buildWasm ?? treeSitterWasm);
   }
-  return { id, npmName, outDir, webSkipped };
+  return { id, npmName, outDir, webSkipped, warnings };
 }
 
 // The C functions the web core exports to grammars, written by cpp/web/build.sh.

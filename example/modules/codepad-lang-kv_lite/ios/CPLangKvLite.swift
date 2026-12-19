@@ -18,8 +18,21 @@ public final class CPLangKvLite: NSObject, CPLanguageProvider {
 
 (comment) @comment
 
+["begin" "end"] @keyword
+
 """#
   public let injections: String = #"""
 
+"""#
+  public let indents: String = #"""
+(group) @indent.begin
+
+(group
+  "end" @indent.branch @indent.end)
+
+"""#
+  public let indentTriggers: String = #"""
+end
+begin	o	end
 """#
 }
