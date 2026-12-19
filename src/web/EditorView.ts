@@ -1327,8 +1327,11 @@ export class EditorView {
     const seen = this.pageRoomSeen;
     this.pageRoomSeen = now;
     if (now === null || seen === null) return false;
-    const above = now.scroller === seen.scroller ? now.above : seen.above;
-    return roomAt(now, now.above) < roomAt(seen, above) - 0.5;
+    const same = now.scroller === seen.scroller;
+    const lost = roomAt(seen, same ? now.above : seen.above) - roomAt(now, now.above);
+    // A loss within the tolerance keeps the old room, so small steps still add up.
+    if (same && lost > 0 && lost <= 0.5) this.pageRoomSeen = seen;
+    return lost > 0.5;
   }
 
   // A short reveal tries again only while the page and everything above it sit where the reveal left them.
@@ -1860,7 +1863,8 @@ export class EditorView {
       moved = this.frame();
     }
     this.revealing = false;
-    if (caretMoved || this.pageReveal || this.pageCheck) {
+    // A short reveal tries again on any draw, since content can grow below the caret without a resize.
+    if (caretMoved || this.pageReveal || this.pageCheck || this.pageShort) {
       // Less room can cover the caret. More room, as when the keyboard closes, leaves the page where it is and only
       // gives a short reveal another try.
       const shrank = this.pageRoomShrank();
