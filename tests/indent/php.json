@@ -1,0 +1,417 @@
+{
+  "grammar": "php",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 4,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "enum-indent.php",
+      "xfail": false
+    },
+    {
+      "file": "example.php",
+      "xfail": false
+    },
+    {
+      "file": "example2.php",
+      "xfail": false
+    },
+    {
+      "file": "issue-2497.php",
+      "xfail": false
+    },
+    {
+      "file": "issue-3591.php",
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "xfail": false
+    },
+    {
+      "file": "unfinished-call.php",
+      "xfail": false
+    }
+  ],
+  "newLine": [
+    {
+      "file": "example.php",
+      "line": 11,
+      "text": "// new line starts 1 indentation to far",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-2497.php",
+      "line": 5,
+      "text": "$a =",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "unfinished-call.php",
+      "line": 6,
+      "text": "$a =",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-3591.php",
+      "line": 4,
+      "text": "$a =",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "enum-indent.php",
+      "line": 4,
+      "text": "case",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 3,
+      "text": "true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 4,
+      "text": "return;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 7,
+      "text": "true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 10,
+      "text": "|| false",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 11,
+      "text": "$a = 0;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 13,
+      "text": "true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 16,
+      "text": "$a,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 17,
+      "text": "true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 20,
+      "text": "$a,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 21,
+      "text": "return $a;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 24,
+      "text": "return;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 27,
+      "text": "true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 28,
+      "text": "true => null,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 31,
+      "text": "true => null,",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 35,
+      "text": "function a() {}",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 37,
+      "text": "return;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 40,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 41,
+      "text": "return $a;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 45,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 46,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 47,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 48,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 50,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 51,
+      "text": "return $a;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 52,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 53,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 54,
+      "text": "$a,",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 55,
+      "text": "return $a;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 56,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 57,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 59,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 60,
+      "text": "return $a;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 61,
+      "text": "->foo()",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 62,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 63,
+      "text": "$a,",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 64,
+      "text": "return $a;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 65,
+      "text": "$a,",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "issue-4848.php",
+      "line": 66,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "line": 2,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "line": 3,
+      "text": "case Funday = 2;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "line": 6,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "line": 8,
+      "text": "$a;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "issue-6888.php",
+      "line": 11,
+      "text": "$a;",
+      "indent": 0,
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "line": 7,
+      "text": "get;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "line": 8,
+      "text": "set;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "line": 9,
+      "text": "$a;",
+      "indent": 12,
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "line": 11,
+      "text": "get;",
+      "indent": 8,
+      "xfail": false
+    },
+    {
+      "file": "property-hooks.php",
+      "line": 12,
+      "text": "get;",
+      "indent": 4,
+      "xfail": false
+    }
+  ]
+}

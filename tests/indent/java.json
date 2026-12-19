@@ -1,0 +1,160 @@
+{
+  "grammar": "java",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 2,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "annotation.java",
+      "xfail": false
+    },
+    {
+      "file": "annotation_2.java",
+      "xfail": false
+    },
+    {
+      "file": "class_with_annotation.java",
+      "xfail": false
+    },
+    {
+      "file": "constructor_with_arguments_on_multiple_lines.java",
+      "xfail": false
+    },
+    {
+      "file": "enum.java",
+      "xfail": false
+    },
+    {
+      "file": "enum_with_annotation.java",
+      "xfail": false
+    },
+    {
+      "file": "interface.java",
+      "xfail": false
+    },
+    {
+      "file": "issue_2571.java",
+      "xfail": false
+    },
+    {
+      "file": "issue_2583.java",
+      "xfail": false
+    },
+    {
+      "file": "javadoc.java",
+      "xfail": false
+    },
+    {
+      "file": "method.java",
+      "xfail": false
+    },
+    {
+      "file": "method_chaining.java",
+      "xfail": false
+    },
+    {
+      "file": "method_with_arguments_on_multiple_lines.java",
+      "xfail": false
+    }
+  ],
+  "newLine": [
+    {
+      "file": "method.java",
+      "line": 1,
+      "text": "void foo() {}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "issue_2571.java",
+      "line": 5,
+      "text": "void bar() {}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "enum.java",
+      "line": 2,
+      "text": "THING_B,",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "class_with_annotation.java",
+      "line": 2,
+      "text": "void foo() {}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "enum_with_annotation.java",
+      "line": 2,
+      "text": "THING;",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "interface.java",
+      "line": 1,
+      "text": "void foo();",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "javadoc.java",
+      "line": 2,
+      "text": "* Sample javadoc line",
+      "indent": 3,
+      "xfail": false
+    },
+    {
+      "file": "issue_2583.java",
+      "line": 3,
+      "text": "int x = 1;",
+      "indent": 4,
+      "xfail": true
+    },
+    {
+      "file": "issue_2583.java",
+      "line": 4,
+      "text": "int x = 1;",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "method_chaining.java",
+      "line": 4,
+      "text": ".append(\"b\");",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "constructor_with_arguments_on_multiple_lines.java",
+      "line": 4,
+      "text": "}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "method_with_arguments_on_multiple_lines.java",
+      "line": 4,
+      "text": "}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "annotation.java",
+      "line": 1,
+      "text": "abstract public Foo(){}",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "annotation_2.java",
+      "line": 2,
+      "text": "Bar.class",
+      "indent": 4,
+      "xfail": false
+    }
+  ]
+}
