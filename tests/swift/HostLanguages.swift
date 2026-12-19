@@ -1,3 +1,4 @@
+import CodepadCore
 import Foundation
 
 @testable import Codepad
@@ -8,12 +9,17 @@ final class HostProvider: NSObject, CPLanguageProvider {
   let languagePointer: UnsafeRawPointer
   let highlights: String
   let injections: String
+  let indents: String
+  let indentTriggers: String
 
-  init(id: String, pointer: OpaquePointer, highlights: String, injections: String) {
+  init(id: String, pointer: OpaquePointer, highlights: String, injections: String, indents: String = "",
+       indentTriggers: String = "") {
     self.id = id
     languagePointer = UnsafeRawPointer(pointer)
     self.highlights = highlights
     self.injections = injections
+    self.indents = indents
+    self.indentTriggers = indentTriggers
   }
 }
 
@@ -42,10 +48,36 @@ enum HostLanguages {
     guard let pointer = HostGrammars.language(named: grammar),
       let highlights = try? String(contentsOf: dir.appendingPathComponent("highlights.scm"), encoding: .utf8)
     else { fatalError("\(grammar) is not in the host grammars or has no highlights query") }
-    let injections = (try? String(contentsOf: dir.appendingPathComponent("injections.scm"), encoding: .utf8)) ?? ""
-    LanguageRegistry.register(HostProvider(id: grammar, pointer: pointer, highlights: highlights, injections: injections))
+    func read(_ name: String) -> String { (try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)) ?? "" }
+    LanguageRegistry.register(
+      HostProvider(
+        id: grammar, pointer: pointer, highlights: highlights, injections: read("injections.scm"),
+        indents: read("indents.scm"), indentTriggers: read("indent-triggers.txt")))
     guard let loaded = LanguageRegistry.resolve(grammar) else { fatalError("\(grammar) did not load") }
     return loaded
+  }
+
+  /// The package's query files for the C API, the absent ones left out.
+  static func queries(_ id: String, _ grammar: String) -> [(kind: Int, text: String)] {
+    let dir = packageDir(id).appendingPathComponent("queries").appendingPathComponent(grammar)
+    let files = [
+      (CP_QUERY_HIGHLIGHTS, "highlights.scm"), (CP_QUERY_INJECTIONS, "injections.scm"),
+      (CP_QUERY_INDENTS, "indents.scm"), (CP_QUERY_INDENT_TRIGGERS, "indent-triggers.txt"),
+    ]
+    return files.compactMap { kind, name in
+      (try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)).map { (kind, $0) }
+    }
+  }
+
+  /// Loads a package's grammar straight through the C API, failing the test run on an error.
+  static func loadCore(_ id: String, _ grammar: String) -> OpaquePointer {
+    var error = [CChar](repeating: 0, count: 512)
+    let pointer = UnsafeRawPointer(HostGrammars.language(named: grammar)!)
+    let language = withQueries(queries(id, grammar)) { list, count in
+      cp_language_load(grammar, pointer, list, count, &error, 512)
+    }
+    guard let language else { fatalError(String(cString: error)) }
+    return language
   }
 
   /// Every (package folder, grammar name) with a highlights query in languages and example/modules, sorted.
@@ -130,4 +162,12 @@ func meetsLine(_ changed: [Int], _ start: Int, _ end: Int) -> Bool {
     i += 2
   }
   return false
+}
+
+/// Calls body with the queries as C structs whose texts stay alive for the call.
+func withQueries<R>(_ queries: [(kind: Int, text: String)], _ body: (UnsafePointer<cp_query>?, UInt32) -> R) -> R {
+  let copies = queries.map { (kind: Int32($0.kind), text: strdup($0.text)!, length: UInt32($0.text.utf8.count)) }
+  defer { copies.forEach { free($0.text) } }
+  let structs = copies.map { cp_query(kind: $0.kind, text: UnsafePointer($0.text), length: $0.length) }
+  return structs.withUnsafeBufferPointer { body($0.baseAddress, UInt32($0.count)) }
 }

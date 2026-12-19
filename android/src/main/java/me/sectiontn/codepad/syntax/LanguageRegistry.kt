@@ -62,10 +62,18 @@ object LanguageRegistry {
       return null
     }
     val error = arrayOfNulls<String>(1)
-    val injections = if (provider.injections.isBlank()) null else provider.injections.toByteArray(Charsets.UTF_8)
-    val handle = CoreNative.languageLoad(id, provider.languagePointer, provider.highlights.toByteArray(Charsets.UTF_8), injections, error)
+    fun bytes(text: String?) = if (text.isNullOrBlank()) null else text.toByteArray(Charsets.UTF_8)
+    val handle = CoreNative.languageLoad(
+      id,
+      provider.languagePointer,
+      provider.highlights.toByteArray(Charsets.UTF_8),
+      bytes(provider.injections),
+      bytes(provider.indents),
+      bytes(provider.indentTriggers),
+      error,
+    )
     error[0]?.let { Log.w(TAG, it) }
-    // A broken injections query still loads the language, without injections.
+    // A broken injections or indents query still loads the language, without it.
     return if (handle == 0L) null else LoadedLanguage(id, handle).also { byHandle[handle] = it }
   }
 

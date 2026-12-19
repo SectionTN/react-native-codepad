@@ -103,24 +103,7 @@ final class TestHost: @unchecked Sendable {
 
 final class CoreEngineTests: XCTestCase {
   private static func load(_ grammar: String) -> OpaquePointer {
-    let pkg = HostLanguages.packages().first { $0.grammar == grammar }!.id
-    let base = FileManager.default.fileExists(atPath: HostLanguages.languagesDir.appendingPathComponent(pkg).path)
-      ? HostLanguages.languagesDir : HostLanguages.modulesDir
-    let dir = base.appendingPathComponent(pkg).appendingPathComponent("queries").appendingPathComponent(grammar)
-    let highlights = Array((try! String(contentsOf: dir.appendingPathComponent("highlights.scm"), encoding: .utf8)).utf8)
-    let injections = Array(((try? String(contentsOf: dir.appendingPathComponent("injections.scm"), encoding: .utf8)) ?? "").utf8)
-    var error = [CChar](repeating: 0, count: 512)
-    let pointer = UnsafeRawPointer(HostGrammars.language(named: grammar)!)
-    let language = highlights.withUnsafeBufferPointer { h in
-      injections.withUnsafeBufferPointer { i in
-        h.withMemoryRebound(to: CChar.self) { hc in
-          i.withMemoryRebound(to: CChar.self) { ic in
-            cp_language_load(grammar, pointer, hc.baseAddress, UInt32(hc.count), ic.baseAddress, UInt32(ic.count), &error, 512)
-          }
-        }
-      }
-    }
-    return language!
+    HostLanguages.loadCore(HostLanguages.packages().first { $0.grammar == grammar }!.id, grammar)
   }
 
   // Loaded languages are immutable and live for the process.

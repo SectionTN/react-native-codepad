@@ -6,21 +6,14 @@ import XCTest
 
 /// Languages, styles and predicates of the C++ core, driven through its C API.
 final class CoreLanguageTests: XCTestCase {
-  private func load(_ id: String, _ pointer: UnsafeRawPointer?, _ highlights: String, _ injections: String = "")
-    -> (OpaquePointer?, String)
-  {
+  private func load(
+    _ id: String, _ pointer: UnsafeRawPointer?, _ highlights: String, _ injections: String = "",
+    indents: String? = nil
+  ) -> (OpaquePointer?, String) {
     var error = [CChar](repeating: 0, count: 512)
-    let h = Array(highlights.utf8)
-    let i = Array(injections.utf8)
-    let language = h.withUnsafeBufferPointer { hb in
-      i.withUnsafeBufferPointer { ib in
-        hb.withMemoryRebound(to: CChar.self) { hc in
-          ib.withMemoryRebound(to: CChar.self) { ic in
-            cp_language_load(id, pointer, hc.baseAddress, UInt32(hc.count), ic.baseAddress, UInt32(ic.count), &error, 512)
-          }
-        }
-      }
-    }
+    var queries: [(kind: Int, text: String)] = [(CP_QUERY_HIGHLIGHTS, highlights), (CP_QUERY_INJECTIONS, injections)]
+    if let indents { queries.append((CP_QUERY_INDENTS, indents)) }
+    let language = withQueries(queries) { list, count in cp_language_load(id, pointer, list, count, &error, 512) }
     return (language, text(error))
   }
 
@@ -48,16 +41,19 @@ final class CoreLanguageTests: XCTestCase {
     let packages = HostLanguages.packages()
     XCTAssertTrue(packages.contains { $0.grammar == "kv_lite" })
     for (id, grammar) in packages {
-      let dir = (FileManager.default.fileExists(atPath: HostLanguages.languagesDir.appendingPathComponent(id).path)
-        ? HostLanguages.languagesDir : HostLanguages.modulesDir)
-        .appendingPathComponent(id).appendingPathComponent("queries").appendingPathComponent(grammar)
-      let highlights = try String(contentsOf: dir.appendingPathComponent("highlights.scm"), encoding: .utf8)
-      let injections = (try? String(contentsOf: dir.appendingPathComponent("injections.scm"), encoding: .utf8)) ?? ""
       let pointer = try XCTUnwrap(HostGrammars.language(named: grammar))
-      let (language, error) = load(grammar, UnsafeRawPointer(pointer), highlights, injections)
+      var message = [CChar](repeating: 0, count: 512)
+      let language = withQueries(HostLanguages.queries(id, grammar)) { list, count in
+        cp_language_load(grammar, UnsafeRawPointer(pointer), list, count, &message, 512)
+      }
+      let error = text(message)
       XCTAssertNotNil(language, "\(grammar): \(error)")
       XCTAssertEqual(error, "", grammar)
-      if let language { XCTAssertEqual(String(cString: cp_language_id(language)), grammar) }
+      guard let language else { continue }
+      XCTAssertEqual(String(cString: cp_language_id(language)), grammar)
+      let compiled = cp_test_compile_indents(language, &message, 512)
+      XCTAssertEqual(text(message), "", grammar)
+      XCTAssertEqual(compiled, HostLanguages.queries(id, grammar).contains { $0.kind == CP_QUERY_INDENTS } ? 1 : 0, grammar)
     }
   }
 
@@ -78,6 +74,27 @@ final class CoreLanguageTests: XCTestCase {
     XCTAssertNil(language)
     XCTAssertTrue(error.contains("javascript"), error)
     XCTAssertTrue(error.contains("match?"), error)
+  }
+
+  func testBrokenIndentsQueryKeepsTheLanguage() throws {
+    let pointer = try XCTUnwrap(HostGrammars.language(named: "python"))
+    let (language, error) = load(
+      "python", UnsafeRawPointer(pointer), "(comment) @comment", indents: "(no_such_node) @indent.begin")
+    XCTAssertEqual(error, "", "the load only keeps the query")
+    var message = [CChar](repeating: 0, count: 512)
+    XCTAssertEqual(cp_test_compile_indents(try XCTUnwrap(language), &message, 512), 0)
+    XCTAssertTrue(text(message).hasPrefix("python indents"), text(message))
+  }
+
+  func testUnknownQueryKindsAreIgnored() throws {
+    let pointer = try XCTUnwrap(HostGrammars.language(named: "python"))
+    var error = [CChar](repeating: 0, count: 512)
+    let queries: [(kind: Int, text: String)] = [(CP_QUERY_HIGHLIGHTS, "(comment) @comment"), (99, "((("), (-1, "(((")]
+    let language = withQueries(queries) { list, count in
+      cp_language_load("python", UnsafeRawPointer(pointer), list, count, &error, 512)
+    }
+    XCTAssertNotNil(language)
+    XCTAssertEqual(text(error), "")
   }
 
   func testUnknownPredicatePassesLikeTheNativeEngines() throws {

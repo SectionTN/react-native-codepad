@@ -144,20 +144,25 @@ FN(abiRange)(JNIEnv *e, jclass) -> jintArray {
   return out;
 }
 
-// error[0] receives the message: set on failure, and on success when only the injections failed.
+// error[0] receives the message: set on failure, and on success when only the injections or indents failed.
 FN(languageLoad)(JNIEnv *e, jclass, jstring jid, jlong pointer, jbyteArray highlights, jbyteArray injections,
-                 jobjectArray error) -> jlong {
+                 jbyteArray indents, jbyteArray indentTriggers, jobjectArray error) -> jlong {
   const char *id = e->GetStringUTFChars(jid, nullptr);
   if (id == nullptr) return 0;
-  jsize hn = e->GetArrayLength(highlights);
-  jsize in = injections ? e->GetArrayLength(injections) : 0;
-  std::vector<char> h(static_cast<size_t>(hn));
-  std::vector<char> i(static_cast<size_t>(in));
-  e->GetByteArrayRegion(highlights, 0, hn, reinterpret_cast<jbyte *>(h.data()));
-  if (in > 0) e->GetByteArrayRegion(injections, 0, in, reinterpret_cast<jbyte *>(i.data()));
+  jbyteArray arrays[] = {highlights, injections, indents, indentTriggers};
+  const int32_t kinds[] = {CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS};
+  std::vector<char> bytes[4];
+  std::vector<cp_query> queries;
+  for (int k = 0; k < 4; k++) {
+    if (arrays[k] == nullptr) continue;
+    jsize n = e->GetArrayLength(arrays[k]);
+    bytes[k].resize(static_cast<size_t>(n));
+    if (n > 0) e->GetByteArrayRegion(arrays[k], 0, n, reinterpret_cast<jbyte *>(bytes[k].data()));
+    queries.push_back({kinds[k], bytes[k].data(), static_cast<uint32_t>(n)});
+  }
   char message[512] = {0};
-  cp_language *language = cp_language_load(id, ptr<const void>(pointer), h.data(), static_cast<uint32_t>(hn), i.data(),
-                                           static_cast<uint32_t>(in), message, sizeof(message));
+  cp_language *language = cp_language_load(id, ptr<const void>(pointer), queries.data(),
+                                           static_cast<uint32_t>(queries.size()), message, sizeof(message));
   e->ReleaseStringUTFChars(jid, id);
   jstring m = message[0] && error ? java_string(e, message) : nullptr;
   if (m != nullptr) e->SetObjectArrayElement(error, 0, m);

@@ -50,9 +50,19 @@ function fakeModule(loaded: string[]): CoreModule {
     UTF8ToString: (p: number) => strings[p] ?? '',
     _free: () => {},
     _cpw_language_alias: () => {},
-    _cpw_error: () => strings.push('no error') - 1,
-    _cpw_language_load: (id: number) => {
+    _cpw_error: () => strings.push(lastError) - 1,
+    _cpw_language_load: (
+      id: number,
+      _p: number,
+      _s: number,
+      _h: number,
+      _j: number,
+      indents: number,
+      triggers: number,
+    ) => {
       loaded.push(strings[id] as string);
+      lastError = loadWarnings[strings[id] as string] ?? lastError;
+      queries[strings[id] as string] = [strings[indents] as string, strings[triggers] as string];
       return 1;
     },
   } as unknown as CoreModule;
@@ -67,6 +77,10 @@ let manifestText: string;
 let appended: number;
 let warn: jest.SpiedFunction<typeof console.warn>;
 const loaded: string[] = [];
+let queries: Record<string, [string, string]> = {};
+// The core's error for a language, kept after later loads as an older core does.
+let loadWarnings: Record<string, string> = {};
+let lastError = '';
 
 beforeEach(() => {
   jest.resetModules();
@@ -78,6 +92,9 @@ beforeEach(() => {
   manifestText = JSON.stringify(MANIFEST);
   appended = 0;
   loaded.length = 0;
+  queries = {};
+  loadWarnings = {};
+  lastError = '';
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   const g = globalThis as Record<string, unknown>;
   g.fetch = jest.fn(async (url: string) => {
@@ -88,6 +105,8 @@ beforeEach(() => {
       'languages.json': manifestText,
       'html.injections.scm': HTML_INJECTIONS,
       'javascript.injections.scm': JAVASCRIPT_INJECTIONS,
+      'python.indents.scm': '(block) @indent.begin',
+      'python.indent-triggers.txt': 'else\n',
     };
     const body = bodies[file] ?? '';
     return {
@@ -145,6 +164,52 @@ test('loads two languages that inject each other when both start at once', async
   ]);
   await expect(settled(both)).resolves.toEqual([true, true]);
   expect([...loaded].sort()).toEqual(['css', 'html', 'javascript']);
+});
+
+test('passes the indents and trigger files to the core when the manifest lists them', async () => {
+  const manifest = JSON.parse(manifestText);
+  Object.assign(manifest.languages[3], {
+    indents: 'python.indents.scm',
+    indentTriggers: 'python.indent-triggers.txt',
+  });
+  manifestText = JSON.stringify(manifest);
+  const m = await loader.loadCore();
+  await expect(loader.ensureLanguage(m, 'python')).resolves.toBe(true);
+  await expect(loader.ensureLanguage(m, 'css')).resolves.toBe(true);
+  expect(queries.python).toEqual(['(block) @indent.begin', 'else\n']);
+  expect(queries.css).toEqual(['', '']);
+});
+
+test('warns with the core message when a language loads without one of its queries', async () => {
+  const warning = 'python injections: Query error at 1:2. Invalid node type no_such_node';
+  loadWarnings.python = warning;
+  const m = await loader.loadCore();
+  await expect(loader.ensureLanguage(m, 'python')).resolves.toBe(true);
+  expect(warn).toHaveBeenCalledWith(`[codepad] ${warning}`);
+});
+
+test('loads a language whose indents file is missing', async () => {
+  const manifest = JSON.parse(manifestText);
+  Object.assign(manifest.languages[3], {
+    indents: 'python.indents.scm',
+    indentTriggers: 'python.indent-triggers.txt',
+  });
+  manifestText = JSON.stringify(manifest);
+  missing.add('python.indents.scm');
+  missing.add('python.indent-triggers.txt');
+  const m = await loader.loadCore();
+  await expect(loader.ensureLanguage(m, 'python')).resolves.toBe(true);
+  expect(queries.python).toEqual(['', '']);
+  expect(warn).toHaveBeenCalledTimes(2);
+});
+
+// A web core copied by an older CLI keeps its last error after a load that worked.
+test('does not repeat an error an older core kept from another language', async () => {
+  const m = await loader.loadCore();
+  loadWarnings.html = 'html injections: Query error at 1:2. Invalid node type no_such_node';
+  await loader.ensureLanguage(m, 'html');
+  await expect(loader.ensureLanguage(m, 'python')).resolves.toBe(true);
+  expect(warn).toHaveBeenCalledTimes(1);
 });
 
 test('warns once and resolves false when languages.json is a page, not the manifest', async () => {

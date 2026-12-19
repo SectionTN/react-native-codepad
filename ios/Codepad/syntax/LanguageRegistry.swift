@@ -90,25 +90,33 @@ enum LanguageRegistry {
       log.warning("language \(id, privacy: .public) is not installed, falling back to plain text")
       return nil
     }
-    let highlights = Array(provider.highlights.utf8)
-    let injections = provider.injections.allSatisfy { $0.isWhitespace } ? [] : Array(provider.injections.utf8)
+    var texts: [(kind: Int32, text: String)] = [(Int32(CP_QUERY_HIGHLIGHTS), provider.highlights)]
+    for (kind, text) in [
+      (CP_QUERY_INJECTIONS, provider.injections), (CP_QUERY_INDENTS, provider.indents ?? ""),
+      (CP_QUERY_INDENT_TRIGGERS, provider.indentTriggers ?? ""),
+    ] where !text.allSatisfy({ $0.isWhitespace }) {
+      texts.append((Int32(kind), text))
+    }
+    var copies: [UnsafeMutablePointer<CChar>] = []
+    var queries: [cp_query] = []
+    for entry in texts {
+      let bytes = entry.text.utf8.map { CChar(bitPattern: $0) }
+      let copy = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)
+      copy.initialize(from: bytes, count: bytes.count)
+      copies.append(copy)
+      queries.append(cp_query(kind: entry.kind, text: UnsafePointer(copy), length: UInt32(bytes.count)))
+    }
+    defer { for copy in copies { copy.deallocate() } }
     var error = [CChar](repeating: 0, count: 512)
-    let handle = highlights.withUnsafeBufferPointer { h in
-      injections.withUnsafeBufferPointer { i in
-        h.withMemoryRebound(to: CChar.self) { hc in
-          i.withMemoryRebound(to: CChar.self) { ic in
-            cp_language_load(
-              id, provider.languagePointer, hc.baseAddress, UInt32(hc.count), ic.baseAddress, UInt32(ic.count), &error, 512)
-          }
-        }
-      }
+    let handle = queries.withUnsafeBufferPointer { list in
+      cp_language_load(id, provider.languagePointer, list.baseAddress, UInt32(list.count), &error, 512)
     }
     let message = String(decoding: error.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     guard let handle else {
       log.warning("\(message, privacy: .public)")
       return nil
     }
-    // A broken injections query still loads the language, without injections.
+    // A broken injections or indents query still loads the language, without it.
     if !message.isEmpty { log.warning("\(message, privacy: .public)") }
     let language = LoadedLanguage(id: id, handle: handle)
     state.byHandle[handle] = language
