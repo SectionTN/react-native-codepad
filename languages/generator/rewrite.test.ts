@@ -20,6 +20,14 @@ test('rewriteQuery translates lua and vim predicates into match? with escaped re
   );
 });
 
+test('rewriteQuery keeps kind-eq? patterns, which the core evaluates', () => {
+  const src =
+    '((identifier) @x (#kind-eq? @x "identifier"))\n((_) @y (#not-kind-eq? @y "statement_block"))';
+  const { text, dropped } = rewriteQuery(src);
+  assert.equal(dropped.length, 0);
+  assert.equal(text, src);
+});
+
 test('rewriteQuery refuses ancestor predicates in an injections query', () => {
   const src =
     '((code) @injection.content (#has-ancestor? @injection.content document) (#set! injection.language "x"))';

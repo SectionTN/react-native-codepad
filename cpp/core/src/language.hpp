@@ -23,7 +23,7 @@ struct TextView {
 };
 
 struct Predicate {
-  enum class Kind { Eq, Match, AnyOf, Contains, HasParent, HasAncestor, Other };
+  enum class Kind { Eq, Match, AnyOf, Contains, HasParent, HasAncestor, KindEq, Other };
   Kind kind = Kind::Other;
   bool negate = false;
   bool any = false;

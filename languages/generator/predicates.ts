@@ -24,6 +24,8 @@ export const SUPPORTED_PREDICATES = new Set([
   'not-has-ancestor?',
   'has-parent?',
   'not-has-parent?',
+  'kind-eq?',
+  'not-kind-eq?',
 ]);
 
 // The runtime ignores offset! and reads set! only for injection keys.
