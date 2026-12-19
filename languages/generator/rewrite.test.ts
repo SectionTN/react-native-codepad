@@ -20,6 +20,11 @@ test('rewriteQuery translates lua and vim predicates into match? with escaped re
   );
 });
 
+test('rewriteQuery keeps escaped newlines and tabs escaped, since a query string cannot hold a raw one', () => {
+  const { text } = rewriteQuery('((x) @a (#lua-match? @a "^%([^\\n\\t]"))');
+  assert.equal(text, '((x) @a (#match? @a "^\\\\([^\\n\\t]"))');
+});
+
 test('rewriteQuery keeps kind-eq? patterns, which the core evaluates', () => {
   const src =
     '((identifier) @x (#kind-eq? @x "identifier"))\n((_) @y (#not-kind-eq? @y "statement_block"))';
