@@ -58,6 +58,7 @@ final class SyntaxEngine: @unchecked Sendable {
       guard let id else { return nil }
       return LanguageRegistry.resolveInjection(String(cString: id))?.handle
     }
+    h.warn = { _, message in LanguageRegistry.warn(String(cString: message!)) }
     let engine = cp_engine_new(&h, budgetMicros) { ctx, snapshot in
       let unmanaged = Unmanaged<Host>.fromOpaque(ctx!)
       // The final post after close carries no snapshot: the host may go.

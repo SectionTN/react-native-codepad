@@ -19,6 +19,8 @@ struct InjectedTree {
   int32_t end;
   int32_t shift = 0;
   std::vector<int32_t> clip;
+  // The start point in the text and the tree's own start point, so a copy can be caught up like a kept tree.
+  int32_t row = 0, col = 0, base_row = 0, base_col = 0;
 };
 
 }  // namespace codepad
@@ -28,7 +30,8 @@ struct cp_snapshot {
   int32_t revision = 0;
   const cp_language *language = nullptr;
   codepad::Tree tree;
-  std::vector<codepad::InjectedTree> injected;  // sorted by start
+  // Sorted by start, shared with the engine's main-thread catch-up instead of copied.
+  std::shared_ptr<const std::vector<codepad::InjectedTree>> injected = std::make_shared<std::vector<codepad::InjectedTree>>();
   codepad::SharedText text;
   // The attach it was parsed for: a snapshot from before the latest attach is dropped before the host sees it.
   uint64_t epoch = 0;
