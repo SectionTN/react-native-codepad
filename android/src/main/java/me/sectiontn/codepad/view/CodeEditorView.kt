@@ -235,20 +235,13 @@ class CodeEditorView(context: Context) : View(context) {
   private var watchingPage = false
   private var pageRoomSeen: PageRoom? = null
   private var pageShort = false
-  // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
+  // The scroller, its offset and the scroll above it as the last page reveal left them: any scroll ends a short reveal.
   private var pageLeft: View? = null
   private var pageLeftY = 0
-  private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener {
-    keepPageScroll()
-    pageChanged()
-  }
-  // The page scroller, its height and its offset as the last frame, a page reveal or the reader left them.
-  private var pageKept: View? = null
-  private var pageHeightKept = 0
-  private var pageScrollKept = 0
+  private var pageLeftAbove = 0L
+  private val onPageLayout = ViewTreeObserver.OnGlobalLayoutListener { pageChanged() }
   // Before the draw, so the page moves in the frame that shows the caret's new row.
   private val onPagePreDraw = ViewTreeObserver.OnPreDrawListener {
-    keepPageScroll()
     if (revealPending || pageRevealPending) {
       pageRevealPending = false
       revealInPage()
@@ -493,36 +486,40 @@ class CodeEditorView(context: Context) : View(context) {
     pageShort = page.scrollY - before != wanted
     pageLeft = page
     pageLeftY = page.scrollY
-    keep(page)
+    pageLeftAbove = scrollAbove(page)
+  }
+
+  // The scroll of every parent above view, which moves it without a layout.
+  private fun scrollAbove(view: View): Long {
+    var above = 0L
+    var p = view.parent as? View
+    while (p != null) {
+      above += p.scrollY
+      p = p.parent as? View
+    }
+    return above
+  }
+
+  // The rect a ScrollView keeps in view for its focused child on focus and resize: in page mode, the caret's row.
+  override fun getDrawingRect(outRect: Rect) {
+    super.getDrawingRect(outRect)
+    if (!isFocused || isScrollEnabled || !avoidsKeyboard || width == 0) return
+    val head = core.selection.head
+    val line = core.document.lineAt(head)
+    val entry = cache[line] ?: layoutLine(line)
+    val top = viewport.lineTop(line) + entry.layout.rowOf(head - core.document.lineStart(line)) * rowMetrics().rowHeight
+    outRect.top = scrollY + top
+    outRect.bottom = outRect.top + rowMetrics().rowHeight
   }
 
   // The page scroller's band as laid out (scroll above added back) and the keyboard's limit, null with no scroller.
   private fun pageRoomNow(): PageRoom? {
     val page = pageScroller() ?: return null
     page.getLocationInWindow(windowSpot)
-    var above = 0L
-    var p = page.parent as? View
-    while (p != null) {
-      above += p.scrollY
-      p = p.parent as? View
-    }
+    val above = scrollAbove(page)
     val top = windowSpot[1] + above
     val limit = if (keyboardTop == Int.MAX_VALUE) Long.MAX_VALUE / 4 else (keyboardTop - keyboardOffset).toLong()
     return PageRoom(page, top, top + page.height, limit, above)
-  }
-
-  // Undoes the scroll a ScrollView makes to show its whole focused child when its height changes, at layout or draw.
-  private fun keepPageScroll() {
-    val page = pageScroller() ?: return
-    val resized = page === pageKept && page.height != pageHeightKept
-    if (resized && page.scrollY != pageScrollKept) page.scrollTo(page.scrollX, pageScrollKept)
-    keep(page)
-  }
-
-  private fun keep(page: View) {
-    pageKept = page
-    pageHeightKept = page.height
-    pageScrollKept = page.scrollY
   }
 
   // Less room than the last check, both at the current scroll, reveals: scrolling never does, more room only retries.
@@ -530,14 +527,18 @@ class CodeEditorView(context: Context) : View(context) {
     val now = pageRoomNow()
     val seen = pageRoomSeen
     pageRoomSeen = now
-    // A new scroller starts over.
-    val shrank = seen != null && (now == null || (now.scroller === seen.scroller && now.at(now.above) < seen.at(now.above)))
+    // A new scroller is compared by the room each one gave when it was read.
+    val shrank = seen != null &&
+      (now == null || now.at(now.above) < seen.at(if (now.scroller === seen.scroller) now.above else seen.above))
     if (shrank || pageStillShort()) revealInPage()
   }
 
-  // A short reveal tries again on a resize only while the page sits where the reveal left it.
+  // A short reveal tries again only while the page and everything above it sit where the reveal left them.
   private fun pageStillShort(): Boolean {
-    if (pageShort && pageLeft?.let { it.scrollY != pageLeftY } == true) pageShort = false
+    val left = pageLeft
+    if (pageShort && left != null && (pageScroller() !== left || left.scrollY != pageLeftY || scrollAbove(left) != pageLeftAbove)) {
+      pageShort = false
+    }
     return pageShort
   }
 
@@ -557,7 +558,6 @@ class CodeEditorView(context: Context) : View(context) {
     val observer = viewTreeObserver
     if (on) {
       pageRoomSeen = pageRoomNow()
-      pageScroller()?.let { keep(it) }
       observer.addOnGlobalLayoutListener(onPageLayout)
       observer.addOnPreDrawListener(onPagePreDraw)
     } else {
@@ -565,7 +565,6 @@ class CodeEditorView(context: Context) : View(context) {
       pageShort = false
       pageLeft = null
       pageRoomSeen = null
-      pageKept = null
       observer.removeOnGlobalLayoutListener(onPageLayout)
       observer.removeOnPreDrawListener(onPagePreDraw)
     }

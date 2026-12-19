@@ -34,8 +34,9 @@ class PageKeyboardTest {
     sideways: Boolean = false,
     below: Int = 4000,
     framed: Boolean = false,
-    // 1600 px tall and 600 px down an outer ScrollView, scrolled to show it at the top.
+    // innerHeight px tall and 600 px down an outer ScrollView, scrolled to show it at the top.
     nested: Boolean = false,
+    innerHeight: Int = 1600,
     editorHeight: Int = 3200,
   ): ScrollView {
     var page: ScrollView? = null
@@ -59,7 +60,7 @@ class PageKeyboardTest {
       } else if (nested) {
         val outer = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         outer.addView(View(a), LinearLayout.LayoutParams(600, 600))
-        outer.addView(page, LinearLayout.LayoutParams(600, 1600))
+        outer.addView(page, LinearLayout.LayoutParams(600, innerHeight))
         outer.addView(View(a), LinearLayout.LayoutParams(600, 3000))
         a.setContentView(ScrollView(a).apply { addView(outer) })
       } else {
@@ -275,6 +276,83 @@ class PageKeyboardTest {
       }
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       onMain { assertEquals(100, page.scrollY) }
+    }
+  }
+
+  @Test
+  fun anAppScrollAsTheScrollerGrowsStays() {
+    launch().use { s ->
+      val page = page(s, above = 800, framed = true, editorHeight = 1200)
+      val editor = s.editor()
+      fun resize(height: Int) {
+        page.layoutParams = (page.layoutParams as FrameLayout.LayoutParams).apply { this.height = height }
+      }
+      onMain {
+        resize(1000)
+        editor.requestFocus()
+      }
+      awaitFrame()
+      // The app scrolls the page and the page grows in the same frame, with the caret in view.
+      onMain {
+        page.scrollTo(0, 200)
+        resize(1600)
+      }
+      awaitFrame()
+      onMain { assertEquals(200, page.scrollY) }
+    }
+  }
+
+  @Test
+  fun anInnerScrollerThatShrinksIntoThePageShowsTheCaret() {
+    launch().use { s ->
+      // The inner ScrollView fits its editor, so the outer one is the page until the inner one gets shorter.
+      val page = page(s, nested = true, below = 0, innerHeight = ViewGroup.LayoutParams.WRAP_CONTENT)
+      val editor = s.editor()
+      onMain {
+        editor.requestFocus()
+        editor.core.setSelection(0, 0)
+        draw(editor)
+        val (rowTop, rowBottom) = caretRow(editor)
+        val line = ((windowTop(page) + 1000 - rowTop) / (rowBottom - rowTop)).toInt()
+        editor.core.setSelection(text.indexOf("line $line\n"), text.indexOf("line $line\n"))
+        draw(editor)
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() + 100)
+        page.layoutParams = page.layoutParams.apply { height = 600 }
+      }
+      awaitFrame()
+      onMain {
+        val bottom = windowTop(page) + page.height
+        assertTrue("row ends at ${caretRow(editor).second} under a page ending at $bottom", caretRow(editor).second <= bottom + 0.5f)
+      }
+    }
+  }
+
+  @Test
+  fun aShortRevealIsDroppedWhenAScrollerAboveMoves() {
+    launch().use { s ->
+      val page = page(s, nested = true, below = 0)
+      val editor = s.editor()
+      onMain {
+        editor.requestFocus()
+        page.scrollTo(0, page.getChildAt(0).height)
+        editor.core.setSelection(text.length, text.length)
+        draw(editor)
+        // The page sits at its end, so the reveal comes up short.
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() - 100)
+      }
+      awaitFrame()
+      val scrolled = onMain {
+        (page.parent.parent as ScrollView).scrollBy(0, -300)
+        page.scrollY
+      }
+      awaitFrame()
+      // Content grows below the editor, which retries a short reveal while the page sits where the reveal left it.
+      onMain {
+        val column = page.getChildAt(0) as LinearLayout
+        column.addView(View(page.context), LinearLayout.LayoutParams(600, 600))
+      }
+      awaitFrame()
+      onMain { assertEquals(scrolled, page.scrollY) }
     }
   }
 
