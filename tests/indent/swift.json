@@ -1,0 +1,64 @@
+{
+  "grammar": "swift",
+  "source": "nvim-treesitter tests/indent at e289100ff98969e118c702199d88b764ce9e7fdf, Apache-2.0",
+  "tabSize": 2,
+  "insertSpaces": true,
+  "wholeFile": [
+    {
+      "file": "declarations.swift",
+      "xfail": false
+    },
+    {
+      "file": "expressions.swift",
+      "xfail": false
+    },
+    {
+      "file": "statements.swift",
+      "xfail": false
+    }
+  ],
+  "newLine": [
+    {
+      "file": "declarations.swift",
+      "line": 6,
+      "text": "var x = 1",
+      "indent": 2,
+      "xfail": false
+    },
+    {
+      "file": "declarations.swift",
+      "line": 12,
+      "text": "var textInsideInit = true",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "declarations.swift",
+      "line": 19,
+      "text": "var textInsideWillSet = 1",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "declarations.swift",
+      "line": 22,
+      "text": "var textInsideDidSet = 1",
+      "indent": 6,
+      "xfail": false
+    },
+    {
+      "file": "declarations.swift",
+      "line": 27,
+      "text": "var textInsideOverrideFunc",
+      "indent": 4,
+      "xfail": false
+    },
+    {
+      "file": "declarations.swift",
+      "line": 33,
+      "text": "var InsideProtocol: String { get }",
+      "indent": 2,
+      "xfail": false
+    }
+  ]
+}

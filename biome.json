@@ -23,6 +23,7 @@
       "!languages/*/ios",
       "!languages/*/queries",
       "!tests/fixtures/*/src",
+      "!tests/indent",
       "!src/specs/CodeEditorViewConfig.ts",
       "!website/.docusaurus",
       "!website/build"
