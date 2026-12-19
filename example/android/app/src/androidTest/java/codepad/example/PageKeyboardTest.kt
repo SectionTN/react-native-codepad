@@ -280,6 +280,48 @@ class PageKeyboardTest {
   }
 
   @Test
+  fun theScrollerGrowingBackLeavesACaretRowCutByThePageTop() {
+    launch().use { s ->
+      val page = page(s, above = 800, framed = true, editorHeight = 1200)
+      val editor = s.editor()
+      fun resize(height: Int) {
+        page.layoutParams = (page.layoutParams as FrameLayout.LayoutParams).apply { this.height = height }
+      }
+      onMain {
+        // React Native's views draw their own clip, so nothing clips the editor to the page, and a toolbar sits above.
+        page.clipChildren = false
+        (page.parent as ViewGroup).clipChildren = false
+        page.layoutParams = (page.layoutParams as FrameLayout.LayoutParams).apply { topMargin = 300 }
+        resize(1000)
+        editor.requestFocus()
+        editor.core.setSelection(0, 0)
+      }
+      // Lets the scroll the page animates for the focus end.
+      awaitFrame()
+      Thread.sleep(400)
+      awaitFrame()
+      onMain {
+        editor.applyKeyboardTop(windowTop(page) + 1000)
+        // A scroll by hand leaves the top half of the caret's row above the page.
+        val (top, bottom) = caretRow(editor)
+        page.scrollTo(0, page.scrollY + (top - windowTop(page)).toInt() + ((bottom - top) / 2).toInt())
+      }
+      awaitFrame()
+      val scrolled = onMain { page.scrollY }
+      onMain { editor.applyKeyboardTop(Int.MAX_VALUE) }
+      // The avoiding view gives the page its height back over several frames, as the keyboard animation does.
+      for (height in 1100..1600 step 100) {
+        onMain { resize(height) }
+        awaitFrame()
+      }
+      // Lets a scroll the page animated end.
+      Thread.sleep(400)
+      awaitFrame()
+      onMain { assertEquals(scrolled, page.scrollY) }
+    }
+  }
+
+  @Test
   fun anAppScrollAsTheScrollerGrowsStays() {
     launch().use { s ->
       val page = page(s, above = 800, framed = true, editorHeight = 1200)
