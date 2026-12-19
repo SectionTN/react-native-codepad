@@ -9,14 +9,29 @@ final class PageKeyboardTests: XCTestCase {
   private let text = (0..<60).map { "line \($0)" }.joined(separator: "\n")
 
   // The editor 300 pt wide and 1600 pt tall between spacers of above and below pt, in a 300 by 600 page.
-  private func page(above: CGFloat = 0, below: CGFloat = 1000, sideways: Bool = false) -> (UIScrollView, CodeEditorView) {
+  private func page(
+    above: CGFloat = 0, below: CGFloat = 1000, sideways: Bool = false, nested: Bool = false,
+    scroller: UIScrollView = UIScrollView()
+  ) -> (UIScrollView, CodeEditorView) {
     let editor = launch(width: 300, height: 600)
     let window = editor.window!
-    let page = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+    let page = scroller
+    page.frame = CGRect(x: 0, y: 0, width: 300, height: 600)
     // The window can run past the screen, whose safe area would inset the page.
     page.contentInsetAdjustmentBehavior = .never
     let controller = UIViewController()
-    controller.view = page
+    // Nested: the page 300 pt down a 300 by 600 outer scroller, scrolled to show it at the top.
+    if nested {
+      let outer = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+      outer.contentInsetAdjustmentBehavior = .never
+      outer.contentSize = CGSize(width: 300, height: 1500)
+      page.frame.origin.y = 300
+      outer.addSubview(page)
+      outer.contentOffset.y = 300
+      controller.view = outer
+    } else {
+      controller.view = page
+    }
     window.rootViewController = controller
     var holder: UIView = page
     if sideways {
@@ -315,4 +330,85 @@ final class PageKeyboardTests: XCTestCase {
     editor.applyKeyboardTop(keyboard)
     XCTAssertEqual(page.contentOffset.y, scrolled)
   }
+
+  func testAnOuterScrollerMovedByHandLeavesThePage() {
+    let (page, editor) = page(nested: true)
+    editor.focus()
+    caretLow(page, editor)
+    editor.applyKeyboardTop((caretRow(editor).bottom + 50).rounded())
+    let scrolled = page.contentOffset.y
+    // The outer scroller moved by hand takes the row under the keyboard, then a layout leaves the page its size.
+    let outer = page.superview as! UIScrollView
+    outer.contentOffset.y -= 200
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+    page.contentSize.height += 1
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testAnInsetGrowingDuringADragLeavesThePage() {
+    let dragged = DraggedScrollView()
+    let (page, editor) = page(scroller: dragged)
+    editor.focus()
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    // A large title grows back over the caret's row while the reader drags the page down.
+    let scrolled = page.contentOffset.y - 10
+    dragged.held = true
+    page.contentInset.top = 100
+    page.contentOffset.y -= 10
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+    // The drag ends: a later layout compares with the room the drag left.
+    dragged.held = false
+    page.contentSize.height += 1
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testAnInsetGrowingDuringAnAnimatedScrollLeavesThePage() {
+    let (page, editor) = page()
+    editor.focus()
+    editor.core.setSelection(anchor: 0, head: 0)
+    draw(editor)
+    // A status bar tap scrolls the page to its top and the large title grows back over the caret's row on the way.
+    let scrolled = page.contentOffset.y - 10
+    page.contentInset.top = 100
+    page.contentOffset.y -= 10
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+    page.contentSize.height += 1
+    XCTAssertEqual(page.contentOffset.y, scrolled)
+  }
+
+  func testTheKeyboardRisingWhileThePageCoastsShowsTheCaret() {
+    let coasting = DraggedScrollView()
+    let (page, editor) = page(scroller: coasting)
+    editor.focus()
+    caretLow(page, editor)
+    coasting.coasting = true
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
+  func testAShortRevealThatScrollsPartWayTriesAgainWhenThePageGrows() {
+    // The editor ends the page at its end, so the first reveal comes up short.
+    let (page, editor) = page(below: 0)
+    editor.focus()
+    page.contentOffset.y = page.contentSize.height - page.bounds.height
+    editor.core.setSelection(anchor: text.utf16.count, head: text.utf16.count)
+    draw(editor)
+    let keyboard = (caretRow(editor).bottom - 100).rounded()
+    editor.applyKeyboardTop(keyboard)
+    // Content below grows by less than the reveal needs, so the second reveal scrolls part of the way.
+    page.contentSize.height += 50
+    XCTAssertGreaterThan(caretRow(editor).bottom, keyboard, "the row is still covered")
+    page.contentSize.height += 150
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+}
+
+/// A scroller whose drag and deceleration a test turns on and off.
+private final class DraggedScrollView: UIScrollView {
+  var held = false
+  var coasting = false
+  override var isDragging: Bool { held }
+  override var isDecelerating: Bool { coasting }
 }
