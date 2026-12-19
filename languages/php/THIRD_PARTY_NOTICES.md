@@ -28,4 +28,4 @@ SOFTWARE.
 
 ## Queries (nvim-treesitter/nvim-treesitter)
 
-Copyright nvim-treesitter contributors. Licensed under the Apache License, Version 2.0. Query files under queries/ were resolved from the upstream files at e289100ff98969e118c702199d88b764ce9e7fdf and had predicates rewritten by the generator.
+Copyright nvim-treesitter contributors. Licensed under the Apache License, Version 2.0. Query files under queries/ were resolved from the upstream files at e289100ff98969e118c702199d88b764ce9e7fdf. The generator rewrote predicates in highlights.scm, injections.scm and indents.scm. locals.scm is the upstream file.

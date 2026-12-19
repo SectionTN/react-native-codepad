@@ -1,0 +1,7 @@
+)
+case
+default
+}
+(	o	)
+[	o	]
+{	o	}

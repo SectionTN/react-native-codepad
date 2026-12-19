@@ -191,4 +191,18 @@ public final class CPLangYaml: NSObject, CPLanguageProvider {
           (#offset! @injection.content 0 1 0 0))))))
 
 """#
+  public let indents: String = #"""
+[
+  (block_mapping_pair
+    value: (block_node))
+  (block_sequence_item)
+] @indent.begin
+
+(ERROR) @indent.auto
+
+"""#
+  public let indentTriggers: String = #"""
+[	o	]
+{	o	}
+"""#
 }

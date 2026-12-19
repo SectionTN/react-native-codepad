@@ -159,4 +159,13 @@ public final class CPLangMarkdown: NSObject, CPLanguageProvider {
   (#set! injection.language "markdown_inline"))
 
 """#
+  public let indents: String = #"""
+(list_item) @indent.auto
+
+"""#
+  public let indentTriggers: String = #"""
+(	o	)
+<	o	>
+[	o	]
+"""#
 }

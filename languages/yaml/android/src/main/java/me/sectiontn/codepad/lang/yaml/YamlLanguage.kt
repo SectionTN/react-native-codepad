@@ -7,6 +7,8 @@ class YamlLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -197,5 +199,15 @@ class YamlLanguage : LanguageProvider {
           (#set! injection.language "promql")
           (#offset! @injection.content 0 1 0 0))))))
 """
+    private val INDENTS: String = """[
+  (block_mapping_pair
+    value: (block_node))
+  (block_sequence_item)
+] @indent.begin
+
+(ERROR) @indent.auto
+"""
+    private val INDENT_TRIGGERS: String = """[	o	]
+{	o	}"""
   }
 }

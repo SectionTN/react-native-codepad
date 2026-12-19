@@ -53,4 +53,24 @@ public final class CPLangJson: NSObject, CPLanguageProvider {
   (#set! injection.language "comment"))
 
 """#
+  public let indents: String = #"""
+[
+  (object)
+  (array)
+] @indent.begin
+
+[
+  "}"
+  "]"
+] @indent.branch
+
+(comment) @indent.ignore
+
+"""#
+  public let indentTriggers: String = #"""
+]
+}
+[	o	]
+{	o	}
+"""#
 }

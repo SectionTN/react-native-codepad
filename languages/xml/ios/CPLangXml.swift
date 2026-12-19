@@ -241,4 +241,34 @@ public final class CPLangXml: NSObject, CPLanguageProvider {
   (#set! injection.language "sql"))
 
 """#
+  public let indents: String = #"""
+(element) @indent.begin
+
+[
+  (Attribute)
+  (AttlistDecl)
+  (contentspec)
+] @indent.align
+
+(ETag) @indent.branch
+
+(doctypedecl) @indent.ignore
+
+[
+  (Comment)
+  (ERROR)
+] @indent.auto
+
+"""#
+  public let indentTriggers: String = #"""
+</
+>
+(	o	)
+<	o	/>
+<	o	>
+<!	o	>
+</	o	>
+<?	o	?>
+[	o	]
+"""#
 }

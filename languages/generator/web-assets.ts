@@ -15,6 +15,8 @@ export type WebLanguage = {
   symbol: string;
   highlights: string | null;
   injections: string | null;
+  indents: string | null;
+  indentTriggers: string | null;
 };
 
 export type WebManifest = {
@@ -119,18 +121,22 @@ export function copyWebAssets(
         );
       }
       copyFileSync(wasm, path.join(dest, `${grammar}.wasm`));
-      const copyQuery = (kind: string): string | null => {
-        const from = path.join(queries, grammar, `${kind}.scm`);
+      const copyQuery = (kind: string, extension = 'scm'): string | null => {
+        const from = path.join(queries, grammar, `${kind}.${extension}`);
         if (!existsSync(from)) return null;
-        copyFileSync(from, path.join(dest, `${grammar}.${kind}.scm`));
-        return `${grammar}.${kind}.scm`;
+        copyFileSync(from, path.join(dest, `${grammar}.${kind}.${extension}`));
+        return `${grammar}.${kind}.${extension}`;
       };
+      // Packages published before the trigger file carry an indents query the core cannot run.
+      const indents = existsSync(path.join(queries, grammar, 'indent-triggers.txt')) || null;
       languages.push({
         id: grammar,
         wasm: `${grammar}.wasm`,
         symbol: `tree_sitter_${symbol && grammars.length === 1 ? symbol : grammar}`,
         highlights: copyQuery('highlights'),
         injections: copyQuery('injections'),
+        indents: indents && copyQuery('indents'),
+        indentTriggers: indents && copyQuery('indent-triggers', 'txt'),
       });
     }
   }

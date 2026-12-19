@@ -75,7 +75,7 @@ export function runReport(): string {
   for (const lang of manifest.languages) {
     for (const ql of lang.grammars.map((g) => g.name)) {
       let patterns: Pattern[] = [];
-      for (const kind of ['highlights', 'injections'] as const) {
+      for (const kind of ['highlights', 'injections', 'indents'] as const) {
         const text = resolveQuery(ql, kind, read);
         if (text) patterns = patterns.concat(splitPatterns(text));
       }
