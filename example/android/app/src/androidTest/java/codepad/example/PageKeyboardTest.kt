@@ -1,6 +1,7 @@
 package codepad.example
 
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -17,6 +18,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A page-mode editor under avoidKeyboard in a ScrollView, with keyboard tops injected through the tracker's path. */
 @RunWith(AndroidJUnit4::class)
@@ -31,6 +34,9 @@ class PageKeyboardTest {
     sideways: Boolean = false,
     below: Int = 4000,
     framed: Boolean = false,
+    // 1600 px tall and 600 px down an outer ScrollView, scrolled to show it at the top.
+    nested: Boolean = false,
+    editorHeight: Int = 3200,
   ): ScrollView {
     var page: ScrollView? = null
     s.onActivity { a ->
@@ -41,15 +47,21 @@ class PageKeyboardTest {
       if (sideways) {
         column.addView(HorizontalScrollView(a).apply {
             isFillViewport = true
-            addView(editor, FrameLayout.LayoutParams(600, 3200))
+            addView(editor, FrameLayout.LayoutParams(600, editorHeight))
           })
       } else {
-        column.addView(editor, LinearLayout.LayoutParams(600, 3200))
+        column.addView(editor, LinearLayout.LayoutParams(600, editorHeight))
       }
       if (below > 0) column.addView(View(a), LinearLayout.LayoutParams(600, below))
       page = ScrollView(a).apply { addView(column) }
       if (framed) {
         a.setContentView(FrameLayout(a).apply { addView(page, FrameLayout.LayoutParams(600, 1600)) })
+      } else if (nested) {
+        val outer = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(View(a), LinearLayout.LayoutParams(600, 600))
+        outer.addView(page, LinearLayout.LayoutParams(600, 1600))
+        outer.addView(View(a), LinearLayout.LayoutParams(600, 3000))
+        a.setContentView(ScrollView(a).apply { addView(outer) })
       } else {
         a.setContentView(page)
       }
@@ -58,7 +70,19 @@ class PageKeyboardTest {
       editor.setInitialText(text)
     }
     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    if (nested) {
+      s.onActivity { (page!!.parent.parent as ScrollView).scrollTo(0, 600) }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
     return page!!
+  }
+
+  // Lets one frame draw, which runs the window's scroll listeners as a scroll by hand does.
+  private fun awaitFrame() {
+    val drawn = CountDownLatch(1)
+    onMain { Choreographer.getInstance().postFrameCallback { drawn.countDown() } }
+    drawn.await(2, TimeUnit.SECONDS)
+    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
   }
 
   private fun imeShown(view: View): Boolean =
@@ -221,6 +245,56 @@ class PageKeyboardTest {
       }
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       onMain { assertTrue("row ends at ${caretRow(editor).second} over $keyboard", caretRow(editor).second <= keyboard) }
+    }
+  }
+
+  @Test
+  fun theScrollerGrowingBackAsTheKeyboardClosesLeavesThePage() {
+    launch().use { s ->
+      // A 1200 px editor 800 px down a framed page, which an avoiding view has shortened to 1000 px for the keyboard.
+      val page = page(s, above = 800, framed = true, editorHeight = 1200)
+      val editor = s.editor()
+      fun resize(height: Int) {
+        page.layoutParams = (page.layoutParams as FrameLayout.LayoutParams).apply { this.height = height }
+      }
+      onMain {
+        resize(1000)
+        editor.requestFocus()
+      }
+      awaitFrame()
+      onMain {
+        editor.applyKeyboardTop(windowTop(page) + 1000)
+        // A scroll by hand leaves the editor's top inside the page and its bottom below.
+        page.scrollTo(0, 100)
+      }
+      awaitFrame()
+      // The keyboard closes and the avoiding view gives the page its height back.
+      onMain {
+        editor.applyKeyboardTop(Int.MAX_VALUE)
+        resize(1600)
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertEquals(100, page.scrollY) }
+    }
+  }
+
+  @Test
+  fun anOuterScrollerMovedByHandLeavesThePage() {
+    launch().use { s ->
+      val page = page(s, nested = true)
+      val editor = s.editor()
+      val scrolled = onMain {
+        editor.requestFocus()
+        caretLow(page, editor)
+        editor.applyKeyboardTop(caretRow(editor).second.toInt() + 100)
+        // The outer scroller moved by hand takes the row under the keyboard, then a sibling grows by a pixel.
+        (page.parent.parent as ScrollView).scrollBy(0, -300)
+        val spacer = (page.getChildAt(0) as ViewGroup).getChildAt(1)
+        spacer.layoutParams = spacer.layoutParams.apply { height += 1 }
+        page.scrollY
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      onMain { assertEquals(scrolled, page.scrollY) }
     }
   }
 
