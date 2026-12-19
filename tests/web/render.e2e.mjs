@@ -639,6 +639,22 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('with scrollEnabled false in a smoothly scrolling element scrollToLine jumps to the line', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(300), { scrollEnabled: false });
+      const out = await page.evaluate(async () => {
+        const sv = document.getElementById('sv');
+        sv.style.scrollBehavior = 'smooth';
+        window.views.d.scrollToLine(150);
+        const now = sv.scrollTop;
+        await window.codepad.frames(3);
+        return { now, later: sv.scrollTop };
+      });
+      assert.ok(out.now > 0 && out.now === out.later, JSON.stringify(out));
+      await page.close();
+    });
+
     test('with scrollEnabled false the menu hides once its selection scrolls out of the scrolling element', async () => {
       const { page } = await open();
       await scrollingHost(page);
@@ -1036,6 +1052,29 @@ for (const engine of [chromium, webkit]) {
       await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
       const steps = await smoothShortReveal(page, 'sv');
       assert.ok(steps[2] <= 300.5, JSON.stringify(steps));
+      await page.close();
+    });
+
+    test('in page mode a short reveal works in an engine without the instant scroll behavior', async () => {
+      const { page, errors } = await open();
+      // An older engine rejects 'instant' as a scroll behavior, as WebIDL does for any value it doesn't know.
+      await page.evaluate(() => {
+        const reject = (scroll) =>
+          function (options, ...rest) {
+            if (options && options.behavior === 'instant')
+              throw new TypeError('unknown scroll behavior');
+            return scroll.call(this, options, ...rest);
+          };
+        Element.prototype.scrollTo = reject(Element.prototype.scrollTo);
+        Element.prototype.scrollBy = reject(Element.prototype.scrollBy);
+        window.scrollTo = reject(window.scrollTo);
+        window.scrollBy = reject(window.scrollBy);
+      });
+      await scrollingHost(page);
+      await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
+      const steps = await smoothShortReveal(page, 'sv');
+      assert.ok(steps[2] <= 300.5, JSON.stringify(steps));
+      assert.deepEqual(errors, []);
       await page.close();
     });
 

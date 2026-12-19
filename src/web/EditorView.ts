@@ -1269,11 +1269,8 @@ export class EditorView {
       );
     const delta = reveal(Math.max(0, Math.floor(up)), Math.max(0, Math.floor(down)));
     const before = host ? host.scrollTop : window.scrollY;
-    if (delta !== 0) {
-      // Instant under scroll-behavior: smooth too, so the offset read next is where the reveal left the page.
-      if (host) host.scrollTo({ top: host.scrollTop + delta, behavior: 'instant' });
-      else window.scrollBy({ top: delta, behavior: 'instant' });
-    }
+    // Instant under scroll-behavior: smooth too, so the offset read next is where the reveal left the page.
+    if (delta !== 0) scrollPageNow(host, before + delta);
     this.pageLeftY = host ? host.scrollTop : window.scrollY;
     this.pageLeftHost = host;
     this.pageLeftAbove = host ? scrollAbove(host) : 0;
@@ -1397,9 +1394,7 @@ export class EditorView {
       this.scroller.scrollTop = y;
       return;
     }
-    const host = this.pageScroller();
-    if (host) host.scrollTop = y;
-    else window.scrollTo({ top: y });
+    scrollPageNow(this.pageScroller(), y);
   }
 
   // One frame of an animated scrollToLine, eased out cubic as ScrollController.kt.
@@ -2706,6 +2701,18 @@ function crosses(from: number, to: number, view: number): boolean {
 }
 
 // The height a page band leaves the caret's row with the scroll above the scroller at above.
+// Scrolls host (the window when null) to top at once, since an inline !important auto beats any page scroll-behavior.
+function scrollPageNow(host: HTMLElement | null, top: number): void {
+  const style = (host ?? document.documentElement).style;
+  const value = style.getPropertyValue('scroll-behavior');
+  const priority = style.getPropertyPriority('scroll-behavior');
+  style.setProperty('scroll-behavior', 'auto', 'important');
+  if (host) host.scrollTop = top;
+  else window.scrollTo(window.scrollX, top);
+  if (value) style.setProperty('scroll-behavior', value, priority);
+  else style.removeProperty('scroll-behavior');
+}
+
 function roomAt(room: PageRoom, above: number): number {
   return Math.min(room.bottom, room.limit + above) - room.top;
 }
