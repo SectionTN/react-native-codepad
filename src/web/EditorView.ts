@@ -107,6 +107,15 @@ const NO_KEYBOARD = INT32_MAX;
 // How long the insertion handle shows after a tap, as Android.
 const INSERTION_HANDLE_MS = 4000;
 
+// A page scroller, its band as laid out, the lowest window y the caret's row may use, and the scroll above it.
+type PageRoom = {
+  scroller: HTMLElement | null;
+  top: number;
+  bottom: number;
+  limit: number;
+  above: number;
+};
+
 // The browser clipboard, which only a secure origin has.
 function browserClipboard(): Clipboard {
   const c = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
@@ -224,16 +233,16 @@ export class EditorView {
   // The lowest textarea top in view coordinates that the keyboard leaves visible, and whether placeInput holds to it.
   private inputLimit = 0;
   private clampInput = false;
-  // Page mode under avoidKeyboard: the keyboard top of the last reveal, a reveal due in this draw, a room check due,
-  // the room the caret had at the last check, whether the last reveal came up short and the scroll it left, and the
-  // scroller watched.
+  // Page mode under avoidKeyboard: last keyboard top, reveal or room check due, last room, short reveal, scroller.
   private pageKeyboard = NO_KEYBOARD;
   private pageReveal = false;
   private pageCheck = false;
-  private pageRoomSeen = -1;
+  private pageRoomSeen: PageRoom | null = null;
   private pageShort = false;
   private pageLeftY = 0;
   private pageWatched: Element | null = null;
+  // The textarea lost the focus with its window and keeps it as the active element.
+  private windowAway = false;
   private readonly pageResize: ResizeObserver | null;
   // Injection names the engine found no language for, and the ids this view already refreshed after.
   private readonly missed = new Set<string>();
@@ -367,6 +376,17 @@ export class EditorView {
       focusChanged: (focused) => {
         // Chrome blurs the textarea during a long press, and the release focuses it again.
         if (!focused && !this.pointer.holdsTouch) this.hideMenu();
+        // A window or tab switch blurs and focuses the textarea while it stays the active element: one focus session.
+        if (focused) {
+          if (!this.windowAway) this.pageReveal = true;
+          this.windowAway = false;
+        } else if (this.input.focused) {
+          this.windowAway = true;
+        } else {
+          this.windowAway = false;
+          this.pageShort = false;
+          this.pageRoomSeen = null;
+        }
         this.safely(() => (focused ? this.o.onFocus?.(this.input.textarea) : this.o.onBlur?.()));
         this.invalidate();
       },
@@ -1276,17 +1296,33 @@ export class EditorView {
     return { host, top, bottom, up, down };
   }
 
-  // The height the caret's row can show in: the page band down to the keyboard's top raised by keyboardOffset.
-  // Scrolling leaves it alone, -1 outside a focused page-mode editor.
-  private pageRoom(): number {
+  // The page scroller's band as laid out and the keyboard's limit, null outside a focused page-mode editor.
+  private pageRoomNow(): PageRoom | null {
     const o = this.o;
-    if (o.scrollEnabled || !o.avoidKeyboard || !this.input.focused) return -1;
-    const { top, bottom } = this.pageBand();
+    if (o.scrollEnabled || !o.avoidKeyboard || !this.input.focused) return null;
+    const host = this.pageScroller();
+    let top = 0;
+    let bottom = window.innerHeight;
+    let above = 0;
+    if (host) {
+      above = scrollAbove(host);
+      top = host.getBoundingClientRect().top + host.clientTop + above;
+      bottom = top + host.clientHeight;
+    }
     const keyboard =
       this.pageKeyboard === NO_KEYBOARD
-        ? bottom
+        ? Infinity
         : this.pageKeyboard - Math.round(Math.max(0, o.keyboardOffset));
-    return Math.min(bottom, keyboard) - top;
+    return { scroller: host, top, bottom, limit: Math.min(window.innerHeight, keyboard), above };
+  }
+
+  // Less room than the last check left, both at the current scroll so that scrolling never counts. A new scroller starts over.
+  private pageRoomShrank(): boolean {
+    const now = this.pageRoomNow();
+    const seen = this.pageRoomSeen;
+    this.pageRoomSeen = now;
+    if (now === null || seen === null || now.scroller !== seen.scroller) return false;
+    return roomAt(now, now.above) < roomAt(seen, now.above) - 0.5;
   }
 
   // A short reveal tries again only while the page sits where the reveal left it.
@@ -1818,9 +1854,7 @@ export class EditorView {
     if (caretMoved || this.pageReveal || this.pageCheck) {
       // Less room can cover the caret. More room, as when the keyboard closes, leaves the page where it is and only
       // gives a short reveal another try.
-      const room = this.pageRoom();
-      const shrank = room < this.pageRoomSeen - 0.5;
-      this.pageRoomSeen = room;
+      const shrank = this.pageRoomShrank();
       const reveal = caretMoved || this.pageReveal || shrank || this.pageStillShort();
       this.pageReveal = false;
       this.pageCheck = false;
@@ -2013,7 +2047,11 @@ export class EditorView {
       this.placedAt = placedAt;
       this.overlayVersion++;
     }
-    if (o.softWrap && this.layout.textAreaWidth !== before) this.relayout();
+    // Rewrapped lines move the caret, which a page-mode editor shows, as on Android and iOS.
+    if (o.softWrap && this.layout.textAreaWidth !== before) {
+      this.relayout();
+      this.pageReveal = true;
+    }
   }
 
   private measureWidth(): number {
@@ -2628,6 +2666,22 @@ function caretEdge(el: HTMLElement, column: number): { x: number; top: number; h
 
 function crosses(from: number, to: number, view: number): boolean {
   return from > view !== to > view;
+}
+
+// The height a page band leaves the caret's row with the scroll above the scroller at above.
+function roomAt(room: PageRoom, above: number): number {
+  return Math.min(room.bottom, room.limit + above) - room.top;
+}
+
+// The scroll of the elements above el and of the window, which moves el without a layout. Nothing scrolls a fixed box.
+function scrollAbove(el: Element): number {
+  let above = 0;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).position === 'fixed') return above;
+    const parent = node.parentElement;
+    if (parent && parent !== document.scrollingElement) above += parent.scrollTop;
+  }
+  return above + window.scrollY;
 }
 
 const written = new WeakMap<HTMLElement, Record<string, string>>();

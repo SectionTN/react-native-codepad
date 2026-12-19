@@ -746,17 +746,161 @@ for (const engine of [chromium, webkit]) {
       const { page } = await open();
       await scrollingHost(page);
       await pageKeyboard(page);
-      // The caret scrolled out above the scroller by hand, then the keyboard closes with the focus kept.
+      // The row read while drawn, scrolled out above the scroller by hand, then the keyboard closes, focus kept.
+      const row = await caretRow(page, 'd');
+      const before = await hostScroll(page);
       await page.evaluate(async () => {
         document.getElementById('sv').scrollTop += 400;
         await window.codepad.frames(2);
       });
       const scrolled = await hostScroll(page);
-      const row = await caretRow(page, 'd');
       const box = await hostBox(page);
-      assert.ok(row.bottom < box.top, JSON.stringify({ row, box }));
+      assert.ok(
+        row.bottom - (scrolled - before) < box.top,
+        JSON.stringify({ row, box, before, scrolled }),
+      );
       await setKeyboard(page, await page.evaluate(() => innerHeight));
       assert.equal(await hostScroll(page), scrolled);
+      await page.close();
+    });
+
+    test('in page mode focus from the ref shows the caret', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      const box = await hostBox(page);
+      await page.evaluate(async (bottom) => {
+        const v = window.views.d;
+        const top = (line) =>
+          document.querySelector(`#d [data-line="${line}"]`).getBoundingClientRect().top;
+        // The first line drawn below the scroller, inside the window.
+        let line = 0;
+        while (top(line) < bottom + 10) line++;
+        v.apply(() => v.core.setSelection(v.core.lineStart(line), v.core.lineStart(line)));
+        await window.codepad.frames(2);
+        v.focus();
+        await window.codepad.frames(3);
+      }, box.bottom);
+      const row = await caretRow(page, 'd');
+      assert.ok(
+        row.bottom <= box.bottom + 0.5 && row.top >= box.top - 0.5,
+        JSON.stringify({ row, box }),
+      );
+      await page.close();
+    });
+
+    test('in page mode a narrower editor that rewraps its text shows the caret', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      const text = Array.from(
+        { length: 60 },
+        (_, i) => `line ${i} ${'abcdefghij '.repeat(4)}`,
+      ).join('\n');
+      await editor(page, 'd', text, { scrollEnabled: false, avoidKeyboard: true, softWrap: true });
+      await tap(page, 'd', await pointAt(page, 'd', 12, 2));
+      await setKeyboard(page, 300);
+      const before = await hostScroll(page);
+      // Every line above the caret takes two rows, and the scroller keeps its size.
+      await page.evaluate(async () => {
+        document.getElementById('d').style.width = '300px';
+        await window.codepad.frames(3);
+      });
+      const row = await caretRow(page, 'd');
+      assert.ok(
+        (await hostScroll(page)) > before && row.bottom <= 300.5,
+        JSON.stringify({ row, before }),
+      );
+      await page.close();
+    });
+
+    // A page-mode editor clicked on line 2, then its scroller scrolled 400 px by hand. Returns the scroll it left.
+    async function scrolledAwayFromTheCaret(page, options = {}) {
+      await scrollingHost(page);
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true, ...options });
+      await clickAt(page, 'd', 2, 1);
+      await settle(page);
+      return page.evaluate(async () => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop += 400;
+        await window.codepad.frames(2);
+        return sv.scrollTop;
+      });
+    }
+
+    test('in page mode a window switch keeps a page scrolled by hand', async () => {
+      const { page } = await open();
+      const scrolled = await scrolledAwayFromTheCaret(page);
+      assert.ok(
+        await page.evaluate(() => document.activeElement === document.querySelector('#d textarea')),
+      );
+      // Leaving the window blurs the textarea and coming back focuses it, while it stays the active element.
+      await page.evaluate(async () => {
+        const ta = document.querySelector('#d textarea');
+        ta.dispatchEvent(new FocusEvent('blur'));
+        ta.dispatchEvent(new FocusEvent('focus'));
+        await window.codepad.frames(3);
+      });
+      assert.equal(await hostScroll(page), scrolled);
+      await page.close();
+    });
+
+    test('in page mode a narrower editor without soft wrap keeps a page scrolled by hand', async () => {
+      const { page } = await open();
+      const scrolled = await scrolledAwayFromTheCaret(page);
+      await page.evaluate(async () => {
+        document.getElementById('d').style.width = '300px';
+        await window.codepad.frames(3);
+      });
+      assert.equal(await hostScroll(page), scrolled);
+      await page.close();
+    });
+
+    test('in page mode an outer scroller moved by hand stays when the keyboard closes', async () => {
+      const { page } = await open();
+      // The scroller sits 600 px down an outer one, which starts scrolled to show it at the window's top.
+      await page.evaluate(() => {
+        const outer = document.createElement('div');
+        outer.id = 'outer';
+        outer.style.cssText =
+          'position:fixed;left:0;top:0;width:640px;height:100%;overflow-y:auto;';
+        outer.innerHTML =
+          '<div style="height:600px"></div>' +
+          '<div id="sv" style="width:600px;height:400px;overflow-y:auto;border:6px solid gray;">' +
+          '<div style="height:100px"></div><div id="d"></div><div style="height:100px"></div></div>' +
+          '<div style="height:1200px"></div>';
+        document.body.append(outer);
+        outer.scrollTop = 600;
+      });
+      await pageKeyboard(page);
+      const moved = await page.evaluate(async () => {
+        const outer = document.getElementById('outer');
+        const sv = document.getElementById('sv');
+        // The outer scroller moved by hand takes the caret's row under the window's bottom.
+        outer.scrollTop -= 500;
+        await window.codepad.frames(2);
+        return { outer: outer.scrollTop, sv: sv.scrollTop };
+      });
+      await setKeyboard(page, await page.evaluate(() => innerHeight));
+      const after = await page.evaluate(() => ({
+        outer: document.getElementById('outer').scrollTop,
+        sv: document.getElementById('sv').scrollTop,
+      }));
+      assert.ok(moved.sv > 0, JSON.stringify(moved));
+      assert.deepEqual(after, moved);
+      await page.close();
+    });
+
+    test('in page mode the scroller shrinking while the keyboard is up shows the caret again', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      await page.evaluate(async () => {
+        document.getElementById('sv').style.height = '200px';
+        await window.codepad.frames(3);
+      });
+      const box = await hostBox(page);
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= box.bottom + 0.5, JSON.stringify({ row, box }));
       await page.close();
     });
 
