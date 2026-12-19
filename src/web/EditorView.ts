@@ -107,13 +107,14 @@ const NO_KEYBOARD = INT32_MAX;
 // How long the insertion handle shows after a tap, as Android.
 const INSERTION_HANDLE_MS = 4000;
 
-// A page scroller, its band as laid out, the lowest window y the caret's row may use, and the scroll above it.
+// A page scroller, its band as laid out, the lowest window y the caret's row may use, the scroll above it and its own.
 type PageRoom = {
   scroller: HTMLElement | null;
   top: number;
   bottom: number;
   limit: number;
   above: number;
+  offset: number;
 };
 
 // The browser clipboard, which only a secure origin has.
@@ -219,8 +220,8 @@ export class EditorView {
     this.invalidate();
   };
   private readonly onPageEvent = () => this.invalidate();
-  // The window or the page scroller changed size: a page-mode editor checks its caret's room.
-  private readonly onPageResize = () => {
+  // The window or the page scroller changed size, or something scrolled: a page-mode editor checks its caret's room.
+  private readonly onPageChange = () => {
     this.pageCheck = true;
     this.invalidate();
   };
@@ -461,7 +462,7 @@ export class EditorView {
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.invalidate());
     this.resize?.observe(this.scroller);
     this.pageResize =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(this.onPageResize);
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(this.onPageChange);
     document.fonts?.ready.then(() => this.remeasure());
     document.fonts?.addEventListener?.('loadingdone', this.remeasureEvent);
     this.lastSelection = this.core.selection;
@@ -487,6 +488,14 @@ export class EditorView {
     if (before.scrollEnabled !== this.o.scrollEnabled) this.listenToPage(!this.o.scrollEnabled);
     if (before.scrollEnabled !== this.o.scrollEnabled) this.pageReveal = true;
     if (before.keyboardOffset !== this.o.keyboardOffset) this.pageCheck = true;
+    if (
+      before.avoidKeyboard !== this.o.avoidKeyboard ||
+      before.scrollEnabled !== this.o.scrollEnabled
+    ) {
+      // A short reveal belongs to the page mode it started in.
+      this.pageShort = false;
+      this.pageRoomSeen = null;
+    }
     if (before.avoidKeyboard !== this.o.avoidKeyboard) {
       this.offViewport();
       this.offViewport = this.o.avoidKeyboard ? watchViewport(this.onPageEvent) : () => {};
@@ -1261,8 +1270,9 @@ export class EditorView {
     const delta = reveal(Math.max(0, Math.floor(up)), Math.max(0, Math.floor(down)));
     const before = host ? host.scrollTop : window.scrollY;
     if (delta !== 0) {
-      if (host) host.scrollTop += delta;
-      else window.scrollBy(0, delta);
+      // Instant under scroll-behavior: smooth too, so the offset read next is where the reveal left the page.
+      if (host) host.scrollTo({ top: host.scrollTop + delta, behavior: 'instant' });
+      else window.scrollBy({ top: delta, behavior: 'instant' });
     }
     this.pageLeftY = host ? host.scrollTop : window.scrollY;
     this.pageLeftHost = host;
@@ -1318,7 +1328,15 @@ export class EditorView {
       this.pageKeyboard === NO_KEYBOARD
         ? Infinity
         : this.pageKeyboard - Math.round(Math.max(0, o.keyboardOffset));
-    return { scroller: host, top, bottom, limit: Math.min(window.innerHeight, keyboard), above };
+    const offset = host ? host.scrollTop : window.scrollY;
+    return {
+      scroller: host,
+      top,
+      bottom,
+      limit: Math.min(window.innerHeight, keyboard),
+      above,
+      offset,
+    };
   }
 
   // Less room than the last check, both at the current scroll so scrolling never counts, or each as read for a new scroller.
@@ -1327,10 +1345,16 @@ export class EditorView {
     const seen = this.pageRoomSeen;
     this.pageRoomSeen = now;
     if (now === null || seen === null) return false;
-    const same = now.scroller === seen.scroller;
-    const lost = roomAt(seen, same ? now.above : seen.above) - roomAt(now, now.above);
+    if (now.scroller !== seen.scroller)
+      return roomAt(seen, seen.above) - roomAt(now, now.above) > 0.5;
+    // A scroll since the last check owns the band's moves (a sticky scroller stays put): only the keyboard counts.
+    const scrolled =
+      Math.abs(now.above - seen.above) > 0.5 || Math.abs(now.offset - seen.offset) > 0.5;
+    const band = scrolled ? { ...seen, limit: now.limit } : now;
+    const lost = roomAt(seen, now.above) - roomAt(band, now.above);
     // A loss within the tolerance keeps the old room, so small steps still add up.
-    if (same && lost > 0 && lost <= 0.5) this.pageRoomSeen = seen;
+    if (lost > 0 && lost <= 0.5)
+      this.pageRoomSeen = scrolled ? { ...now, limit: seen.limit } : seen;
     return lost > 0.5;
   }
 
@@ -1974,11 +1998,11 @@ export class EditorView {
     if (on === this.listening) return;
     this.listening = on;
     const method = on ? 'addEventListener' : 'removeEventListener';
-    window[method]('scroll', this.onPageEvent, {
+    window[method]('scroll', this.onPageChange, {
       capture: true,
       passive: true,
     } as AddEventListenerOptions);
-    window[method]('resize', this.onPageResize);
+    window[method]('resize', this.onPageChange);
   }
 
   private applyOptions(metrics: boolean): void {
