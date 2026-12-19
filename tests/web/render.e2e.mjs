@@ -972,6 +972,30 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('in page mode a short reveal tries again when a gap gives the scroller room', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop = sv.scrollHeight;
+      });
+      await settle(page);
+      await tap(page, 'd', await pointAt(page, 'd', 58, 2));
+      await setKeyboard(page, 300);
+      // The editor ends the scroller at its end, so the reveal comes up short.
+      const covered = await caretRow(page, 'd');
+      assert.ok(covered.bottom > 300, JSON.stringify(covered));
+      await page.evaluate(async () => {
+        window.views.d.setDecorations([{ kind: 'gap', line: 58, rows: 10 }], -1);
+        await window.codepad.frames(3);
+      });
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= 300.5, JSON.stringify(row));
+      await page.close();
+    });
+
     test('keyboardOffset keeps the caret row that far above the keyboard', async () => {
       const { page } = await open();
       await scrollingHost(page);

@@ -501,7 +501,14 @@ final class CodeEditorView: UIScrollView {
       if let now, now.scroller == seen.scroller {
         // A scroll since the last check owns the band's changes (a large title growing back): only the keyboard counts.
         let band = now.offset != seen.offset || now.above != seen.above ? seen : now
-        shrank = band.room(at: now.above, limit: now.limit) < seen.room(at: now.above) - 0.5
+        let lost: CGFloat = seen.room(at: now.above) - band.room(at: now.above, limit: now.limit)
+        shrank = lost > 0.5
+        // A loss within the tolerance keeps the old room, so small steps still add up.
+        if lost > 0 && !shrank {
+          pageRoomSeen = PageRoom(
+            scroller: seen.scroller, top: seen.top, bottom: seen.bottom, limit: seen.limit, above: now.above,
+            offset: now.offset)
+        }
       } else if let now {
         // A new scroller is compared by the room each one gave when it was read.
         shrank = now.room(at: now.above) < seen.room(at: seen.above) - 0.5

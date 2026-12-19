@@ -424,6 +424,20 @@ final class PageKeyboardTests: XCTestCase {
     XCTAssertEqual(page.contentOffset.y, scrolled)
   }
 
+  func testAKeyboardRisingInSmallStepsShowsTheCaret() {
+    let (page, editor) = page()
+    editor.focus()
+    caretLow(page, editor)
+    // The keyboard's top starts at the row's bottom and rises a fraction of a point at a time.
+    var keyboard = caretRow(editor).bottom
+    editor.applyKeyboardTop(keyboard)
+    for _ in 0..<10 {
+      keyboard -= 0.3
+      editor.applyKeyboardTop(keyboard)
+    }
+    XCTAssertLessThanOrEqual(caretRow(editor).bottom, keyboard + 0.5)
+  }
+
   func testAShortRevealThatScrollsPartWayTriesAgainWhenThePageGrows() {
     // The editor ends the page at its end, so the first reveal comes up short.
     let (page, editor) = page(below: 0)
