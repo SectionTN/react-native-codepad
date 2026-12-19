@@ -143,11 +143,10 @@ final class CodeEditorView: UIScrollView {
   private var contentInsetRight: CGFloat = 0
   private(set) var keyboardInset: CGFloat = 0
   private var keyboardTop: CGFloat = .greatestFiniteMagnitude
-  // Page mode under avoidKeyboard: a reveal due at the end of the next layout, the scrollers above watched, the room
-  // the caret had at the last check, and whether the last reveal left the row short of where it should be.
+  // Page mode under avoidKeyboard: a reveal due after layout, the scrollers watched, the last room, a short reveal.
   private var pageRevealPending = false
   private var pageWatch: [NSKeyValueObservation] = []
-  private var pageRoom: CGFloat = -1
+  private var pageRoomSeen: PageRoom?
   private var pageShort = false
   // The scroller and offset the last page reveal left, so a scroll by hand or by the app ends a short reveal.
   private weak var pageLeft: UIScrollView?
@@ -393,10 +392,12 @@ final class CodeEditorView: UIScrollView {
       Self.int32(down.rounded(.down)))
     let wanted: Int32 = cp_page_reveal_delta(
       top, bottom, visibleTop, visibleBottom, keyboard, offset, Int32.max, Int32.max)
-    pageShort = delta != wanted
+    // The scroll calls the bounds observer, which must not see the last reveal's state.
+    pageShort = false
     if delta != 0 {
       page.setContentOffset(CGPoint(x: page.contentOffset.x, y: page.contentOffset.y + CGFloat(delta)), animated: false)
     }
+    pageShort = delta != wanted
     pageLeft = page
     pageLeftY = page.contentOffset.y
   }
@@ -437,7 +438,7 @@ final class CodeEditorView: UIScrollView {
       pageShort = false
       return
     }
-    pageRoom = currentPageRoom()
+    pageRoomSeen = pageRoomNow()
     let changed: () -> Void = { [weak self] in
       MainActor.assumeIsolated { self?.pageChanged() }
     }
@@ -452,23 +453,49 @@ final class CodeEditorView: UIScrollView {
     }
   }
 
-  // The height the caret's row can show in: the page scroller's visible band, down to the keyboard's top raised by
-  // keyboardOffset while it is up. Scrolling leaves it alone, -1 with no scroller.
-  private func currentPageRoom() -> CGFloat {
-    guard let window, let page = pageScroller() else { return -1 }
+  // The page scroller's band as laid out (scroll above added back) and the keyboard's limit, nil with no scroller.
+  private func pageRoomNow() -> PageRoom? {
+    guard let window, let page = pageScroller() else { return nil }
     let inset: UIEdgeInsets = page.adjustedContentInset
     let band: CGRect = page.convert(page.bounds, to: window)
-    var bottom: CGFloat = band.maxY - inset.bottom
-    if keyboardUp { bottom = min(bottom, keyboardTop - keyboardOffset) }
-    return bottom - (band.minY + inset.top)
+    var above: CGFloat = 0
+    var view = page.superview
+    while let current = view {
+      above += current.bounds.origin.y
+      view = current.superview
+    }
+    let limit: CGFloat = keyboardUp ? keyboardTop - keyboardOffset : .greatestFiniteMagnitude
+    return PageRoom(
+      scroller: ObjectIdentifier(page), top: band.minY + inset.top + above, bottom: band.maxY - inset.bottom + above,
+      limit: limit, above: above, offset: page.contentOffset.y)
   }
 
-  // Less room can cover the caret, so it is shown again. More room, as when the keyboard closes, leaves the page where
-  // it is and only gives a short reveal another try.
+  // A finger on a scroller above: nothing reveals until it lifts, so a keyboard dragged with it never fights it.
+  private func pageHeld() -> Bool {
+    var view = superview
+    while let current = view {
+      if let scroller = current as? UIScrollView, scroller.isDragging { return true }
+      view = current.superview
+    }
+    return false
+  }
+
+  // Less room than the last check, both at the current scroll, reveals: scrolling never does, more room only retries.
   private func pageChanged() {
-    let room = currentPageRoom()
-    let shrank = room < pageRoom - 0.5
-    pageRoom = room
+    let now = pageRoomNow()
+    let seen = pageRoomSeen
+    pageRoomSeen = now
+    if pageHeld() { return }
+    var shrank = false
+    if let seen {
+      if let now {
+        // A scroll since the last check owns the band's changes (a large title growing back): only the keyboard counts.
+        let band = now.offset != seen.offset || now.above != seen.above ? seen : now
+        shrank = now.scroller == seen.scroller && band.room(at: now.above, limit: now.limit) < seen.room(at: now.above) - 0.5
+      } else {
+        shrank = true
+      }
+    }
     if shrank || pageStillShort() { revealInPage() }
   }
 
@@ -1638,4 +1665,17 @@ final class CodeEditorView: UIScrollView {
     let us = Int((elapsed * 1_000_000).rounded())
     DebugSwitch.log.info("{\"call\":\"frame\",\"ms\":\(ms, privacy: .public),\"us\":\(us, privacy: .public)}")
   }
+}
+
+/// A page scroller, its band as laid out, the lowest window y the caret's row may use, the scroll above it and its own.
+private struct PageRoom {
+  let scroller: ObjectIdentifier
+  let top: CGFloat
+  let bottom: CGFloat
+  let limit: CGFloat
+  let above: CGFloat
+  let offset: CGFloat
+
+  /// The height the band leaves the caret's row with the scroll above the scroller at above, under limit.
+  func room(at above: CGFloat, limit: CGFloat? = nil) -> CGFloat { min(bottom, (limit ?? self.limit) + above) - top }
 }
