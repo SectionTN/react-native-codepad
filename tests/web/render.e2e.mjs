@@ -996,6 +996,174 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // A short reveal at the end of a smoothly scrolling page, then a gap too short to clear the keyboard, then one
+    // that clears it: the caret's row bottom after the second gap.
+    async function smoothShortReveal(page, scroller) {
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await page.evaluate((scroller) => {
+        const el = scroller ? document.getElementById(scroller) : document.scrollingElement;
+        el.scrollTop = el.scrollHeight;
+      }, scroller);
+      await settle(page);
+      await page.evaluate((scroller) => {
+        (scroller
+          ? document.getElementById(scroller)
+          : document.documentElement
+        ).style.scrollBehavior = 'smooth';
+      }, scroller);
+      await tap(page, 'd', await pointAt(page, 'd', 58, 2));
+      await setKeyboard(page, 300);
+      const covered = await caretRow(page, 'd');
+      assert.ok(covered.bottom > 300 + 3 * covered.rowHeight, JSON.stringify(covered));
+      const steps = [covered.bottom];
+      for (const rows of [2, 30]) {
+        await page.evaluate(async (rows) => {
+          window.views.d.setDecorations([{ kind: 'gap', line: 58, rows }], -1);
+          await window.codepad.frames(3);
+        }, rows);
+        await page.waitForTimeout(800);
+        steps.push((await caretRow(page, 'd')).bottom);
+      }
+      steps.push(
+        await page.evaluate(() => [scrollY, document.scrollingElement.scrollHeight, innerHeight]),
+      );
+      return steps;
+    }
+
+    test('in page mode a short reveal in a smoothly scrolling scroller tries again when it gets room', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
+      const steps = await smoothShortReveal(page, 'sv');
+      assert.ok(steps[2] <= 300.5, JSON.stringify(steps));
+      await page.close();
+    });
+
+    test('in page mode a short reveal in a smoothly scrolling window tries again when it gets room', async () => {
+      const { page } = await open();
+      await page.evaluate(() => {
+        const d = document.createElement('div');
+        d.id = 'd';
+        d.style.width = '600px';
+        document.body.append(d);
+      });
+      const steps = await smoothShortReveal(page, null);
+      assert.ok(steps[2] <= 300.5, JSON.stringify(steps));
+      await page.close();
+    });
+
+    // The scroller sticks to the top of an outer one that starts with it 100 px down the window.
+    const stickyHost = (page) =>
+      page.evaluate(() => {
+        const outer = document.createElement('div');
+        outer.id = 'outer';
+        outer.style.cssText =
+          'position:fixed;left:0;top:0;width:640px;height:100%;overflow-y:auto;';
+        outer.innerHTML =
+          '<div style="height:600px"></div>' +
+          '<div id="sv" style="position:sticky;top:0;width:600px;height:400px;overflow-y:auto;border:6px solid gray;">' +
+          '<div style="height:100px"></div><div id="d"></div><div style="height:100px"></div></div>' +
+          '<div style="height:1200px"></div>';
+        document.body.append(outer);
+        outer.scrollTop = 500;
+      });
+    const scrolls = (page) =>
+      page.evaluate(() => ({
+        outer: document.getElementById('outer').scrollTop,
+        sv: document.getElementById('sv').scrollTop,
+      }));
+
+    test('in page mode a sticky scroller moved by hand stays when the keyboard gets shorter', async () => {
+      const { page } = await open();
+      await stickyHost(page);
+      await pageKeyboard(page);
+      // The caret's row scrolled above the scroller by hand.
+      await page.evaluate(async () => {
+        document.getElementById('sv').scrollTop += 300;
+        await window.codepad.frames(2);
+      });
+      const { sv } = await scrolls(page);
+      // An outer scroll past the point where the scroller sticks.
+      await page.evaluate(async () => {
+        document.getElementById('outer').scrollTop += 300;
+        await window.codepad.frames(2);
+      });
+      const moved = await scrolls(page);
+      assert.equal(moved.sv, sv);
+      await setKeyboard(page, 320);
+      assert.deepEqual(await scrolls(page), moved);
+      await page.close();
+    });
+
+    test('in page mode a scroller pushed down while it scrolls by hand stays', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await pageKeyboard(page);
+      const before = await hostScroll(page);
+      await page.evaluate(async () => {
+        const sv = document.getElementById('sv');
+        // A header above that grows as the page scrolls pushes the scroller down without resizing it.
+        sv.addEventListener(
+          'scroll',
+          () => {
+            sv.style.top = '100px';
+          },
+          { once: true },
+        );
+        sv.scrollTop += 10;
+        await window.codepad.frames(3);
+      });
+      assert.equal(await hostScroll(page), before + 10);
+      await page.close();
+    });
+
+    test('in page mode the scroller shrinking after an outer scroll shows the caret again', async () => {
+      const { page } = await open();
+      await stickyHost(page);
+      await page.evaluate(() => {
+        document.getElementById('sv').style.position = 'static';
+        document.getElementById('outer').scrollTop = 600;
+      });
+      await pageKeyboard(page);
+      await page.evaluate(async () => {
+        document.getElementById('outer').scrollTop -= 40;
+        await window.codepad.frames(2);
+        document.getElementById('sv').style.height = '150px';
+        await window.codepad.frames(3);
+      });
+      const box = await hostBox(page);
+      const row = await caretRow(page, 'd');
+      assert.ok(row.bottom <= box.bottom + 0.5, JSON.stringify({ row, box }));
+      await page.close();
+    });
+
+    test('in page mode turning avoidKeyboard off and on drops a short reveal', async () => {
+      const { page } = await open();
+      await scrollingHost(page);
+      await page.evaluate(() => document.getElementById('sv').lastElementChild.remove());
+      await editor(page, 'd', lines(60), { scrollEnabled: false, avoidKeyboard: true });
+      await page.evaluate(() => {
+        const sv = document.getElementById('sv');
+        sv.scrollTop = sv.scrollHeight;
+      });
+      await settle(page);
+      await tap(page, 'd', await pointAt(page, 'd', 58, 2));
+      await setKeyboard(page, 300);
+      const before = await hostScroll(page);
+      await page.evaluate(async () => {
+        const v = window.views.d;
+        v.setOptions({ avoidKeyboard: false });
+        await window.codepad.frames(2);
+        // Content grows below the editor while avoidance is off, which leaves the scroller where it is.
+        v.setDecorations([{ kind: 'gap', line: 58, rows: 10 }], -1);
+        await window.codepad.frames(2);
+        v.setOptions({ avoidKeyboard: true });
+        await window.codepad.frames(3);
+      });
+      assert.equal(await hostScroll(page), before);
+      await page.close();
+    });
+
     test('keyboardOffset keeps the caret row that far above the keyboard', async () => {
       const { page } = await open();
       await scrollingHost(page);
