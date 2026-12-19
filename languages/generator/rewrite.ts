@@ -2,8 +2,17 @@ import { type Dropped, dropReason } from './drops.ts';
 import { isLuaMatch, isVimMatch, luaPatternToRegex, vimRegexToRegex } from './predicates.ts';
 import { type Pattern, splitPatterns, tokenize } from './scm.ts';
 
+const QUERY_ESCAPES: Record<string, string> = {
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\0': '\\0',
+};
+
+// Tree-sitter refuses a raw line break inside a query string, so control characters go back to their escapes.
 function queryString(value: string): string {
-  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"${escaped.replace(/[\n\r\t\0]/g, (c) => QUERY_ESCAPES[c] ?? c)}"`;
 }
 
 function renamed(name: string): string {
