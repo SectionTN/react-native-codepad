@@ -7,6 +7,8 @@ class JsonLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -59,5 +61,21 @@ class JsonLanguage : LanguageProvider {
     private val INJECTIONS: String = """((comment) @injection.content
   (#set! injection.language "comment"))
 """
+    private val INDENTS: String = """[
+  (object)
+  (array)
+] @indent.begin
+
+[
+  "}"
+  "]"
+] @indent.branch
+
+(comment) @indent.ignore
+"""
+    private val INDENT_TRIGGERS: String = """]
+}
+[	o	]
+{	o	}"""
   }
 }

@@ -7,6 +7,8 @@ class CssLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -128,5 +130,21 @@ class CssLanguage : LanguageProvider {
     private val INJECTIONS: String = """((comment) @injection.content
   (#set! injection.language "comment"))
 """
+    private val INDENTS: String = """[
+  (block)
+  (declaration)
+] @indent.begin
+
+(block
+  "}" @indent.branch)
+
+"}" @indent.dedent
+
+(comment) @indent.ignore
+"""
+    private val INDENT_TRIGGERS: String = """}
+(	o	)
+[	o	]
+{	o	}"""
   }
 }

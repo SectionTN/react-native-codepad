@@ -9,6 +9,7 @@ import { languagesDir, loadManifest, repoRoot } from './manifest.ts';
 import { checkoutReader, collectQueryLangs, QUERY_KINDS, resolveQuery } from './queries.ts';
 import { runReport } from './report.ts';
 import { rewriteQuery } from './rewrite.ts';
+import { indentTokens } from './triggers.ts';
 
 function gen(ids: string[]): void {
   const manifest = loadManifest();
@@ -42,7 +43,7 @@ function gen(ids: string[]): void {
     for (const keep of ['android', 'ios', 'queries', 'src', 'grammar']) {
       rmSync(path.join(outDir, keep), { recursive: true, force: true });
     }
-    const { grammarDir, license } = fetchGrammar(entry, abi, outDir);
+    const { grammarDir, license, grammarJson } = fetchGrammar(entry, abi, outDir);
     const queries: Record<string, GrammarQueries> = {};
     let droppedTotal = 0;
     for (const g of entry.grammars) {
@@ -55,7 +56,7 @@ function gen(ids: string[]): void {
       for (const kind of QUERY_KINDS) {
         const resolved = resolveQuery(g.name, kind, read);
         if (resolved == null) continue;
-        if (kind === 'highlights' || kind === 'injections') {
+        if (kind !== 'locals') {
           const { text, dropped } = rewriteQuery(resolved, { injections: kind === 'injections' });
           droppedTotal += dropped.length;
           for (const d of dropped) {
@@ -65,6 +66,14 @@ function gen(ids: string[]): void {
         } else {
           q[kind] = resolved;
         }
+      }
+      if (q.indents != null) {
+        if (!grammarJson[g.name]) {
+          process.stderr.write(
+            `warning: ${entry.id}/${g.name}: no src/grammar.json, trigger tokens come from the indents query only\n`,
+          );
+        }
+        q.indentTriggers = indentTokens(q.indents, grammarJson[g.name] ?? null).join('\n');
       }
       queries[g.name] = q;
     }

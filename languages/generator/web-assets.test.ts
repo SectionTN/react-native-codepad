@@ -24,10 +24,14 @@ function fakeApp(): { app: string; core: string; out: string } {
   write(path.join(mod('lang-a'), 'web/a.wasm'), 'a');
   write(path.join(mod('lang-a'), 'queries/a/highlights.scm'), '(x) @a');
   write(path.join(mod('lang-a'), 'queries/a/injections.scm'), '(y) @injection.content');
+  write(path.join(mod('lang-a'), 'queries/a/indents.scm'), '(z) @indent.begin');
+  write(path.join(mod('lang-a'), 'queries/a/indent-triggers.txt'), 'end\n');
   write(path.join(mod('lang-b'), 'package.json'), JSON.stringify({ name: 'lang-b', codepad: {} }));
   for (const g of ['b', 'b_inline']) {
     write(path.join(mod('lang-b'), `web/${g}.wasm`), g);
     write(path.join(mod('lang-b'), `queries/${g}/highlights.scm`), `(${g}) @b`);
+    // As 0.2.0 published it: a raw query with predicates the core cannot run, and no trigger file.
+    write(path.join(mod('lang-b'), `queries/${g}/indents.scm`), '((z) @a (#lua-match? @a "z"))');
   }
   write(path.join(mod('lodash'), 'package.json'), JSON.stringify({ name: 'lodash' }));
   return { app, core, out: path.join(dir, 'public') };
@@ -49,6 +53,8 @@ test('copies the core and each language with its queries', () => {
         symbol: 'tree_sitter_a',
         highlights: 'a.highlights.scm',
         injections: 'a.injections.scm',
+        indents: 'a.indents.scm',
+        indentTriggers: 'a.indent-triggers.txt',
       },
       {
         id: 'b',
@@ -56,6 +62,8 @@ test('copies the core and each language with its queries', () => {
         symbol: 'tree_sitter_b',
         highlights: 'b.highlights.scm',
         injections: null,
+        indents: null,
+        indentTriggers: null,
       },
       {
         id: 'b_inline',
@@ -63,12 +71,15 @@ test('copies the core and each language with its queries', () => {
         symbol: 'tree_sitter_b_inline',
         highlights: 'b_inline.highlights.scm',
         injections: null,
+        indents: null,
+        indentTriggers: null,
       },
     ],
   });
   assert.deepEqual(JSON.parse(readFileSync(path.join(dest, 'languages.json'), 'utf8')), manifest);
   assert.equal(readFileSync(path.join(dest, 'b_inline.wasm'), 'utf8'), 'b_inline');
   assert.equal(readFileSync(path.join(dest, 'a.injections.scm'), 'utf8'), '(y) @injection.content');
+  assert.equal(readFileSync(path.join(dest, 'a.indent-triggers.txt'), 'utf8'), 'end\n');
 });
 
 test('throws naming a package without its wasm', () => {

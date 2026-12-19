@@ -7,6 +7,8 @@ class SqlLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -481,5 +483,43 @@ class SqlLanguage : LanguageProvider {
 ((marginalia) @injection.content
   (#set! injection.language "comment"))
 """
+    private val INDENTS: String = """[
+  (select)
+  (cte)
+  (column_definitions)
+  (case)
+  (subquery)
+  (insert)
+  (when_clause)
+] @indent.begin
+
+(block
+  (keyword_begin)) @indent.begin
+
+(column_definitions
+  ")" @indent.branch)
+
+(subquery
+  ")" @indent.branch)
+
+(cte
+  ")" @indent.branch)
+
+[
+  (keyword_end)
+  (keyword_values)
+  (keyword_into)
+] @indent.branch
+
+(keyword_end) @indent.end
+"""
+    private val INDENT_TRIGGERS: String = """)
+end	i
+into	i
+values	i
+(	o	)
+[	o	]
+keyword_begin	oi	end
+keyword_case	oi	end"""
   }
 }

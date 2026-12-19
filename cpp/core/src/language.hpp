@@ -106,5 +106,5 @@ struct cp_language {
   std::unique_ptr<codepad::CompiledQuery> highlights;
   std::unique_ptr<codepad::CompiledQuery> injections;
   mutable codepad::LazyQuery indents;
-  std::vector<codepad::triggers::Trigger> indent_triggers;
+  codepad::triggers::Set indent_tokens;
 };
