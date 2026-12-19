@@ -9,6 +9,7 @@ import { copyTree, parserAbi, readAbiRange } from './grammar-files.ts';
 import { languageSymbol } from './host.ts';
 import { parseInherits } from './queries.ts';
 import { rewriteQuery } from './rewrite.ts';
+import { type GrammarJson, indentTriggers } from './triggers.ts';
 import { grammarImportsOutside } from './wasm-imports.ts';
 
 /** A grammar folder, an id or an output folder the command refuses, with the reason for the user. */
@@ -76,6 +77,8 @@ export type CustomResult = {
   npmName: string;
   outDir: string;
   webSkipped: string | null;
+  // What the package was built without, for the command to print.
+  warnings: string[];
 };
 
 function fail(message: string): never {
@@ -240,6 +243,7 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     webSkipped = 'react-native-codepad has no web core build (lib/web).';
   }
   const injectionsFile = path.join(grammarDir, 'queries/injections.scm');
+  const indentsFile = path.join(grammarDir, 'queries/indents.scm');
   const queries: GrammarQueries = {
     highlights: customQuery(highlightsFile, 'queries/highlights.scm', false),
     injections: existsSync(injectionsFile)
@@ -248,6 +252,28 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     locals: null,
     indents: null,
   };
+  const warnings: string[] = [];
+  if (existsSync(indentsFile)) {
+    // Another editor's query may be there, and the language works without it.
+    try {
+      queries.indents = customQuery(indentsFile, 'queries/indents.scm', false);
+    } catch (e) {
+      if (!(e instanceof CustomLanguageError)) throw e;
+      warnings.push(`${e.message}\nThe package is built without indentation rules.`);
+    }
+  }
+  if (queries.indents != null) {
+    const file = path.join(src, 'grammar.json');
+    const json = readJson(file);
+    const grammarJson = json?.rules ? (json as unknown as GrammarJson) : null;
+    if (!grammarJson) {
+      const why = existsSync(file)
+        ? 'src/grammar.json is not a tree-sitter grammar'
+        : 'no src/grammar.json';
+      warnings.push(`${why}, trigger tokens come from the indents query only`);
+    }
+    queries.indentTriggers = indentTriggers(queries.indents, grammarJson).join('\n');
+  }
 
   const npmName = opts.name ?? `codepad-lang-${id}`;
   const outDir = path.resolve(cwd, opts.outDir ?? path.join('modules', `codepad-lang-${id}`));
@@ -298,7 +324,7 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
   if (allowed && !webSkipped) {
     webSkipped = buildWeb(grammarDir, outDir, id, allowed, opts.buildWasm ?? treeSitterWasm);
   }
-  return { id, npmName, outDir, webSkipped };
+  return { id, npmName, outDir, webSkipped, warnings };
 }
 
 // The C functions the web core exports to grammars, written by cpp/web/build.sh.

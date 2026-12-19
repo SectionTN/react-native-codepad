@@ -53,6 +53,7 @@ test('emits a private package from the fixture', () => {
     npmName: 'codepad-lang-kv_lite',
     outDir: out,
     webSkipped: null,
+    warnings: [],
   });
   const pkg = json(out, 'package.json');
   assert.equal(pkg.name, 'codepad-lang-kv_lite');
@@ -91,7 +92,13 @@ test('--id and --name rename the package, not the C entry point', () => {
     id: 'kv',
     name: '@acme/kv',
   });
-  assert.deepEqual(r, { id: 'kv', npmName: '@acme/kv', outDir: out, webSkipped: null });
+  assert.deepEqual(r, {
+    id: 'kv',
+    npmName: '@acme/kv',
+    outDir: out,
+    webSkipped: null,
+    warnings: [],
+  });
   assert.equal(json(out, 'package.json').name, '@acme/kv');
   assert.match(read(out, 'ios/CPLangKv.swift'), /tree_sitter_kv_lite\(\)/);
   assert.match(read(out, 'ios/CPLangKv.swift'), /public let id: String = "kv"/);
@@ -256,6 +263,69 @@ test('stops on a pattern it would drop, and on inherits', () => {
       emitCustomLanguage({ web: false, grammarDir: inherits, outDir: path.join(temp(), 'pkg') }),
     /inherits/,
   );
+});
+
+test('carries the indents query and the trigger set its grammar gives', () => {
+  const out = path.join(temp(), 'pkg');
+  const r = emitCustomLanguage({ web: false, grammarDir: FIXTURE, outDir: out });
+  assert.deepEqual(r.warnings, []);
+  const kotlin = read(
+    out,
+    'android/src/main/java/me/sectiontn/codepad/lang/kv_lite/KvLiteLanguage.kt',
+  );
+  assert.match(kotlin, /override val indents: String\? = INDENTS/);
+  assert.match(read(out, 'ios/CPLangKvLite.swift'), /public let indentTriggers: String = /);
+  assert.match(read(out, 'queries/kv_lite/indents.scm'), /@indent\.begin/);
+  assert.equal(read(out, 'queries/kv_lite/indent-triggers.txt'), 'end\n');
+});
+
+// The query names the rule only, so its closing keyword has to come from the grammar.
+test('reads the closing keywords of a rule from src/grammar.json', () => {
+  const dir = fixtureCopy();
+  writeFileSync(path.join(dir, 'queries/indents.scm'), '(group) @indent.branch\n');
+  const out = path.join(temp(), 'pkg');
+  emitCustomLanguage({ web: false, grammarDir: dir, outDir: out });
+  assert.match(read(out, 'queries/kv_lite/indent-triggers.txt'), /^end$/m);
+});
+
+// Folders that built before the command read indents.scm may hold one written for another editor.
+test('builds without an indents query it cannot run, and says why', () => {
+  const cases: [string, RegExp][] = [
+    ['; inherits: ecma\n(group) @indent.begin\n', /queries\/indents\.scm uses "; inherits:"/],
+    ['((group) @indent.begin (#not-same-line? @indent.begin "x"))\n', /not-same-line\?/],
+  ];
+  for (const [source, reason] of cases) {
+    const dir = fixtureCopy();
+    writeFileSync(path.join(dir, 'queries/indents.scm'), source);
+    const out = path.join(temp(), 'pkg');
+    const r = emitCustomLanguage({ web: false, grammarDir: dir, outDir: out });
+    assert.equal(r.warnings.length, 1);
+    assert.match(r.warnings[0] as string, reason);
+    assert.equal(existsSync(path.join(out, 'queries/kv_lite/indents.scm')), false);
+    assert.equal(existsSync(path.join(out, 'queries/kv_lite/indent-triggers.txt')), false);
+  }
+});
+
+test('warns when src/grammar.json is not a grammar', () => {
+  for (const text of ['{}', '{ "rules": ']) {
+    const dir = fixtureCopy();
+    writeFileSync(path.join(dir, 'src/grammar.json'), text);
+    const r = emitCustomLanguage({ web: false, grammarDir: dir, outDir: path.join(temp(), 'pkg') });
+    assert.deepEqual(r.warnings, [
+      'src/grammar.json is not a tree-sitter grammar, trigger tokens come from the indents query only',
+    ]);
+  }
+});
+
+test('warns when the grammar has no src/grammar.json to read closing keywords from', () => {
+  const bare = fixtureCopy();
+  rmSync(path.join(bare, 'src/grammar.json'));
+  const out = path.join(temp(), 'pkg');
+  const r = emitCustomLanguage({ web: false, grammarDir: bare, outDir: out });
+  assert.deepEqual(r.warnings, [
+    'no src/grammar.json, trigger tokens come from the indents query only',
+  ]);
+  assert.equal(read(out, 'queries/kv_lite/indent-triggers.txt'), 'end\n');
 });
 
 test('refuses an output folder it did not generate', () => {

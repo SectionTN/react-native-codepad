@@ -7,6 +7,8 @@ class KvLiteLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val indents: String? = INDENTS
+  override val indentTriggers: String? = INDENT_TRIGGERS
 
   private external fun nativeLanguage(): Long
 
@@ -26,7 +28,15 @@ class KvLiteLanguage : LanguageProvider {
 (boolean) @boolean
 
 (comment) @comment
+
+["begin" "end"] @keyword
 """
     private val INJECTIONS: String = """"""
+    private val INDENTS: String = """(group) @indent.begin
+
+(group
+  "end" @indent.branch)
+"""
+    private val INDENT_TRIGGERS: String = """end"""
   }
 }
