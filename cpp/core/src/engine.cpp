@@ -849,10 +849,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
   // code around the line still reads with an error.
   void finish(IndentTree &out, const Document &doc, int32_t line, std::vector<int32_t> ranges, int64_t cap) {
     TSNode root = ts_tree_root_node(out.tree.get());
-    if (!unfinished(root, doc, line)) return;
+    if (cap < 0 || !unfinished(root, doc, line)) return;
     out.broken = true;
     std::u16string closing = closers(*out.language, root, doc, line);
-    if (closing.empty() || cap < 0) return;
+    if (closing.empty()) return;
     auto text = std::make_unique<Document>(doc);
     uint32_t at = doc.line_end(line);
     Document::Pending p = text->prepare(at, at, closing);

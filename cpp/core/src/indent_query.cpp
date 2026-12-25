@@ -92,6 +92,21 @@ std::pair<TSNode, bool> find_delimiter(const Context &cx, TSNode node, const std
 
 bool is_null(TSNode n) { return ts_node_is_null(n); }
 
+// Closing brackets and words of line, past its first token, that end code opened on a line above.
+int32_t closed_on(const Context &cx, int32_t line) {
+  std::u16string text = line_text(cx.doc, line);
+  int32_t count = 0;
+  for (uint32_t col = leading(text) + 1; col < text.size(); col++) {
+    TSNode token = cx.at(line, col);
+    if (is_null(token) || cx.col(ts_node_start_byte(token)) != static_cast<int32_t>(col)) continue;
+    TSNode block = ts_node_parent(token);
+    if (is_null(block) || ts_node_is_named(token) || ts_node_child_count(token) > 0) continue;
+    TSNode last = ts_node_child(block, ts_node_child_count(block) - 1);
+    if (last.id == token.id && cx.row(ts_node_start_byte(block)) < line) count++;
+  }
+  return count;
+}
+
 // -1 when every line above is blank.
 int32_t previous_text_line(const Document &doc, int32_t line) {
   int32_t above = line - 1;
@@ -127,10 +142,22 @@ std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tr
     // Vim keeps the line for a negative answer.
     return target.columns < 0 ? std::nullopt : std::optional(target.columns);
   }
+  // After a return, the last line of the text, Neovim goes back to column 0 however deep the return was. It ends one
+  // block, and each closer after it on its line one more.
+  if (target.outside && reference.levels > 1) {
+    int32_t closed = closed_on(Context{doc, ts_tree_root_node(tree)}, above);
+    target.levels = std::max(target.levels, reference.levels - 1 - closed);
+  }
   int32_t indent = measure(doc, above, tab);
   int32_t inside = indent - (reference.columns - reference.levels * tab);
   int32_t unit = reference.levels > 0 && inside > 0 && inside % reference.levels == 0 ? inside / reference.levels : tab;
   return std::max(indent + (target.levels - reference.levels) * unit, 0);
+}
+
+bool enclosed(const TSTree *tree, const Document &doc, int32_t line) {
+  Context cx{doc, ts_tree_root_node(tree)};
+  TSNode node = cx.at(line, 0);
+  return !is_null(node) && node.id != cx.root.id;
 }
 
 std::u16string whitespace(int32_t columns, const Settings &settings) {
@@ -188,6 +215,8 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
     }
   }
 
+  // The line comes after everything in the text.
+  bool outside = false;
   // The start node, as nvim picks it.
   TSNode node{};
   std::u16string target = line_text(doc, line);
@@ -205,7 +234,10 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
           if (!before.empty()) node = cx.at(reference, indent_cols + static_cast<uint32_t>(before.size()) - 1);
         }
       }
-      if (!is_null(node) && q.has(kEnd, node)) node = cx.at(line, leading(target));
+      if (!is_null(node) && q.has(kEnd, node)) {
+        node = cx.at(line, leading(target));
+        outside = is_null(node) || node.id == cx.root.id;
+      }
     }
   } else {
     node = cx.at(line, leading(target));
@@ -307,7 +339,7 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
     if (processed) processed_rows.insert(srow);
     node = ts_node_parent(node);
   }
-  return {Result::Kind::Relative, indent, levels};
+  return {Result::Kind::Relative, indent, levels, outside};
 }
 
 }  // namespace codepad::indent

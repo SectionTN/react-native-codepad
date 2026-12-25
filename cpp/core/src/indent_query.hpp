@@ -18,6 +18,8 @@ struct Result {
   int32_t columns = 0;
   // Relative only: the net begin, branch and dedent steps, so columns is the injection base plus levels units.
   int32_t levels = 0;
+  // Relative only: a blank line after the end of a block, with nothing around it but the text.
+  bool outside = false;
 };
 
 // nvim-treesitter get_indent for one line on a current tree, in columns. Relative counts from the root, or from
@@ -30,6 +32,8 @@ int32_t measure(const Document &doc, int32_t line, int32_t tab_size);
 // has no answer. A file indented by another unit than tab_size keeps its own.
 std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
                                    const Settings &settings);
+// True when a node smaller than the whole text holds the start of line.
+bool enclosed(const TSTree *tree, const Document &doc, int32_t line);
 // Leading whitespace that wide: spaces, or tabs and the spaces left over.
 std::u16string whitespace(int32_t columns, const Settings &settings);
 

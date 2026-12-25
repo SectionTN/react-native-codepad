@@ -22,12 +22,20 @@ bool open_ended(TSNode node, uint32_t end) {
   uint32_t count = ts_node_child_count(node);
   if (count == 0 || !ts_node_has_error(node)) return false;
   TSNode last = ts_node_child(node, count - 1);
-  return ts_node_is_missing(last) && ts_node_start_byte(last) <= end;
+  if (ts_node_is_missing(last)) return ts_node_start_byte(last) <= end;
+  if (ts_node_end_byte(node) > end) return false;
+  // A made up token the grammar hides, HTML's end of an element for one, only shows as an error no child has.
+  for (uint32_t i = 0; i < count; i++) {
+    if (ts_node_has_error(ts_node_child(node, i))) return false;
+  }
+  return true;
 }
 
-// The last token that starts before end, comments and missing tokens skipped, or a null node.
-TSNode last_token(TSNode node, uint32_t end) {
+// The nodes from the root down to the last token that starts before end, comments and missing tokens skipped.
+std::vector<TSNode> last_token(TSNode root, uint32_t end) {
+  std::vector<TSNode> path{root};
   for (;;) {
+    TSNode node = path.back();
     TSNode next{};
     for (auto i = static_cast<int32_t>(ts_node_child_count(node)) - 1; i >= 0; i--) {
       TSNode child = ts_node_child(node, static_cast<uint32_t>(i));
@@ -38,9 +46,8 @@ TSNode last_token(TSNode node, uint32_t end) {
       next = child;
       break;
     }
-    if (ts_node_is_null(next)) return {};
-    if (ts_node_child_count(next) == 0) return next;
-    node = next;
+    if (ts_node_is_null(next)) return path;
+    path.push_back(next);
   }
 }
 
@@ -86,23 +93,38 @@ struct Closers {
     }
   }
 
-  void visit(TSNode node) {
-    bool loose = open_ended(node, end);
-    uint32_t count = ts_node_child_count(node);
-    for (uint32_t i = 0; i < count; i++) {
-      TSNode child = ts_node_child(node, i);
-      if (ts_node_start_byte(child) >= end) return;
-      if (ts_node_is_missing(child)) continue;
-      if (loose && ts_node_child_count(child) == 0) {
-        token(child, i + 1 < count ? ts_node_child(node, i + 1) : TSNode{});
-      } else if (loose && (is(child, "start_tag") || is(child, "jsx_opening_element") || is(child, "STag"))) {
-        TSNode name = ts_node_named_child(child, 0);
-        bool named = !ts_node_is_null(name) && !is(name, "jsx_attribute");
-        open.push_back({u"</" + (named ? text_of(name, doc) : u"") + u">", {}, false});
-      } else if (ts_node_has_error(child)) {
-        visit(child);
+  // In document order without recursion, since code can nest as deep as its author likes.
+  void walk(TSNode root) {
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    std::vector<bool> loose{open_ended(root, end)};
+    bool more = ts_tree_cursor_goto_first_child(&cursor);
+    while (more) {
+      TSNode node = ts_tree_cursor_current_node(&cursor);
+      if (ts_node_start_byte(node) >= end) break;
+      if (!visit(node, loose.back()) || !ts_tree_cursor_goto_first_child(&cursor)) {
+        while (!(more = ts_tree_cursor_goto_next_sibling(&cursor)) && ts_tree_cursor_goto_parent(&cursor)) loose.pop_back();
+        continue;
       }
+      loose.push_back(open_ended(node, end));
     }
+    ts_tree_cursor_delete(&cursor);
+  }
+
+  // True when something under node may still be open.
+  bool visit(TSNode node, bool loose) {
+    if (ts_node_is_missing(node)) return false;
+    if (!loose) return ts_node_has_error(node);
+    if (ts_node_child_count(node) == 0) {
+      token(node, ts_node_next_sibling(node));
+      return false;
+    }
+    if (is(node, "start_tag") || is(node, "jsx_opening_element") || is(node, "STag")) {
+      TSNode name = ts_node_named_child(node, 0);
+      bool named = !ts_node_is_null(name) && !is(name, "jsx_attribute");
+      open.push_back({u"</" + (named ? text_of(name, doc) : u"") + u">", {}, false});
+      return false;
+    }
+    return ts_node_has_error(node);
   }
 };
 
@@ -111,15 +133,13 @@ struct Closers {
 bool unfinished(TSNode root, const Document &doc, int32_t line) {
   if (!ts_node_has_error(root)) return false;
   uint32_t end = bytes(doc.line_end(line));
-  for (TSNode n = last_token(root, end); !ts_node_is_null(n); n = ts_node_parent(n)) {
-    if (open_ended(n, end)) return true;
-  }
-  return false;
+  std::vector<TSNode> path = last_token(root, end);
+  return std::any_of(path.begin(), path.end(), [end](TSNode n) { return open_ended(n, end); });
 }
 
 std::u16string closers(const cp_language &language, TSNode root, const Document &doc, int32_t line) {
   Closers c{language, doc, bytes(doc.line_end(line)), {}};
-  c.visit(root);
+  c.walk(root);
   std::u16string out;
   for (auto it = c.open.rbegin(); it != c.open.rend(); ++it) out += u"\n" + it->close;
   return out;

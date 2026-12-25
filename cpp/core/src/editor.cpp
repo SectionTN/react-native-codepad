@@ -9,6 +9,7 @@
 #include "indent_query.hpp"
 #include "language.hpp"
 #include "movement.hpp"
+#include "unicode.hpp"
 
 namespace codepad {
 namespace {
@@ -28,6 +29,14 @@ std::atomic<int64_t> indent_cap{kIndentParseCapMicros};
 #else
 constexpr int64_t indent_cap = kIndentParseCapMicros;
 #endif
+
+bool blank(const Document &doc, int32_t line) {
+  uint32_t end = doc.line_end(line);
+  for (uint32_t i = doc.line_start(line); i < end; i++) {
+    if (!unicode::is_white_space(doc.unit_at(i))) return false;
+  }
+  return true;
+}
 
 Selection mapped(Selection s, const Change &c) { return {map_offset(s.anchor, c), map_offset(s.head, c)}; }
 
@@ -232,6 +241,11 @@ void Editor::indent_from_grammar(int32_t first, int32_t last) {
   indent_stats_.parses += tree.parsed ? 1 : 0;
   indent_stats_.overruns += tree.over ? 1 : 0;
   indent_stats_.micros += tree.micros;
+  // The caret left a blank line at an indent of its own, a Python block closed by hand for one. Nothing around the line
+  // says better.
+  bool kept = first > 0 && blank(doc, first - 1) && tree.language &&
+              !indent::enclosed(tree.tree.get(), tree.finished ? *tree.finished : doc, first);
+  if (kept) tree.language = nullptr;
   std::vector<std::optional<int32_t>> columns;
   for (int32_t line = first; line <= last; line++) {
     const Document &text = tree.finished ? *tree.finished : doc;
