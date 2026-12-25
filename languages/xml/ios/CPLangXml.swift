@@ -263,5 +263,12 @@ public final class CPLangXml: NSObject, CPLanguageProvider {
   public let indentTriggers: String = #"""
 </
 >
+(	o	)
+<	o	/>
+<	o	>
+<!	o	>
+</	o	>
+<?	o	?>
+[	o	]
 """#
 }

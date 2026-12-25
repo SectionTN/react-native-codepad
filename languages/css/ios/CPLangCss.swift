@@ -138,5 +138,8 @@ public final class CPLangCss: NSObject, CPLanguageProvider {
 """#
   public let indentTriggers: String = #"""
 }
+(	o	)
+[	o	]
+{	o	}
 """#
 }

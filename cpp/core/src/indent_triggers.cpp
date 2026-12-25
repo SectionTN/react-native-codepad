@@ -4,8 +4,8 @@
 
 namespace codepad::triggers {
 
-std::vector<Trigger> parse(std::string_view text) {
-  std::vector<Trigger> out;
+Set parse(std::string_view text) {
+  Set out;
   size_t start = 0;
   while (start < text.size()) {
     size_t end = text.find('\n', start);
@@ -13,10 +13,19 @@ std::vector<Trigger> parse(std::string_view text) {
     std::string_view line = text.substr(start, end - start);
     start = end + 1;
     if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-    bool ignore_case = line.size() > 2 && line.substr(line.size() - 2) == "\ti";
-    if (ignore_case) line.remove_suffix(2);
-    if (line.empty()) continue;
-    out.push_back({utf8_to_utf16(line), ignore_case});
+    std::string_view columns[3];
+    for (std::string_view &column : columns) {
+      size_t tab = line.find('\t');
+      column = line.substr(0, tab);
+      line = tab == std::string_view::npos ? std::string_view() : line.substr(tab + 1);
+    }
+    auto [token, flag, close] = columns;
+    if (token.empty()) continue;
+    if (flag.empty() || flag == "i") {
+      out.triggers.push_back({utf8_to_utf16(token), flag == "i"});
+    } else if (flag == "o" && !close.empty()) {
+      out.pairs.push_back({std::string(token), utf8_to_utf16(close)});
+    }
   }
   return out;
 }

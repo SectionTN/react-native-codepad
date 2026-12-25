@@ -142,6 +142,9 @@ class CssLanguage : LanguageProvider {
 
 (comment) @indent.ignore
 """
-    private val INDENT_TRIGGERS: String = """}"""
+    private val INDENT_TRIGGERS: String = """}
+(	o	)
+[	o	]
+{	o	}"""
   }
 }

@@ -3,8 +3,11 @@
 #include <tree_sitter/api.h>
 
 #include <cstdint>
+#include <optional>
+#include <string>
 
 #include "document.hpp"
+#include "indenter.hpp"
 #include "language.hpp"
 
 namespace codepad::indent {
@@ -23,5 +26,11 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
                int32_t unit_columns, int32_t tab_size);
 // The leading whitespace of a line in columns, a tab reaching the next multiple of tab_size.
 int32_t measure(const Document &doc, int32_t line, int32_t tab_size);
+// The new indent of line in columns, relative to the last line above it that is not blank, or nullopt when the grammar
+// has no answer. A file indented by another unit than tab_size keeps its own.
+std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
+                                   const Settings &settings);
+// Leading whitespace that wide: spaces, or tabs and the spaces left over.
+std::u16string whitespace(int32_t columns, const Settings &settings);
 
 }  // namespace codepad::indent

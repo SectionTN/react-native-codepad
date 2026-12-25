@@ -164,6 +164,8 @@ public final class CPLangMarkdown: NSObject, CPLanguageProvider {
 
 """#
   public let indentTriggers: String = #"""
-
+(	o	)
+<	o	>
+[	o	]
 """#
 }

@@ -74,6 +74,8 @@ class JsonLanguage : LanguageProvider {
 (comment) @indent.ignore
 """
     private val INDENT_TRIGGERS: String = """]
-}"""
+}
+[	o	]
+{	o	}"""
   }
 }

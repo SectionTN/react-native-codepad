@@ -493,6 +493,11 @@ class SwiftLanguage : LanguageProvider {
 ]
 if
 init
-}"""
+}
+(	o	)
+<	o	>
+[	o	]
+\(	o	)
+{	o	}"""
   }
 }

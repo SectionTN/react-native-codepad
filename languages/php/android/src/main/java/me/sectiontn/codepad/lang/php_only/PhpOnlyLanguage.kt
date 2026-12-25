@@ -613,6 +613,10 @@ class PhpOnlyLanguage : LanguageProvider {
 ;
 ]
 return	i
-}"""
+}
+#[	o	]
+(	o	)
+[	o	]
+{	o	}"""
   }
 }

@@ -593,6 +593,11 @@ class CLanguage : LanguageProvider {
 else
 if
 {
-}"""
+}
+(	o	)
+<	o	>
+[	o	]
+[[	o	]]
+{	o	}"""
   }
 }

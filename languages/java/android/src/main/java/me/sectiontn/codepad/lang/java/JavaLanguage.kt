@@ -429,6 +429,11 @@ class JavaLanguage : LanguageProvider {
 [
 ]
 {
-}"""
+}
+(	o	)
+<	o	>
+[	o	]
+\{	o	}
+{	o	}"""
   }
 }

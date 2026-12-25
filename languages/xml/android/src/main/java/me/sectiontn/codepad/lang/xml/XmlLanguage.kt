@@ -267,6 +267,13 @@ class XmlLanguage : LanguageProvider {
 ] @indent.auto
 """
     private val INDENT_TRIGGERS: String = """</
->"""
+>
+(	o	)
+<	o	/>
+<	o	>
+<!	o	>
+</	o	>
+<?	o	?>
+[	o	]"""
   }
 }

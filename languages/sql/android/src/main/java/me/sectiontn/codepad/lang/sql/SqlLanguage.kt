@@ -516,6 +516,11 @@ class SqlLanguage : LanguageProvider {
     private val INDENT_TRIGGERS: String = """)
 end	i
 into	i
-values	i"""
+values	i
+(	o	)
+[	o	]
+keyword_atomic	o	end
+keyword_begin	o	end
+keyword_case	o	end"""
   }
 }

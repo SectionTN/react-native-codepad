@@ -312,6 +312,10 @@ class HtmlLanguage : LanguageProvider {
 """
     private val INDENT_TRIGGERS: String = """/>
 </
->"""
+>
+<	o	/>
+<	o	>
+<!	o	>
+</	o	>"""
   }
 }

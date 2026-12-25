@@ -777,5 +777,9 @@ public final class CPLangRust: NSObject, CPLanguageProvider {
 where
 {
 }
+(	o	)
+<	o	>
+[	o	]
+{	o	}
 """#
 }

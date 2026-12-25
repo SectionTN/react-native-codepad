@@ -19,14 +19,14 @@ enum Capture { kAuto, kBegin, kEnd, kDedent, kBranch, kIgnore, kAlign, kZero, kC
 constexpr const char *kCaptureNames[] = {"indent.auto",   "indent.begin",  "indent.end",   "indent.dedent",
                                          "indent.branch", "indent.ignore", "indent.align", "indent.zero"};
 
-using Settings = std::unordered_map<std::string, std::string>;
+using Properties = std::unordered_map<std::string, std::string>;
 
 // Captured node to the last pattern that captured it, per capture name, as nvim's get_indents.
 struct Captures {
   const CompiledQuery &query;
   std::unordered_map<const void *, uint32_t> of[kCaptureCount];
   bool has(Capture c, TSNode n) const { return of[c].count(n.id) > 0; }
-  const Settings *settings(Capture c, TSNode n) const {
+  const Properties *settings(Capture c, TSNode n) const {
     auto it = of[c].find(n.id);
     return it == of[c].end() ? nullptr : &query.settings(it->second);
   }
@@ -92,17 +92,51 @@ std::pair<TSNode, bool> find_delimiter(const Context &cx, TSNode node, const std
 
 bool is_null(TSNode n) { return ts_node_is_null(n); }
 
+// -1 when every line above is blank.
+int32_t previous_text_line(const Document &doc, int32_t line) {
+  int32_t above = line - 1;
+  while (above >= 0 && trim(line_text(doc, above)).empty()) above--;
+  return above;
+}
+
+// Columns text takes from the line start, a tab reaching the next multiple of tab_size.
+int32_t width(std::u16string_view text, int32_t tab_size) {
+  int32_t columns = 0;
+  for (char16_t c : text) columns += c == u'\t' ? tab_size - columns % tab_size : 1;
+  return columns;
+}
+
 }  // namespace
 
 int32_t measure(const Document &doc, int32_t line, int32_t tab_size) {
   std::u16string text = line_text(doc, line);
-  int32_t columns = 0;
-  for (char16_t c : text) {
-    if (c == u' ') columns++;
-    else if (c == u'\t') columns += tab_size - columns % tab_size;
-    else break;
+  size_t n = 0;
+  while (n < text.size() && (text[n] == u' ' || text[n] == u'\t')) n++;
+  return width(std::u16string_view(text).substr(0, n), tab_size);
+}
+
+std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
+                                   const Settings &settings) {
+  int32_t tab = settings.tab_size;
+  Result target = compute(language, tree, doc, line, tab, tab);
+  if (target.kind == Result::Kind::Keep) return std::nullopt;
+  if (target.kind == Result::Kind::Absolute) return std::max(target.columns, 0);
+  int32_t above = previous_text_line(doc, line);
+  Result reference = above < 0 ? Result{} : compute(language, tree, doc, above, tab, tab);
+  if (reference.kind != Result::Kind::Relative) {
+    // Vim keeps the line for a negative answer.
+    return target.columns < 0 ? std::nullopt : std::optional(target.columns);
   }
-  return columns;
+  int32_t indent = measure(doc, above, tab);
+  int32_t inside = indent - (reference.columns - reference.levels * tab);
+  int32_t unit = reference.levels > 0 && inside > 0 && inside % reference.levels == 0 ? inside / reference.levels : tab;
+  return std::max(indent + (target.levels - reference.levels) * unit, 0);
+}
+
+std::u16string whitespace(int32_t columns, const Settings &settings) {
+  if (settings.insert_spaces) return std::u16string(static_cast<size_t>(columns), u' ');
+  return std::u16string(static_cast<size_t>(columns / settings.tab_size), u'\t') +
+         std::u16string(static_cast<size_t>(columns % settings.tab_size), u' ');
 }
 
 Result compute(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
@@ -110,8 +144,7 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
   const CompiledQuery *query = language.indents.get();
   if (!query || !tree) return {};
   Context cx{doc, ts_tree_root_node(tree)};
-  int32_t reference = line - 1;
-  while (reference >= 0 && trim(line_text(doc, reference)).empty()) reference--;
+  int32_t reference = previous_text_line(doc, line);
 
   // One query pass over the reference line through the target line: every ancestor of the walk meets it.
   Captures q{*query, {}};
@@ -207,7 +240,7 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
       TSNode parent = ts_node_parent(node);
       in_error = !is_null(parent) && ts_node_has_error(parent);
     }
-    const Settings *begin_settings = q.settings(kBegin, node);
+    const Properties *begin_settings = q.settings(kBegin, node);
     if (should_process && begin_settings &&
         (srow != erow || in_error || begin_settings->count("indent.immediate")) &&
         (srow != line || begin_settings->count("indent.start_at_same_line"))) {
@@ -227,7 +260,7 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
         }
       }
     }
-    const Settings *align = q.settings(kAlign, node);
+    const Properties *align = q.settings(kAlign, node);
     if (should_process && align && (srow != erow || in_error) && srow != line) {
       auto value = [align](const char *key) -> const std::string * {
         auto it = align->find(key);
@@ -240,7 +273,9 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
       bool absolute = false;
       if (!is_null(open.first)) {
         int32_t open_row = cx.row(ts_node_start_byte(open.first));
-        int32_t open_col = cx.col(ts_node_start_byte(open.first));
+        auto open_unit = static_cast<size_t>(cx.col(ts_node_start_byte(open.first)));
+        // Neovim counts a tab as one column here. The indent it returns is in screen columns.
+        int32_t open_col = width(std::u16string_view(line_text(doc, open_row)).substr(0, open_unit), tab_size);
         bool has_close = !is_null(close.first);
         int32_t close_row = has_close ? cx.row(ts_node_start_byte(close.first)) : -1;
         if (open.second) {

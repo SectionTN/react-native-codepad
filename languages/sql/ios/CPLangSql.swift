@@ -512,5 +512,10 @@ public final class CPLangSql: NSObject, CPLanguageProvider {
 end	i
 into	i
 values	i
+(	o	)
+[	o	]
+keyword_atomic	o	end
+keyword_begin	o	end
+keyword_case	o	end
 """#
 }

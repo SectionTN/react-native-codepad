@@ -24,6 +24,15 @@ void engine_edit(Engine &engine, uint64_t epoch, const Change &change, cp_point 
 struct IndentTree {
   const cp_language *language = nullptr;
   Tree tree;
+  // The text the tree is of when it had to be finished first: the same lines down to the one asked for, then what closes
+  // the blocks still open there.
+  std::unique_ptr<Document> finished;
+  // The code around the line is broken, and finishing it did not help.
+  bool broken = false;
+  // A parse ran, for that long, and went over its cap.
+  bool parsed = false;
+  bool over = false;
+  int64_t micros = 0;
 };
 // Main thread. The smallest of the latest snapshot's trees that contains offset, brought up to the current text
 // by replaying the edits since and one parse capped at cap_micros (0: no cap, -1: always over the cap).

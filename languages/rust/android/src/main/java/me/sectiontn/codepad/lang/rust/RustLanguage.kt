@@ -781,6 +781,10 @@ class RustLanguage : LanguageProvider {
 ]
 where
 {
-}"""
+}
+(	o	)
+<	o	>
+[	o	]
+{	o	}"""
   }
 }

@@ -356,5 +356,8 @@ public final class CPLangGo: NSObject, CPLanguageProvider {
   public let indentTriggers: String = #"""
 )
 }
+(	o	)
+[	o	]
+{	o	}
 """#
 }

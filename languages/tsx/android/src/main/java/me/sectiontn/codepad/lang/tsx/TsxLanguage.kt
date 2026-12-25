@@ -1168,6 +1168,12 @@ class TsxLanguage : LanguageProvider {
 >
 ]
 {
-}"""
+}
+${'$'}{	o	}
+(	o	)
+<	o	>
+</	o	>
+[	o	]
+{	o	}"""
   }
 }

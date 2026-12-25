@@ -70,5 +70,7 @@ public final class CPLangJson: NSObject, CPLanguageProvider {
   public let indentTriggers: String = #"""
 ]
 }
+[	o	]
+{	o	}
 """#
 }

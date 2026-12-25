@@ -39,7 +39,8 @@ class Editor {
   Change replace(uint32_t start, uint32_t end, std::u16string_view text, int32_t origin, bool typing, bool caret_after);
   void set_text(std::u16string_view text, bool keep_history);
   void insert(std::u16string_view text, int32_t origin);
-  // One code point at a time, through auto close and auto indent.
+  // One code point at a time, through auto close and auto indent. A text with one line break indents the new line from
+  // the grammar, one with several keeps the indents it comes with.
   void type(std::u16string_view text);
   // True when undo or redo did something.
   bool command(int32_t command);
@@ -75,13 +76,17 @@ class Editor {
   int32_t replace_all(std::u16string_view text);
   bool accept_matches(int32_t revision, const int32_t *pairs, uint32_t count, bool limited);
   std::shared_ptr<const Search> search_query() const { return search_ ? search_->search : nullptr; }
+  const cp_indent_stats &indent_stats() const { return indent_stats_; }
 
  private:
   void ensure_matches();
   void select_match(int32_t index);
 
   void type_unit(std::u16string_view unit);
-  void newline();
+  void newline(bool grammar);
+  // Gives lines [first, last] the indent the grammar computes for them, in one parse. The caret follows the first one.
+  void indent_from_grammar(int32_t first, int32_t last);
+  void set_line_indent(int32_t line, int32_t columns);
   void tab();
   void indent();
   void outdent();
@@ -109,6 +114,7 @@ class Editor {
   std::optional<SearchSession> search_;
   std::shared_ptr<Engine> engine_;
   uint64_t epoch_ = 0;
+  cp_indent_stats indent_stats_{};
   std::shared_ptr<Layout> layout_;
 };
 

@@ -425,5 +425,10 @@ public final class CPLangJava: NSObject, CPLanguageProvider {
 ]
 {
 }
+(	o	)
+<	o	>
+[	o	]
+\{	o	}
+{	o	}
 """#
 }

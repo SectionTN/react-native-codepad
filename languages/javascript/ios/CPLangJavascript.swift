@@ -973,5 +973,12 @@ public final class CPLangJavascript: NSObject, CPLanguageProvider {
 ]
 {
 }
+${	o	}
+(	o	)
+<	o	/>
+<	o	>
+</	o	>
+[	o	]
+{	o	}
 """#
 }

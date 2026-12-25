@@ -1164,5 +1164,11 @@ public final class CPLangTsx: NSObject, CPLanguageProvider {
 ]
 {
 }
+${	o	}
+(	o	)
+<	o	>
+</	o	>
+[	o	]
+{	o	}
 """#
 }

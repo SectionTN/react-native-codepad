@@ -291,7 +291,7 @@ extern "C" cp_language *cp_language_load(const char *id, const void *ts_language
     if (!language->injections) write_error(error, error_cap, message);
   }
   language->indents.set(texts[CP_QUERY_INDENTS], name + " indents");
-  language->indent_triggers = codepad::triggers::parse(texts[CP_QUERY_INDENT_TRIGGERS]);
+  language->indent_tokens = codepad::triggers::parse(texts[CP_QUERY_INDENT_TRIGGERS]);
   return language;
 }
 

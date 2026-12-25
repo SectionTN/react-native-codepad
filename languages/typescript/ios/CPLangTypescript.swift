@@ -960,5 +960,11 @@ public final class CPLangTypescript: NSObject, CPLanguageProvider {
 ]
 {
 }
+${	o	}
+(	o	)
+<	o	>
+</	o	>
+[	o	]
+{	o	}
 """#
 }

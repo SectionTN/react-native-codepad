@@ -169,6 +169,8 @@ class MarkdownLanguage : LanguageProvider {
 """
     private val INDENTS: String = """(list_item) @indent.auto
 """
-    private val INDENT_TRIGGERS: String = """"""
+    private val INDENT_TRIGGERS: String = """(	o	)
+<	o	>
+[	o	]"""
   }
 }

@@ -619,5 +619,9 @@ public final class CPLangPhp: NSObject, CPLanguageProvider {
 ]
 return	i
 }
+#[	o	]
+(	o	)
+[	o	]
+{	o	}
 """#
 }

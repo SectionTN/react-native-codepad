@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "autoclose.hpp"
+#include "indent_query.hpp"
+#include "language.hpp"
 #include "movement.hpp"
 
 namespace codepad {
@@ -18,6 +20,14 @@ int32_t map_offset(int32_t offset, const Change &c) {
   if (offset >= static_cast<int32_t>(c.end())) return static_cast<int32_t>(offset + c.delta());
   return static_cast<int32_t>(c.new_end());
 }
+
+// A catch-up parse over this leaves the new line to the copied indent, so Enter never holds a frame.
+constexpr int64_t kIndentParseCapMicros = 4000;
+#ifdef CODEPAD_TEST_HOOKS
+std::atomic<int64_t> indent_cap{kIndentParseCapMicros};
+#else
+constexpr int64_t indent_cap = kIndentParseCapMicros;
+#endif
 
 Selection mapped(Selection s, const Change &c) { return {map_offset(s.anchor, c), map_offset(s.head, c)}; }
 
@@ -152,22 +162,23 @@ void Editor::insert(std::u16string_view text, int32_t origin) {
 }
 
 void Editor::type(std::u16string_view text) {
+  bool grammar = std::count(text.begin(), text.end(), u'\n') == 1;
   size_t i = 0;
   while (i < text.size()) {
     size_t n = 1;
     if (text[i] >= 0xD800 && text[i] <= 0xDBFF && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
       n = 2;
     }
-    type_unit(text.substr(i, n));
+    if (text[i] == u'\n') {
+      newline(grammar);
+    } else {
+      type_unit(text.substr(i, n));
+    }
     i += n;
   }
 }
 
 void Editor::type_unit(std::u16string_view unit) {
-  if (unit == u"\n") {
-    newline();
-    return;
-  }
   Selection s = selection();
   auto lo = static_cast<uint32_t>(s.min());
   auto hi = static_cast<uint32_t>(s.max());
@@ -199,13 +210,50 @@ void Editor::type_unit(std::u16string_view unit) {
   replace(lo, hi, unit, CP_ORIGIN_INPUT, true, true);
 }
 
-void Editor::newline() {
+void Editor::newline(bool grammar) {
   Selection s = selection();
   auto start = static_cast<uint32_t>(s.min());
   indenter::Newline nl = indenter::newline(doc, start, static_cast<uint32_t>(s.max()), settings);
+  undo_.begin_group(s);
   replace(start, static_cast<uint32_t>(s.max()), nl.text, CP_ORIGIN_INPUT, false, false);
   move_selection(Selection::caret(static_cast<int32_t>(start + nl.caret_offset)), true);
-  undo_.amend_selection_after(selection());
+  if (grammar && settings.auto_indent) {
+    // A second line break moved the closer of a bracket pair to a line of its own.
+    int32_t line = doc.line_at(start) + 1;
+    indent_from_grammar(line, line + (std::count(nl.text.begin(), nl.text.end(), u'\n') > 1 ? 1 : 0));
+  }
+  undo_.end_group(selection());
+  sync_history();
+}
+
+void Editor::indent_from_grammar(int32_t first, int32_t last) {
+  if (!engine_) return;
+  IndentTree tree = engine_indent_tree(*engine_, doc, doc.line_start(first), indent_cap);
+  indent_stats_.parses += tree.parsed ? 1 : 0;
+  indent_stats_.overruns += tree.over ? 1 : 0;
+  indent_stats_.micros += tree.micros;
+  std::vector<std::optional<int32_t>> columns;
+  for (int32_t line = first; line <= last; line++) {
+    const Document &text = tree.finished ? *tree.finished : doc;
+    columns.push_back(tree.language ? indent::line_indent(*tree.language, tree.tree.get(), text, line, settings)
+                                    : std::nullopt);
+  }
+  (columns[0] ? indent_stats_.answers : indent_stats_.fallbacks)++;
+  for (int32_t line = last; line >= first; line--) {
+    if (auto c = columns[static_cast<size_t>(line - first)]) set_line_indent(line, *c);
+  }
+  if (columns[0]) {
+    uint32_t caret = doc.line_start(first) + static_cast<uint32_t>(indent::whitespace(*columns[0], settings).size());
+    move_selection(Selection::caret(static_cast<int32_t>(caret)), true);
+  }
+}
+
+void Editor::set_line_indent(int32_t line, int32_t columns) {
+  uint32_t start = doc.line_start(line);
+  uint32_t end = start;
+  while (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t') end++;
+  std::u16string indent = indent::whitespace(columns, settings);
+  if (doc.text(start, end) != indent) replace(start, end, indent, CP_ORIGIN_INPUT, false, false);
 }
 
 void Editor::tab() {
@@ -300,7 +348,7 @@ bool Editor::redo() {
 bool Editor::command(int32_t command) {
   switch (command) {
     case CP_CMD_NEWLINE:
-      newline();
+      newline(true);
       return false;
     case CP_CMD_TAB:
       tab();
@@ -461,3 +509,9 @@ bool Editor::accept_matches(int32_t revision, const int32_t *pairs, uint32_t cou
 }
 
 }  // namespace codepad
+
+#ifdef CODEPAD_TEST_HOOKS
+extern "C" void cp_test_set_indent_cap(int64_t micros) {
+  codepad::indent_cap = micros == INT64_MIN ? codepad::kIndentParseCapMicros : micros;
+}
+#endif

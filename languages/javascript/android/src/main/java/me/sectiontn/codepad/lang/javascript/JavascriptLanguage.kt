@@ -977,6 +977,13 @@ class JavascriptLanguage : LanguageProvider {
 >
 ]
 {
-}"""
+}
+${'$'}{	o	}
+(	o	)
+<	o	/>
+<	o	>
+</	o	>
+[	o	]
+{	o	}"""
   }
 }

@@ -489,5 +489,10 @@ public final class CPLangSwift: NSObject, CPLanguageProvider {
 if
 init
 }
+(	o	)
+<	o	>
+[	o	]
+\(	o	)
+{	o	}
 """#
 }

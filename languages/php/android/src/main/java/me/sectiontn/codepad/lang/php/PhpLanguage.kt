@@ -623,6 +623,10 @@ class PhpLanguage : LanguageProvider {
 ;
 ]
 return	i
-}"""
+}
+#[	o	]
+(	o	)
+[	o	]
+{	o	}"""
   }
 }
