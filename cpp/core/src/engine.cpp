@@ -18,6 +18,7 @@
 #include "codepad.h"
 #include "engine.hpp"
 #include "language.hpp"
+#include "nearby.hpp"
 #include "snapshot.hpp"
 #include "spans.hpp"
 #include "text.hpp"
@@ -177,6 +178,31 @@ struct LoggedEdit {
 
 // Edits kept for the catch-up. Past this many nothing catches up until the next snapshot lands.
 constexpr size_t kIndentLogCap = 256;
+
+// The lines a catch-up reads: the two non-blank lines above offset's line through the line below it, and every line
+// edited since the snapshot inside [start, end], whose old siblings may be wrong.
+LineRun lines_to_read(const Document &doc, int32_t offset, const std::vector<LoggedEdit> &edits, int32_t start,
+                      int32_t end) {
+  int32_t line = doc.line_at(static_cast<uint32_t>(offset));
+  int32_t first = line;
+  for (int32_t found = 0; found < 2 && first > 0;) {
+    first--;
+    std::u16string text = doc.text(doc.line_start(first), doc.line_end(first));
+    if (std::any_of(text.begin(), text.end(), [](char16_t c) { return c != u' ' && c != u'\t'; })) found++;
+  }
+  int32_t last = std::min(line + 1, doc.line_count() - 1);
+  std::vector<int32_t> pairs;
+  for (const LoggedEdit &l : edits) {
+    shift(pairs.data(), pairs.size(), l.start, l.old_end, l.new_end);
+    pairs.insert(pairs.end(), {l.start, l.new_end});
+  }
+  for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
+    if (pairs[i + 1] < start || pairs[i] > end) continue;
+    first = std::min(first, doc.line_at(static_cast<uint32_t>(pairs[i])));
+    last = std::max(last, doc.line_at(static_cast<uint32_t>(pairs[i + 1])));
+  }
+  return {first, last};
+}
 
 bool comment_language(const std::string &id) {
   return id == "comment" || id == "jsdoc" || id == "javadoc" || id == "luadoc" || id == "phpdoc";
@@ -824,6 +850,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     auto at = static_cast<int32_t>(offset);
     const InjectedTree *best = nullptr;
     int32_t best_size = INT32_MAX;
+    int32_t best_start = 0;
     for (const InjectedTree &inj : *trees->injected) {
       if (!inj.language->indents.present() || comment_language(inj.language->id)) continue;
       int32_t extent[2] = {inj.start, inj.end};
@@ -844,6 +871,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       if (inside && extent[1] - extent[0] < best_size) {
         best = &inj;
         best_size = extent[1] - extent[0];
+        best_start = extent[0];
       }
     }
     const cp_language *lang = best ? best->language : trees->language;
@@ -852,7 +880,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
     if (!main_parser) main_parser.reset(ts_parser_new());
     TSParser *parser = main_parser.get();
     SharedText text = doc.view();
+    auto length = static_cast<int32_t>(doc.length());
+    LineRun lines = best ? lines_to_read(doc, at, edits, best_start, best_start + best_size)
+                         : lines_to_read(doc, at, edits, 0, length);
     Tree old;
+    std::vector<int32_t> ranges;
     ts_parser_set_language(parser, lang->ts);
     if (best) {
       Kept k(best->language, copy(best->tree), !best->clip.empty(), {}, best->start, best->end, best->row, best->col);
@@ -861,13 +893,20 @@ struct Engine : std::enable_shared_from_this<Engine> {
       k.base_col = best->base_col;
       for (const LoggedEdit &l : edits) k.apply(l.edit, l.start, l.old_end, l.new_end, l.s, l.oe, l.ne);
       k.catch_up();
-      set_included_ranges(parser, included_ranges(k.tree.get()));
+      ranges = included_ranges(k.tree.get());
       old = std::move(k.tree);
     } else {
       old = copy(trees->tree);
       for (const LoggedEdit &l : edits) ts_tree_edit(old.get(), &l.edit);
-      ts_parser_set_included_ranges(parser, nullptr, 0);
     }
+    // Tree-sitter takes a step per sibling even to reuse them all, 15 ms for the 16k functions of a 100k-line file.
+    std::vector<LineRun> far = far_lines(ts_tree_root_node(old.get()), doc, lines.first, lines.second);
+    if (!best && !far.empty()) {
+      cp_point e = doc.position(doc.length());
+      ranges = {0, length, 0, 0, e.line, e.column};
+    }
+    // No ranges means the whole text.
+    set_included_ranges(parser, without_lines(ranges, far, doc));
     Tree parsed(parse(parser, old.get(), *text, nullptr, cap, host));
     if (!parsed) {
       ts_parser_reset(parser);

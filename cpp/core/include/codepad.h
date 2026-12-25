@@ -404,6 +404,8 @@ CP_API uint32_t cp_test_coalesce(const int32_t *pairs, uint32_t count, int32_t *
 CP_API uint32_t cp_test_tree_string(const cp_snapshot *snapshot, char *out, uint32_t cap);
 // "<language id> <S-expression>" of the tree an indent query would read at offset, empty when there is none.
 CP_API uint32_t cp_test_indent_tree(cp_editor *editor, uint32_t offset, int64_t cap_micros, char *out, uint32_t cap);
+// Lists longer than this leave their far children out of the indent tree. 0 restores the default.
+CP_API void cp_test_set_long_list(int32_t children);
 // Every extended grapheme cluster boundary in text, 0 and length included. Returns the count.
 CP_API uint32_t cp_test_grapheme_breaks(const cp_unit *text, uint32_t length, uint32_t *out, uint32_t cap);
 // The same boundaries found by stepping back from length, so in descending order.
