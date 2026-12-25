@@ -56,6 +56,7 @@ export interface CoreModule {
   ): number;
   _cpw_test_held_snapshots(): number;
   _cpw_test_slots(): number;
+  _cpw_test_indent_line(e: number, line: number): number;
 
   _cp_doc_length(ed: Ptr): number;
   _cp_doc_revision(ed: Ptr): number;

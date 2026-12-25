@@ -1,0 +1,278 @@
+// A C++ port of lua/nvim-treesitter/indent.lua at e289100, Apache-2.0, in LICENSE-nvim-treesitter.
+#include "indent_query.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "tree.hpp"
+#include "unicode.hpp"
+
+namespace codepad::indent {
+namespace {
+
+enum Capture { kAuto, kBegin, kEnd, kDedent, kBranch, kIgnore, kAlign, kZero, kCaptureCount };
+
+constexpr const char *kCaptureNames[] = {"indent.auto",   "indent.begin",  "indent.end",   "indent.dedent",
+                                         "indent.branch", "indent.ignore", "indent.align", "indent.zero"};
+
+using Settings = std::unordered_map<std::string, std::string>;
+
+// Captured node to the last pattern that captured it, per capture name, as nvim's get_indents.
+struct Captures {
+  const CompiledQuery &query;
+  std::unordered_map<const void *, uint32_t> of[kCaptureCount];
+  bool has(Capture c, TSNode n) const { return of[c].count(n.id) > 0; }
+  const Settings *settings(Capture c, TSNode n) const {
+    auto it = of[c].find(n.id);
+    return it == of[c].end() ? nullptr : &query.settings(it->second);
+  }
+};
+
+bool blank(char16_t c) { return c == u' ' || c == u'\t' || c == u'\f' || c == u'\v' || c == u'\r'; }
+
+// Units of leading whitespace, nvim's get_indentcols_at_line.
+uint32_t leading(const std::u16string &line) {
+  uint32_t n = 0;
+  while (n < line.size() && blank(line[n])) n++;
+  return n;
+}
+
+std::u16string line_text(const Document &doc, int32_t line) {
+  uint32_t start = doc.line_start(line);
+  return doc.text(start, start + doc.line_length(line));
+}
+
+std::u16string trim(const std::u16string &s) {
+  size_t a = 0;
+  size_t b = s.size();
+  while (a < b && blank(s[a])) a++;
+  while (b > a && blank(s[b - 1])) b--;
+  return s.substr(a, b - a);
+}
+
+struct Context {
+  const Document &doc;
+  TSNode root;
+  int32_t row(uint32_t byte) const { return doc.line_at(static_cast<uint32_t>(units(byte))); }
+  int32_t col(uint32_t byte) const {
+    auto offset = static_cast<uint32_t>(units(byte));
+    return static_cast<int32_t>(offset - doc.line_start(doc.line_at(offset)));
+  }
+  // nvim's root:descendant_for_range(row, col, row, col + 1).
+  TSNode at(int32_t line, uint32_t col) const {
+    uint32_t offset = doc.line_start(line) + col;
+    return ts_node_descendant_for_byte_range(root, bytes(offset), bytes(offset + 1));
+  }
+};
+
+// nvim's find_delimiter: the first child of that type, and whether only whitespace and delimiter characters follow
+// it on its line.
+std::pair<TSNode, bool> find_delimiter(const Context &cx, TSNode node, const std::string &delimiter) {
+  uint32_t count = ts_node_child_count(node);
+  for (uint32_t i = 0; i < count; i++) {
+    TSNode child = ts_node_child(node, i);
+    if (delimiter != ts_node_type(child)) continue;
+    int32_t row = cx.row(ts_node_start_byte(child));
+    std::u16string line = line_text(cx.doc, row);
+    uint32_t end = ts_node_end_byte(child);
+    size_t from = cx.row(end) == row ? static_cast<size_t>(cx.col(end)) : line.size();
+    bool last = true;
+    for (size_t k = from; k < line.size() && last; k++) {
+      char16_t c = line[k];
+      last = unicode::is_white_space(c) || (c < 0x80 && delimiter.find(static_cast<char>(c)) != std::string::npos);
+    }
+    return {child, last};
+  }
+  return {TSNode{}, false};
+}
+
+bool is_null(TSNode n) { return ts_node_is_null(n); }
+
+}  // namespace
+
+int32_t measure(const Document &doc, int32_t line, int32_t tab_size) {
+  std::u16string text = line_text(doc, line);
+  int32_t columns = 0;
+  for (char16_t c : text) {
+    if (c == u' ') columns++;
+    else if (c == u'\t') columns += tab_size - columns % tab_size;
+    else break;
+  }
+  return columns;
+}
+
+Result compute(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
+               int32_t unit_columns, int32_t tab_size) {
+  const CompiledQuery *query = language.indents.get();
+  if (!query || !tree) return {};
+  Context cx{doc, ts_tree_root_node(tree)};
+  int32_t reference = line - 1;
+  while (reference >= 0 && trim(line_text(doc, reference)).empty()) reference--;
+
+  // One query pass over the reference line through the target line: every ancestor of the walk meets it.
+  Captures q{*query, {}};
+  int32_t indices[kCaptureCount];
+  for (int k = 0; k < kCaptureCount; k++) indices[k] = query->capture_index(kCaptureNames[k]);
+  uint32_t from = bytes(doc.line_start(reference >= 0 ? reference : line));
+  uint32_t to = std::max(bytes(std::min(doc.line_end(line) + 1, doc.length())), from + bytes(1));
+  Cursor cursor(ts_query_cursor_new());
+  ts_query_cursor_set_byte_range(cursor.get(), from, to);
+  ts_query_cursor_exec(cursor.get(), query->query(), cx.root);
+  TextView view{doc.view().get(), 0};
+  TSQueryMatch match;
+  uint32_t which = 0;
+  // Capture by capture, predicates read once at a match's first one, as Neovim's iter_captures: the queries rely on
+  // captures of matches that never complete, such as an if without braces inside another in C.
+  std::unordered_set<uint32_t> accepted;
+  while (ts_query_cursor_next_capture(cursor.get(), &match, &which)) {
+    if (accepted.count(match.id) == 0) {
+      if (!query->matches(match, view)) {
+        ts_query_cursor_remove_match(cursor.get(), match.id);
+        continue;
+      }
+      accepted.insert(match.id);
+    }
+    const TSQueryCapture &capture = match.captures[which];
+    for (int k = 0; k < kCaptureCount; k++) {
+      if (static_cast<int32_t>(capture.index) == indices[k]) q.of[k][capture.node.id] = match.pattern_index;
+    }
+  }
+  // That walk skips a capture outside the lines, and an error node takes its align settings from a bracket which may
+  // sit far above them.
+  if (indices[kAlign] >= 0 && ts_node_has_error(cx.root)) {
+    ts_query_cursor_exec(cursor.get(), query->query(), cx.root);
+    while (ts_query_cursor_next_match(cursor.get(), &match)) {
+      for (uint16_t i = 0; i < match.capture_count; i++) {
+        const TSQueryCapture &capture = match.captures[i];
+        bool outside = ts_node_end_byte(capture.node) <= from || ts_node_start_byte(capture.node) >= to;
+        if (!outside || static_cast<int32_t>(capture.index) != indices[kAlign]) continue;
+        if (query->matches(match, view)) q.of[kAlign][capture.node.id] = match.pattern_index;
+      }
+    }
+  }
+
+  // The start node, as nvim picks it.
+  TSNode node{};
+  std::u16string target = line_text(doc, line);
+  if (trim(target).empty()) {
+    if (reference >= 0) {
+      std::u16string previous = line_text(doc, reference);
+      uint32_t indent_cols = leading(previous);
+      std::u16string trimmed = trim(previous);
+      node = cx.at(reference, indent_cols + static_cast<uint32_t>(trimmed.size()) - 1);
+      if (!is_null(node) && std::strstr(ts_node_type(node), "comment") != nullptr) {
+        TSNode first = cx.at(reference, indent_cols);
+        if (!is_null(first) && first.id != node.id) {
+          auto scol = static_cast<uint32_t>(cx.col(ts_node_start_byte(node)));
+          std::u16string before = trim(trimmed.substr(0, scol > indent_cols ? scol - indent_cols : 0));
+          if (!before.empty()) node = cx.at(reference, indent_cols + static_cast<uint32_t>(before.size()) - 1);
+        }
+      }
+      if (!is_null(node) && q.has(kEnd, node)) node = cx.at(line, leading(target));
+    }
+  } else {
+    node = cx.at(line, leading(target));
+  }
+
+  int32_t indent = 0;
+  int32_t levels = 0;
+  uint32_t root_start = ts_node_start_byte(cx.root);
+  // An injected tree starts at the indent of its first row.
+  if (root_start != 0) indent = measure(doc, cx.row(root_start), tab_size);
+
+  if (!is_null(node) && q.has(kZero, node)) return {Result::Kind::Absolute, 0, 0};
+
+  std::unordered_set<int32_t> processed_rows;
+  while (!is_null(node)) {
+    int32_t srow = cx.row(ts_node_start_byte(node));
+    int32_t erow = cx.row(ts_node_end_byte(node));
+    bool begin = q.has(kBegin, node);
+    if (!begin && !q.has(kAlign, node) && q.has(kAuto, node) && srow < line && line <= erow) return {};
+    if (!begin && q.has(kIgnore, node) && srow < line && line <= erow) return {Result::Kind::Absolute, 0, 0};
+
+    bool processed = false;
+    bool row_done = processed_rows.count(srow) > 0;
+    if (!row_done && ((q.has(kBranch, node) && srow == line) || (q.has(kDedent, node) && srow != line))) {
+      indent -= unit_columns;
+      levels--;
+      processed = true;
+    }
+    bool should_process = !row_done;
+    bool in_error = false;
+    if (should_process) {
+      TSNode parent = ts_node_parent(node);
+      in_error = !is_null(parent) && ts_node_has_error(parent);
+    }
+    const Settings *begin_settings = q.settings(kBegin, node);
+    if (should_process && begin_settings &&
+        (srow != erow || in_error || begin_settings->count("indent.immediate")) &&
+        (srow != line || begin_settings->count("indent.start_at_same_line"))) {
+      indent += unit_columns;
+      levels++;
+      processed = true;
+    }
+    if (in_error && !q.has(kAlign, node)) {
+      // A child's align settings move up to the error node, as nvim does.
+      uint32_t count = ts_node_child_count(node);
+      for (uint32_t i = 0; i < count; i++) {
+        TSNode child = ts_node_child(node, i);
+        auto found = q.of[kAlign].find(child.id);
+        if (found != q.of[kAlign].end()) {
+          q.of[kAlign][node.id] = found->second;
+          break;
+        }
+      }
+    }
+    const Settings *align = q.settings(kAlign, node);
+    if (should_process && align && (srow != erow || in_error) && srow != line) {
+      auto value = [align](const char *key) -> const std::string * {
+        auto it = align->find(key);
+        return it == align->end() ? nullptr : &it->second;
+      };
+      std::pair<TSNode, bool> open{node, false};
+      std::pair<TSNode, bool> close{node, false};
+      if (const std::string *d = value("indent.open_delimiter")) open = find_delimiter(cx, node, *d);
+      if (const std::string *d = value("indent.close_delimiter")) close = find_delimiter(cx, node, *d);
+      bool absolute = false;
+      if (!is_null(open.first)) {
+        int32_t open_row = cx.row(ts_node_start_byte(open.first));
+        int32_t open_col = cx.col(ts_node_start_byte(open.first));
+        bool has_close = !is_null(close.first);
+        int32_t close_row = has_close ? cx.row(ts_node_start_byte(close.first)) : -1;
+        if (open.second) {
+          // A hanging indent: the line before ended with the opener.
+          indent += unit_columns;
+          levels++;
+          if (close.second && has_close && close_row < line) {
+            indent = std::max(indent - unit_columns, 0);
+            levels--;
+          }
+        } else if (close.second && has_close && open_row != close_row && close_row < line) {
+          indent = std::max(indent - unit_columns, 0);
+          levels--;
+        } else {
+          const std::string *increment = value("indent.increment");
+          indent = open_col + (increment ? std::atoi(increment->c_str()) : 1);
+          absolute = true;
+        }
+        if (has_close && close_row != open_row && close_row == line && value("indent.avoid_last_matching_next")) {
+          if (indent <= measure(doc, open_row, tab_size) + unit_columns) {
+            indent += unit_columns;
+            levels++;
+          }
+        }
+        processed = true;
+        if (absolute) return {Result::Kind::Absolute, indent, 0};
+      }
+    }
+    if (processed) processed_rows.insert(srow);
+    node = ts_node_parent(node);
+  }
+  return {Result::Kind::Relative, indent, levels};
+}
+
+}  // namespace codepad::indent

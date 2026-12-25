@@ -3,6 +3,7 @@
 
 #include "codepad.h"
 #include "editor.hpp"
+#include "indent_query.hpp"
 #include "language.hpp"
 #include "movement.hpp"
 
@@ -235,6 +236,18 @@ int32_t cp_search_find(const cp_search *search, cp_text *text, cp_search_scan *s
 void cp_search_release(cp_search *search) { delete search; }
 
 #ifdef CODEPAD_TEST_HOOKS
+extern "C" int32_t cp_test_indent_line(cp_editor *editor, int32_t line, int64_t cap_micros) {
+  codepad::Engine *engine = editor->engine();
+  if (!engine) return -2;
+  const codepad::Document &doc = editor->doc;
+  codepad::IndentTree tree = codepad::engine_indent_tree(*engine, doc, doc.line_start(line), cap_micros);
+  if (!tree.language) return -2;
+  int32_t tab = editor->settings.tab_size;
+  codepad::indent::Result r = codepad::indent::compute(*tree.language, tree.tree.get(), doc, line, tab, tab);
+  // Vim keeps the line for any negative answer.
+  return r.kind == codepad::indent::Result::Kind::Keep || r.columns < 0 ? -1 : r.columns;
+}
+
 extern "C" uint32_t cp_test_indent_tree(cp_editor *editor, uint32_t offset, int64_t cap_micros, char *out,
                                        uint32_t cap) {
   std::string text;
