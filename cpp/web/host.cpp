@@ -283,6 +283,11 @@ CPW uint32_t cpw_take_changes(int32_t e, int32_t *out, uint32_t cap, cp_unit *te
 #ifdef CODEPAD_TEST_HOOKS
 CPW int32_t cpw_test_held_snapshots(void) { return held; }
 
+CPW int32_t cpw_test_indent_line(int32_t e, int32_t line) {
+  Editor *ed = at(e);
+  return ed ? cp_test_indent_line(ed->editor, line, 0) : -2;
+}
+
 // Slots still taken, closed ones waiting for their engine's final post included.
 CPW int32_t cpw_test_slots(void) {
   int32_t n = 0;
