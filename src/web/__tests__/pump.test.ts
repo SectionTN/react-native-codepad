@@ -18,19 +18,20 @@ const now = () => Number(process.hrtime.bigint()) / 1e6;
 (ready ? test : test.skip)('one pump starts no second parse slice', async () => {
   const m = await loadCore(dir as string);
   loadGrammar(m, javascript, 'javascript', join(ROOT, 'languages/javascript/queries/javascript'));
-  // 2 ms slices with the pump told 4: the old rule starts three in 6 ms, the new one only the first.
   const core = new EditorCore(m, generateJavaScript(100_000), 2000);
   expect(core.setLanguage('javascript')).toBe(true);
-  const took: number[] = [];
-  for (let i = 0; i < 30; i++) {
+  // 2 ms slices in a 6 ms pump: told a slice takes 4 it starts one, told 0 it starts three. Timed in turns, since a
+  // busy machine slows both.
+  const took: Record<number, number[]> = { 0: [], 4: [] };
+  for (let i = 0; i < 40; i++) {
+    const slice = i % 2 === 0 ? 4 : 0;
     const start = now();
-    const left = m._cpw_pump(6, 4);
-    took.push(now() - start);
-    if (left === 0) break;
+    if (m._cpw_pump(6, slice) === 0) break;
+    took[slice]?.push(now() - start);
   }
-  expect(took.length).toBe(30);
-  took.sort((a, b) => a - b);
-  expect(took[15]).toBeLessThan(4);
+  const median = (ms: number[]) => ms.sort((a, b) => a - b)[ms.length >> 1] as number;
+  expect(took[0]).toHaveLength(20);
+  expect(median(took[4] as number[])).toBeLessThan(0.7 * median(took[0] as number[]));
   core.close();
   pumpAll(m);
 });
