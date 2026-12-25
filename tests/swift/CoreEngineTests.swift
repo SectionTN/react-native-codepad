@@ -117,6 +117,7 @@ final class CoreEngineTests: XCTestCase {
   nonisolated(unsafe) private static let json = load("json")
   nonisolated(unsafe) private static let python = load("python")
   nonisolated(unsafe) private static let markdown = load("markdown")
+  nonisolated(unsafe) private static let php = load("php")
 
   private func info(_ s: OpaquePointer) -> cp_snapshot_info {
     var out = cp_snapshot_info()
@@ -454,5 +455,84 @@ final class CoreEngineTests: XCTestCase {
     XCTAssertEqual(caught, "python " + treeString(alone))
     finish(host, other, [alone])
     finish(host, engine, [first, settle(host, engine)])
+  }
+
+  private func caught(
+    _ language: OpaquePointer, _ text: String, edits: [(Int, String)] = [], at: String
+  ) -> String {
+    let host = TestHost(threaded: false)
+    let engine = engine(host)
+    cp_engine_set_language(engine, language)
+    let editor = attach(engine, text)
+    let first = settle(host, engine)
+    for (offset, inserted) in edits { insert(editor, at: offset, inserted) }
+    // A marker still finds its line after an edit above it.
+    let moved = edits.reduce(0) { $0 + $1.1.utf16.count }
+    let tree = indentTree(editor, (text as NSString).range(of: at).location + moved)
+    finish(host, engine, [first, settle(host, engine)])
+    return tree
+  }
+
+  private func count(_ needle: String, _ tree: String) -> Int { tree.components(separatedBy: needle).count - 1 }
+
+  private func functions(_ count: Int) -> String {
+    (0..<count).map { "function f\($0)() {\n  a();\n}\n" }.joined()
+  }
+
+  // A reparse costs a step per sibling, 15 ms for 16k functions, so the far ones stay out of it.
+  func testIndentTreeLeavesFarSiblingsOut() {
+    let tree = caught(Self.javascript, functions(1000), at: "function f500(")
+    XCTAssertLessThan(count("(function_declaration", tree), 10)
+    XCTAssertGreaterThan(count("(function_declaration", tree), 1)
+    XCTAssertFalse(tree.contains("ERROR"), tree)
+  }
+
+  func testIndentTreeLeavesFarSiblingsOutOfANestedList() {
+    let methods = (0..<1000).map { "  m\($0)() {\n    a();\n  }\n" }.joined()
+    let tree = caught(Self.javascript, "class A {\n\(methods)}\n", at: "m500(")
+    XCTAssertTrue(tree.hasPrefix("javascript (program (class_declaration name: (identifier) body: (class_body"), tree)
+    XCTAssertLessThan(count("(method_definition", tree), 10)
+    XCTAssertFalse(tree.contains("ERROR"), tree)
+  }
+
+  // Commas are siblings too: leaving one out without its item breaks the array.
+  func testIndentTreeKeepsAListValidWithoutItsFarItems() {
+    let items = (0..<1000).map { "  {\n    \"a\": \($0)\n  }" }.joined(separator: ",\n")
+    let tree = caught(Self.json, "[\n\(items)\n]\n", at: "\"a\": 500")
+    XCTAssertLessThan(count("(object", tree), 10)
+    XCTAssertFalse(tree.contains("ERROR"), tree)
+    XCTAssertFalse(tree.contains("MISSING"), tree)
+  }
+
+  // Lines that hold the end of one sibling and the start of the next cannot be cut between them.
+  func testIndentTreeCutsOnlyBetweenWholeLines() {
+    let joined = (0..<1000).map { "function f\($0)() {\n  a();\n} " }.joined()
+    let tree = caught(Self.javascript, joined, at: "function f500(")
+    XCTAssertEqual(count("(function_declaration", tree), 1000)
+    XCTAssertFalse(tree.contains("ERROR"), tree)
+  }
+
+  func testIndentTreeKeepsAnEditFarFromTheLine() {
+    let text = functions(1000)
+    let far = (text as NSString).range(of: "function f400(").location
+    let tree = caught(Self.javascript, text, edits: [(far, "class X {\n")], at: "function f500(")
+    XCTAssertTrue(tree.contains("(class_declaration") || tree.contains("ERROR"), tree)
+  }
+
+  // The bracket that was never closed is a sibling of the lines it holds, however far above them.
+  func testIndentTreeKeepsAnUnclosedOpenerAbove() {
+    let calls = String(repeating: "  b();\n", count: 400)
+    let tree = caught(Self.javascript, functions(400) + "foo(function () {\n" + calls + "  last();\n", at: "last()")
+    XCTAssertTrue(tree.contains("(identifier) (formal_parameters) (expression_statement"), tree)
+    XCTAssertLessThan(count("(function_declaration", tree), 10)
+  }
+
+  // Without its opening tag a PHP file reads as plain text.
+  func testIndentTreeKeepsTheFirstSiblings() {
+    let body = (0..<1000).map { "function f\($0)() {\n  a();\n}\n" }.joined()
+    let tree = caught(Self.php, "<?php\n" + body, at: "function f500(")
+    XCTAssertTrue(tree.contains("(function_definition"), tree)
+    XCTAssertLessThan(count("(function_definition", tree), 10)
+    XCTAssertFalse(tree.contains("ERROR"), tree)
   }
 }
