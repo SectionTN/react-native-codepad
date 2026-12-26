@@ -257,7 +257,9 @@ export class EditorView {
   readonly session: WebInputSession;
   private readonly input: InputHost;
   // The app's line backgrounds over the active line. Underlines are painted with the text.
-  private readonly lineBackgroundLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
+  private readonly lineBackgroundLayer = div(
+    'position:absolute;left:0;top:0;width:100%;pointer-events:none;',
+  );
   // Search matches under the selection, the selected match in the active color.
   private readonly matchLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
   private readonly bracketLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
@@ -349,8 +351,10 @@ export class EditorView {
     this.core = new EditorCore(m, text);
     this.search = new SearchController(this.core, () => this.invalidate());
     this.layout = new Layout(this.core);
-    this.root = div('position:relative;overflow:hidden;width:100%;height:100%;direction:ltr;');
-    this.scroller = div('position:absolute;inset:0;max-height:100%;overflow:auto;');
+    this.root = div(
+      'display:flex;flex-direction:column;position:relative;overflow:hidden;width:100%;height:100%;direction:ltr;',
+    );
+    this.scroller = div('position:absolute;inset:0;overflow:auto;');
     this.scroller.dataset.scroller = '';
     this.content = div('position:relative;');
     // Safari selects a line number and opens its own callout on a long press without these.
@@ -358,7 +362,7 @@ export class EditorView {
       'position:sticky;left:0;top:0;z-index:2;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;',
     );
     this.textLayer = div('position:absolute;left:0;top:0;width:100%;height:100%;');
-    this.activeLine = div('position:absolute;left:0;display:none;');
+    this.activeLine = div('position:absolute;left:0;right:0;display:none;');
     this.placeholderEl = div('position:absolute;white-space:pre;display:none;pointer-events:none;');
     this.textLayer.append(
       this.activeLine,
@@ -1075,16 +1079,10 @@ export class EditorView {
       : null;
     const menuArea = this.menu.shown ? this.menuArea(rootBox) : null;
     const layout = this.layout;
-    const handleArea = {
-      width: Math.max(
-        layout.textAreaLeft + layout.contentWidth + layout.insetRight,
-        this.scroller.clientWidth,
-      ),
-      height: Math.max(
-        layout.insetTop + layout.contentHeight + layout.insetBottom,
-        this.scroller.clientHeight,
-      ),
-    };
+    const handleHeight = Math.max(
+      layout.insetTop + layout.contentHeight + layout.insetBottom,
+      this.scroller.clientHeight,
+    );
     if (caret && this.input.focused) {
       put(this.caretEl, 'display', 'block');
       put(this.caretEl, 'left', `${caret.x + rootBox.left - box.left}px`);
@@ -1118,7 +1116,7 @@ export class EditorView {
     writeDecorations();
     writeMatches();
     writeBrackets();
-    this.handles.place(ends, this.css.cursor, handleArea);
+    this.handles.place(ends, this.css.cursor, handleHeight);
     if (menuArea) {
       const css = this.css;
       const theme = {
@@ -1624,13 +1622,12 @@ export class EditorView {
     const items = this.core.decorations();
     const { first, last } = this.drawnWindow;
     const layout = this.layout;
-    const backgrounds: [string, string, string, string, string][] = [];
+    const backgrounds: [string, string, string, string][] = [];
     for (const d of items) {
       if (d.kind !== 'lineBackground' || d.line < first || d.line > last) continue;
       backgrounds.push([
         `${layout.textAreaLeft}px`,
         `${layout.lineTop(d.line) + layout.scrollY}px`,
-        `${layout.contentWidth + layout.insetRight}px`,
         `${layout.rows(d.line) * this.rowHeight}px`,
         d.color,
       ]);
@@ -1648,17 +1645,16 @@ export class EditorView {
       // Each background keeps its element, so a wider line or a moved one is a style write.
       const els = this.backgroundEls;
       while (els.length > backgrounds.length) els.pop()?.remove();
-      backgrounds.forEach(([left, top, width, height, color], i) => {
+      backgrounds.forEach(([left, top, height, color], i) => {
         let el = els[i];
         if (!el) {
-          el = div('position:absolute;');
+          el = div('position:absolute;right:0;');
           el.dataset.lineBackground = '';
           this.lineBackgroundLayer.append(el);
           els.push(el);
         }
         put(el, 'left', left);
         put(el, 'top', top);
-        put(el, 'width', width);
         put(el, 'height', height);
         put(el, 'background', color);
       });
@@ -2004,7 +2000,7 @@ export class EditorView {
     this.invalidate();
   }
 
-  // True when the font takes another size than at the last call. A hidden editor keeps the last one.
+  // True when the font takes another size than at the last call, at any line height. A hidden editor keeps the last one.
   private measureFont(): boolean {
     const { charWidth, baseline, textBox } = this;
     this.unseen = this.measureWidth() === 0;
@@ -2012,11 +2008,11 @@ export class EditorView {
     this.charWidth = measureChar(this.root);
     this.baseline = measureBaseline(this.root);
     this.textBox = measureTextBox(this.root);
+    const { top, bottom } = this.textBox;
     return (
       differs(this.charWidth, charWidth) ||
-      differs(this.baseline, baseline) ||
-      differs(this.textBox.top, textBox.top) ||
-      differs(this.textBox.bottom, textBox.bottom)
+      differs(this.baseline - top, baseline - textBox.top) ||
+      differs(bottom - top, textBox.bottom - textBox.top)
     );
   }
 
@@ -2318,7 +2314,8 @@ export class EditorView {
       (!this.o.scrollEnabled && height !== this.contentHeight);
     this.contentWidth = width;
     this.contentHeight = height;
-    put(this.content, 'width', `${width}px`);
+    // Relative while every line fits, so an editor that gets narrower shows no scrollbar before its next draw.
+    put(this.content, 'width', layout.maxScrollX > 0 ? `${width}px` : '100%');
     put(this.content, 'height', `${height}px`);
     put(this.gutter, 'width', `${layout.insetLeft + layout.gutterWidth}px`);
     put(this.gutter, 'height', `${height}px`);
@@ -2352,7 +2349,6 @@ export class EditorView {
     if (showActive) {
       put(this.activeLine, 'top', `${layout.lineTop(frame.caretLine) + scrollY}px`);
       put(this.activeLine, 'height', `${layout.rows(frame.caretLine) * this.rowHeight}px`);
-      put(this.activeLine, 'width', `${width}px`);
     }
     const empty = frame.length === 0 && this.o.placeholder !== '';
     put(this.placeholderEl, 'display', empty ? 'block' : 'none');
@@ -2386,12 +2382,23 @@ export class EditorView {
     }
   }
 
+  // The room of a sideways scrollbar that takes space, which an app that sizes the editor to its text has to give it.
+  private barHeight(): number {
+    if (this.o.scrollEnabled || this.layout.maxScrollX === 0) return 0;
+    return this.scroller.offsetHeight - this.scroller.clientHeight;
+  }
+
   // Fires the events of this draw: content size, the first draw, then scroll.
   private report(): void {
     const layout = this.layout;
     const width = layout.textAreaLeft + layout.contentWidth + layout.insetRight;
     // The keyboard's inset is not the content's size.
-    const height = layout.insetTop + layout.contentHeight + layout.insetBottom - this.keyboard;
+    const height =
+      layout.insetTop +
+      layout.contentHeight +
+      layout.insetBottom -
+      this.keyboard +
+      this.barHeight();
     if (width !== this.lastContent.width || height !== this.lastContent.height) {
       this.lastContent = { width, height };
       this.safely(() => this.o.onContentSize?.(width, height));
