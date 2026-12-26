@@ -43,6 +43,7 @@ bool should_check(const Set &set, std::u16string_view line, uint32_t from, uint3
   size_t end = line.size();
   while (end > first->end && space(line[end - 1])) end--;
   if (end <= first->end || end - 1 < from || end - 1 >= to) return false;
+  if (line[end - 1] == u':') return true;
   for (const Trigger &t : set.triggers) {
     if (unicode::is_word_unit(t.text.back()) || t.text.size() > end - first->end) continue;
     if (matches(t, line.substr(0, end), end - t.text.size())) return true;

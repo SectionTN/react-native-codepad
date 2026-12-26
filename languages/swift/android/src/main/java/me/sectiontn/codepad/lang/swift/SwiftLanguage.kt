@@ -491,6 +491,8 @@ class SwiftLanguage : LanguageProvider {
 ,
 >
 ]
+case
+default
 if
 init
 }

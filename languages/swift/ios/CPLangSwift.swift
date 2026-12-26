@@ -486,6 +486,8 @@ public final class CPLangSwift: NSObject, CPLanguageProvider {
 ,
 >
 ]
+case
+default
 if
 init
 }

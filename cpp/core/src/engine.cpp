@@ -873,13 +873,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
   // then what closes the open blocks. out stays as it is when the code around the line still reads with an error.
   void finish(IndentTree &out, const Document &doc, int32_t line, const std::vector<int32_t> &ranges, int64_t deadline) {
     TSNode root = ts_tree_root_node(out.tree.get());
-    if (!unfinished(root, doc, line)) return;
-    out.broken = true;
-    std::u16string closing = closers(*out.language, root, doc, line);
-    bool head = ends_at_head(*out.language, root, doc, line);
-    for (const char16_t *body : {u"", u"\n;", u"\n{\n}"}) {
-      std::u16string end = body + closing;
-      if (*body && !head) return;
+    out.broken = unfinished(root, doc, line);
+    Head head = head_of(*out.language, root, doc, line);
+    // A case with nothing in it yet reads well, on one line. With a statement in it, the new line is inside.
+    if (!out.broken && head != Head::kCase) return;
+    std::u16string closing = out.broken ? closers(*out.language, root, doc, line) : u"";
+    // A broken colon outside any bracket is Python's else: at the wrong depth, which no body helps.
+    if (out.broken && head == Head::kCase && closing.empty()) return;
+    // An empty case reads well too, but only one with a body reaches the new line.
+    std::vector<const char16_t *> bodies{u"", u";", u"{\n}"};
+    if (head == Head::kCase) bodies = {u";", u""};
+    if (head == Head::kNone) bodies.resize(1);
+    for (const char16_t *body : bodies) {
+      std::u16string end = (*body ? u"\n" : u"") + (body + closing);
       if (end.empty()) continue;
       int64_t cap = deadline > 0 ? deadline - now() : 0;
       if (cap < 0) return;

@@ -32,6 +32,13 @@ constexpr int64_t indent_cap = kIndentParseCapMicros;
 
 // Depths a line is tried at when the code does not read at its own.
 constexpr int32_t kDepthsTried = 4;
+constexpr int32_t kLinesTried = 1000;
+
+bool ends_with_colon(const Document &doc, int32_t line) {
+  uint32_t end = doc.line_end(line);
+  while (end > doc.line_start(line) && unicode::is_white_space(doc.unit_at(end - 1))) end--;
+  return end > doc.line_start(line) && doc.unit_at(end - 1) == u':';
+}
 
 bool blank(const Document &doc, int32_t line) {
   uint32_t end = doc.line_end(line);
@@ -242,7 +249,8 @@ void Editor::newline(bool grammar) {
   if (grammar && settings.auto_indent) {
     // A second line break moved the closer of a bracket pair to a line of its own.
     int32_t line = doc.line_at(start) + 1;
-    indent_from_grammar(line, line + (std::count(nl.text.begin(), nl.text.end(), u'\n') > 1 ? 1 : 0));
+    bool pair = std::count(nl.text.begin(), nl.text.end(), u'\n') > 1;
+    indent_from_grammar(line, line + (pair ? 1 : 0), nl.opened);
   }
   undo_.end_group(selection());
   sync_history();
@@ -257,7 +265,7 @@ IndentTree Editor::indent_tree(int32_t line) {
   return tree;
 }
 
-void Editor::indent_from_grammar(int32_t first, int32_t last) {
+void Editor::indent_from_grammar(int32_t first, int32_t last, bool opened) {
   IndentTree tree = indent_tree(first);
   const Document &text = tree.finished ? *tree.finished : doc;
   // The caret left a blank line at an indent of its own, a Python block closed by hand for one. Nothing around the line
@@ -265,6 +273,8 @@ void Editor::indent_from_grammar(int32_t first, int32_t last) {
   if (first > 0 && blank(doc, first - 1) && tree.language && !indent::enclosed(tree.tree.get(), text, first)) {
     tree.language = nullptr;
   }
+  // Code the grammar cannot read, right after a bracket: the bracket says enough.
+  if (tree.broken && opened) tree.language = nullptr;
   std::vector<std::optional<int32_t>> columns;
   std::optional<int32_t> left;
   if (tree.language) {
@@ -280,6 +290,11 @@ void Editor::indent_from_grammar(int32_t first, int32_t last) {
     }
     for (int32_t line = first; line <= last; line++) columns.push_back(compute(line, line == first ? left : std::nullopt));
   }
+  // A key with no value yet reads well, so the tree says nothing about what goes under it. A value there does.
+  if (!columns.empty() && first > 0 && !tree.broken && !tree.finished && ends_with_colon(doc, first - 1)) {
+    int32_t inner = indent::measure(doc, first - 1, settings.tab_size) + settings.tab_size;
+    if (blank(doc, first) && (!columns[0] || *columns[0] < inner) && holds_value_at(tree, first, inner)) columns[0] = inner;
+  }
   bool answered = !columns.empty() && columns[0];
   (answered ? indent_stats_.answers : indent_stats_.fallbacks)++;
   for (size_t i = columns.size(); i-- > 0;) {
@@ -292,11 +307,19 @@ void Editor::indent_from_grammar(int32_t first, int32_t last) {
   }
 }
 
+bool Editor::holds_value_at(const IndentTree &tree, int32_t line, int32_t columns) {
+  IndentTree with = engine_reindented_tree(*engine_, tree, doc, line, indent::whitespace(columns, settings) + u"x: x", indent_cap);
+  indent_stats_.micros += with.micros;
+  if (!with.language || with.broken) return false;
+  return indent::line_indent(*with.language, with.tree.get(), *with.finished, line, settings) == columns;
+}
+
 std::optional<int32_t> Editor::indent_that_parses(const IndentTree &tree, int32_t line, int32_t now) {
   // Python's else: is an error at the depth of the body above it. It belongs where a block above starts, at the depth
   // where the code reads well and the grammar agrees.
   int32_t below = now;
-  for (int32_t above = line - 1, tries = 0; above >= 0 && below > 0 && tries < kDepthsTried; above--) {
+  int32_t top = std::max(line - kLinesTried, 0);
+  for (int32_t above = line - 1, tries = 0; above >= top && below > 0 && tries < kDepthsTried; above--) {
     if (blank(doc, above)) continue;
     int32_t depth = indent::measure(doc, above, settings.tab_size);
     if (depth >= below) continue;

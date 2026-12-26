@@ -138,15 +138,19 @@ bool unfinished(TSNode root, const Document &doc, int32_t line) {
   return std::any_of(path.begin(), path.end(), [end](TSNode n) { return open_ended(n, end); });
 }
 
-bool ends_at_head(const cp_language &language, TSNode root, const Document &doc, int32_t line) {
+Head head_of(const cp_language &language, TSNode root, const Document &doc, int32_t line) {
   const triggers::Set &set = language.indent_tokens;
-  if (std::none_of(set.pairs.begin(), set.pairs.end(), [](const triggers::Pair &p) { return p.open == "{"; })) return false;
+  if (std::none_of(set.pairs.begin(), set.pairs.end(), [](const triggers::Pair &p) { return p.open == "{"; })) {
+    return Head::kNone;
+  }
   TSNode token = last_token(root, bytes(doc.line_end(line))).back();
-  if (ts_node_child_count(token) > 0) return false;
-  std::u16string text = text_of(token, doc);
-  if (text == u")") return true;
-  return unicode::is_word_unit(text.back()) &&
-         std::any_of(set.triggers.begin(), set.triggers.end(), [&](const triggers::Trigger &t) { return t.text == text; });
+  std::u16string text = ts_node_child_count(token) == 0 ? text_of(token, doc) : u"";
+  if (text.empty()) return Head::kNone;
+  if (text == u":") return Head::kCase;
+  if (text == u")") return Head::kStatement;
+  bool word = unicode::is_word_unit(text.back()) &&
+              std::any_of(set.triggers.begin(), set.triggers.end(), [&](const triggers::Trigger &t) { return t.text == text; });
+  return word ? Head::kStatement : Head::kNone;
 }
 
 std::u16string closers(const cp_language &language, TSNode root, const Document &doc, int32_t line) {

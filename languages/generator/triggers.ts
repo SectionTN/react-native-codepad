@@ -34,6 +34,8 @@ export function indentTriggers(indents: string, grammar: GrammarJson | null): st
     )
       at--;
     if (at < 0) continue;
+    const parent = firstChildOf(toks, at);
+    if (parent && grammar) firstTokens(grammar.rules[parent] as Rule | undefined, grammar, out);
     for (const element of elements(toks, at)) {
       if (element.literal != null) out.add(element.literal);
       else if (element.type && grammar)
@@ -128,6 +130,38 @@ function elements(toks: Tok[], at: number): Element[] {
     }
   }
   return out;
+}
+
+// The node type whose first child toks[at] is, for a wildcard after an anchor as in (switch_entry . _ @indent.branch).
+function firstChildOf(toks: Tok[], at: number): string | null {
+  if (toks[at]!.t !== 'word' || toks[at]!.v !== '_') return null;
+  const [open, type, anchor] = toks.slice(Math.max(at - 3, 0), at);
+  const anchored = open?.t === 'open' && type?.t === 'word' && anchor?.v === '.';
+  return anchored ? type.v : null;
+}
+
+// Adds the words and signs a rule can start with, past what may be left out.
+function firstTokens(rule: Rule | undefined, grammar: GrammarJson, out: Set<string>): void {
+  if (!rule) return;
+  if (rule.type === 'SEQ') {
+    for (const member of rule.members ?? []) {
+      if (member.type === 'CHOICE' && member.members?.some((m) => m.type === 'BLANK')) continue;
+      firstTokens(member, grammar, out);
+      return;
+    }
+  } else if (rule.type === 'CHOICE') {
+    for (const member of rule.members ?? []) firstTokens(member, grammar, out);
+  } else if (rule.type === 'STRING') {
+    out.add(rule.value as string);
+  } else if (rule.type === 'SYMBOL') {
+    // A keyword the scanner reads has no rule, only its name.
+    const external = grammar.rules[rule.name ?? '']
+      ? null
+      : /^([a-z]+)_keyword$/.exec(rule.name ?? '');
+    const known = token(rule, grammar);
+    if (external) out.add(external[1]!);
+    else if (known) out.add(known.text);
+  } else firstTokens(rule.content, grammar, out);
 }
 
 function node(toks: Tok[], open: number): Element {

@@ -87,8 +87,11 @@ class Editor {
   // The tree around line, its parse counted.
   IndentTree indent_tree(int32_t line);
   // Gives lines [first, last] the indent the grammar computes for them, in one parse. The caret follows the first one.
-  // The line above them moves back first when it is a closer or a branch word the line break ended.
-  void indent_from_grammar(int32_t first, int32_t last);
+  // The line above them moves back first when it is a closer or a branch word the line break ended. opened means it ended
+  // with an open bracket, for which the lines have one level more already.
+  void indent_from_grammar(int32_t first, int32_t last, bool opened);
+  // True when a key typed on the blank line that deep would belong there.
+  bool holds_value_at(const IndentTree &tree, int32_t line, int32_t columns);
   // The depth of a line above, below now, at which line reads without an error and the grammar puts it.
   std::optional<int32_t> indent_that_parses(const IndentTree &tree, int32_t line, int32_t now);
   // Moves the caret's line back when the text typed into its columns [from, to) closed or continued a block.

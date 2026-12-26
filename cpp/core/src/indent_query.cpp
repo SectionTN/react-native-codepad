@@ -107,11 +107,15 @@ int32_t closed_on(const Context &cx, int32_t line) {
   return count;
 }
 
+// How far up a line looks for the ones it depends on, so a key never reads a whole file.
+constexpr int32_t kLinesUp = 1000;
+
 // -1 when every line above is blank.
 int32_t previous_text_line(const Document &doc, int32_t line) {
-  int32_t above = line - 1;
-  while (above >= 0 && trim(line_text(doc, above)).empty()) above--;
-  return above;
+  for (int32_t above = line - 1; above >= std::max(line - kLinesUp, 0); above--) {
+    if (!trim(line_text(doc, above)).empty()) return above;
+  }
+  return -1;
 }
 
 // Columns text takes from the line start, a tab reaching the next multiple of tab_size.
@@ -149,8 +153,18 @@ std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tr
     target.levels = std::max(target.levels, reference.levels - 1 - closed);
   }
   int32_t indent = above_indent ? *above_indent : measure(doc, above, tab);
-  int32_t inside = indent - (reference.columns - reference.levels * tab);
-  int32_t unit = reference.levels > 0 && inside > 0 && inside % reference.levels == 0 ? inside / reference.levels : tab;
+  // The step from the nearest line above that is less deep, when it is this file's unit: smaller than tab_size, or the
+  // one every level of the reference line has. A line someone put elsewhere is no unit.
+  int32_t unit = tab;
+  int32_t outer = above;
+  while (outer >= 0 && measure(doc, outer, tab) >= measure(doc, above, tab)) {
+    outer = above - outer < kLinesUp ? previous_text_line(doc, outer) : -1;
+  }
+  if (outer >= 0 && reference.levels > 0) {
+    int32_t step = measure(doc, above, tab) - measure(doc, outer, tab);
+    int32_t inside = measure(doc, above, tab) - (reference.columns - reference.levels * tab);
+    if (step < tab || step * reference.levels == inside) unit = step;
+  }
   return std::max(indent + (target.levels - reference.levels) * unit, 0);
 }
 

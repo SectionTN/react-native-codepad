@@ -45,8 +45,8 @@ Newline newline(const Document &doc, uint32_t start, uint32_t end, const Setting
   if (matching == 0) return {u"\n" + indent_text, 1 + static_cast<uint32_t>(indent)};
   std::u16string inner = indent_text + unit(settings);
   uint32_t caret = 1 + static_cast<uint32_t>(inner.size());
-  if (end < doc.length() && doc.unit_at(end) == matching) return {u"\n" + inner + u"\n" + indent_text, caret};
-  return {u"\n" + inner, caret};
+  if (end < doc.length() && doc.unit_at(end) == matching) return {u"\n" + inner + u"\n" + indent_text, caret, true};
+  return {u"\n" + inner, caret, true};
 }
 
 void selected_lines(const Document &doc, uint32_t min, uint32_t max, int32_t &first, int32_t &last) {

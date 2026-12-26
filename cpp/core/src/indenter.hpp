@@ -19,6 +19,8 @@ namespace indenter {
 struct Newline {
   std::u16string text;
   uint32_t caret_offset;
+  // The line broke after an open bracket, which added a level.
+  bool opened = false;
 };
 
 std::u16string unit(const Settings &settings);
