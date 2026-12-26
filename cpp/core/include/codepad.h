@@ -426,6 +426,9 @@ CP_API uint32_t cp_test_grapheme_breaks(const cp_unit *text, uint32_t length, ui
 // The same boundaries found by stepping back from length, so in descending order.
 CP_API uint32_t cp_test_grapheme_breaks_backward(const cp_unit *text, uint32_t length, uint32_t *out, uint32_t cap);
 CP_API int32_t cp_test_white_space(uint32_t code_point);
+// The completion::Rank of typed in label, or -1 when the letter bits refuse a match. out receives the matched offsets.
+CP_API int32_t cp_test_completion_match(const cp_unit *typed, uint32_t typed_len, const cp_unit *label,
+                                        uint32_t label_len, int32_t *out, uint32_t cap, uint32_t *count);
 // The end offset of every chunk of the editor's text. Returns the chunk count.
 CP_API uint32_t cp_test_chunk_ends(cp_editor *editor, uint32_t *out, uint32_t cap);
 // Units copied out of existing chunks since the last call.
