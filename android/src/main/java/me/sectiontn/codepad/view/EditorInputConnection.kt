@@ -24,7 +24,8 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
 
   override fun setComposingRegion(start: Int, end: Int): Boolean = edit { session.setComposingRegion(start, end) }
 
-  override fun finishComposingText(): Boolean = edit { session.finishComposingText() }
+  // Keyboards also send this with nothing to finish. No draw follows, so it must not start the latency timer.
+  override fun finishComposingText(): Boolean = edit(timed = session.composing != null) { session.finishComposingText() }
 
   @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
   override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
@@ -101,9 +102,9 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
     super.closeConnection()
   }
 
-  private fun edit(block: () -> Boolean): Boolean {
+  private fun edit(timed: Boolean = true, block: () -> Boolean): Boolean {
     if (!live) return false
-    view.markInputTime()
+    if (timed) view.markInputTime()
     return view.inputWork(block)
   }
 
