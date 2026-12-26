@@ -3950,6 +3950,405 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // A 346 px wide editor on host c, too narrow for the lines the tests below give it.
+    async function narrowEditor(page, text, options) {
+      await page.evaluate(() => {
+        document.getElementById('c').style.cssText = 'width:346px;height:200px';
+      });
+      await editor(page, 'c', text, options);
+    }
+
+    // After the page settles: the sideways scroll, the room left to scroll, and whether each line shows its first letter.
+    const sidewaysOf = (page) =>
+      page.evaluate(async () => {
+        await window.codepad.frames(3);
+        const { scroller } = window.views.c;
+        const left = scroller.getBoundingClientRect().left;
+        const lines = [...document.querySelectorAll('#c [data-line]')];
+        return {
+          x: scroller.scrollLeft,
+          room: scroller.scrollWidth - scroller.clientWidth,
+          starts: lines.map((el) => el.getBoundingClientRect().left >= left),
+        };
+      });
+
+    for (const scrollEnabled of [true, false]) {
+      test(`two short lines in place of a long one leave no sideways scroll with scrollEnabled ${scrollEnabled}`, async () => {
+        const { page, errors } = await open();
+        await narrowEditor(page, 'a'.repeat(88), { scrollEnabled });
+        const toTheEnd = async () => {
+          await page.keyboard.press('End');
+          const long = await sidewaysOf(page);
+          assert.ok(long.x > 300 && long.starts[0] === false, JSON.stringify(long));
+        };
+        await clickAt(page, 'c', 0, 1);
+        await toTheEnd();
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.type('seventeen letters\nten chars.');
+        assert.deepEqual(await sidewaysOf(page), { x: 0, room: 0, starts: [true, true] });
+        // The same edit from the app, which reveals no caret.
+        await page.evaluate(() => {
+          const v = window.views.c;
+          v.apply(() => v.core.setText('a'.repeat(88)));
+        });
+        await clickAt(page, 'c', 0, 1);
+        await toTheEnd();
+        await page.evaluate(() => {
+          const v = window.views.c;
+          v.apply(() => v.core.replace(0, 88, 'seventeen letters\nten chars.'));
+        });
+        assert.deepEqual(await sidewaysOf(page), { x: 0, room: 0, starts: [true, true] });
+        assert.deepEqual(errors, []);
+        await page.close();
+      });
+    }
+
+    test('Backspace at the end of the longest line scrolls back by one letter a key, and undo shows the end again', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, 'a'.repeat(88), {});
+      await clickAt(page, 'c', 0, 1);
+      await page.keyboard.press('End');
+      const letter = await page.evaluate(() => window.views.c.charWidth);
+      const start = (await sidewaysOf(page)).x;
+      let before = start;
+      for (let i = 0; i < 5; i++) {
+        await page.keyboard.press('Backspace');
+        const { x, room } = await sidewaysOf(page);
+        assert.ok(Math.abs(before - x - letter) <= 1, `key ${i}: ${before} to ${x}`);
+        assert.ok(room - x <= 1, `key ${i}: ${x} of ${room}`);
+        before = x;
+      }
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.ok(Math.abs((await sidewaysOf(page)).x - start) <= 1);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a font size change keeps the sideways scroll', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, 'a'.repeat(88), {});
+      const xs = await page.evaluate(async () => {
+        const v = window.views.c;
+        const xs = [];
+        v.setOptions({ onScroll: (x) => xs.push(x) });
+        v.scroller.scrollLeft = 200;
+        await window.codepad.frames(3);
+        v.setOptions({ fontSize: v.o.fontSize + 2 });
+        await window.codepad.frames(3);
+        return xs;
+      });
+      assert.deepEqual(xs, [200]);
+      assert.equal((await sidewaysOf(page)).x, 200);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an edit of several lines and a new theme keep the width of a longer line scrolled out of view', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, {});
+      const [before, edited, themed] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames, githubLight } = window.codepad;
+        v.scroller.scrollTop = 1000;
+        v.scroller.scrollLeft = 1000;
+        await frames(3);
+        const read = () => [v.scroller.scrollLeft, v.scroller.scrollWidth];
+        const before = read();
+        const at = v.core.lineStart(v.visibleLines().first + 1);
+        v.apply(() => {
+          v.core.setSelection(at, at + 100);
+          v.core.tab();
+        });
+        await frames(3);
+        const edited = read();
+        v.setOptions({ theme: { ...githubLight } });
+        await frames(3);
+        return [before, edited, read()];
+      });
+      assert.ok(before[0] > 300, String(before));
+      assert.deepEqual(edited, before);
+      assert.deepEqual(themed, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a letter typed and undone, then parsed before the next frame, keeps the width of its line', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, `x = "${'a'.repeat(80)}"`, {});
+      const [before, after] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames, until } = window.codepad;
+        v.setLanguage('python');
+        await until(() => v.core.snapshot !== 0);
+        v.scroller.scrollLeft = 200;
+        await frames(3);
+        const read = () => [v.scroller.scrollLeft, v.scroller.scrollWidth];
+        const before = read();
+        // Right after a frame, whose engine task then parses both edits before the next one.
+        v.setOptions({});
+        await frames(1);
+        v.apply(() => v.core.typeText('b'));
+        v.apply(() => v.core.undo());
+        await frames(5);
+        return [before, read()];
+      });
+      assert.equal(before[0], 200);
+      assert.deepEqual(after, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('the longest line edited while the editor is hidden still scrolls sideways once it shows', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, 'a'.repeat(88), {});
+      const [before, after] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        const host = document.getElementById('c');
+        const read = () => [v.layout.scrollX, v.layout.contentWidth];
+        v.scroller.scrollLeft = 200;
+        await frames(3);
+        const before = read();
+        host.style.display = 'none';
+        await frames(3);
+        v.apply(() => v.core.replace(0, 1, 'b'));
+        await frames(3);
+        host.style.display = '';
+        await frames(5);
+        v.scroller.scrollLeft = 200;
+        await frames(3);
+        return [before, read()];
+      });
+      assert.equal(before[0], 200);
+      assert.deepEqual(after, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    for (const scrollEnabled of [true, false]) {
+      test(`the caret stays in view after an edit that makes the longest line much shorter with scrollEnabled ${scrollEnabled}`, async () => {
+        const { page, errors } = await open();
+        await narrowEditor(page, 'const message = "hello there, how are you";', { scrollEnabled });
+        // The sideways scroll once the page settles, after checking that the caret shows.
+        const settled = async (step) => {
+          const out = await page.evaluate(async () => {
+            await window.codepad.frames(5);
+            const v = window.views.c;
+            const caret = v.caretRect(v.core.selection.head);
+            return { x: v.scroller.scrollLeft, caret: caret?.x, view: v.scroller.clientWidth };
+          });
+          assert.ok(out.caret >= 0 && out.caret <= out.view, `${step}: ${JSON.stringify(out)}`);
+          return out.x;
+        };
+        const select = (anchor, head) =>
+          page.evaluate(
+            ([anchor, head]) => {
+              const v = window.views.c;
+              v.focus();
+              v.apply(() => v.core.setSelection(anchor, head));
+              v.revealSelection();
+            },
+            [anchor, head],
+          );
+        await select(43, 43);
+        const start = await settled('the end of the line');
+        await page.keyboard.insertText(' // a comment pasted from somewhere else, long');
+        assert.ok((await settled('paste')) > start + 300);
+        await page.keyboard.press('ControlOrMeta+z');
+        assert.equal(await settled('undo'), start);
+        await page.evaluate(() => {
+          const v = window.views.c;
+          v.apply(() => v.core.setText('a'.repeat(88)));
+        });
+        await select(44, 88);
+        await settled('the tail selected');
+        await page.keyboard.press('Backspace');
+        await settled('the tail deleted');
+        await page.keyboard.type(` = ${'b'.repeat(45)}`);
+        await settled('a long last word');
+        await page.keyboard.press(
+          process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace',
+        );
+        await settled('the last word deleted');
+        assert.deepEqual(errors, []);
+        await page.close();
+      });
+    }
+
+    test('a font that loads on the page measures the lines in view again and keeps the sideways scroll', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, {});
+      const [before, after, wider] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        v.scroller.scrollTop = 1000;
+        v.scroller.scrollLeft = 300;
+        await frames(3);
+        const read = () => [v.scroller.scrollLeft, v.layout.contentWidth];
+        const loaded = async () => {
+          document.fonts.dispatchEvent(new Event('loadingdone'));
+          await frames(5);
+          return read();
+        };
+        const before = read();
+        const after = await loaded();
+        // Letters that take more room, in a font whose digits keep theirs.
+        const style = document.createElement('style');
+        style.textContent = '#c [data-line] { letter-spacing: 20px }';
+        document.head.append(style);
+        return [before, after, await loaded()];
+      });
+      assert.equal(before[0], 300);
+      assert.deepEqual(after, before);
+      assert.equal(wider[0], 300);
+      assert.ok(wider[1] > before[1] + 300, String(wider));
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a font that loads while the editor is hidden keeps the width of a line out of view', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, {});
+      const [before, after] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        const host = document.getElementById('c');
+        v.scroller.scrollTop = 1000;
+        await frames(3);
+        const read = () => [v.layout.contentWidth, v.charWidth, v.baseline];
+        const before = read();
+        host.style.display = 'none';
+        await frames(3);
+        document.fonts.dispatchEvent(new Event('loadingdone'));
+        await frames(3);
+        host.style.display = '';
+        await frames(5);
+        return [before, read()];
+      });
+      assert.deepEqual(after, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an editor first drawn while it is hidden scrolls sideways once it shows', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, 'a'.repeat(88), {});
+      const [shown, late] = await page.evaluate(async () => {
+        const { EditorView, frames, loadCore, until } = window.codepad;
+        const host = document.createElement('div');
+        host.style.cssText = 'width:346px;height:200px;display:none';
+        document.body.append(host);
+        const late = new EditorView(host, await loadCore(), 'a'.repeat(88));
+        await until(() => late.drawn);
+        host.style.display = '';
+        await frames(5);
+        const read = (v) => [v.layout.maxScrollX, v.charWidth, v.baseline];
+        return [read(window.views.c), read(late)];
+      });
+      assert.ok(shown[0] > 300, String(shown));
+      assert.deepEqual(late, shown);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an editor hidden and shown under a scale animation keeps its sideways scroll and its font sizes', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, { lineNumbers: true });
+      const [before, after] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        const host = document.getElementById('c');
+        v.scroller.scrollTop = 1000;
+        v.scroller.scrollLeft = 300;
+        await frames(3);
+        const read = () => [
+          v.scroller.scrollLeft,
+          v.layout.contentWidth,
+          v.layout.gutterWidth,
+          v.charWidth,
+          v.baseline,
+        ];
+        const before = read();
+        host.style.display = 'none';
+        await frames(3);
+        host.style.display = '';
+        const scale = host.animate([{ transform: 'scale(0.95)' }, { transform: 'scale(1)' }], 150);
+        await scale.finished;
+        await frames(3);
+        return [before, read()];
+      });
+      assert.equal(before[0], 300);
+      assert.deepEqual(after, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an editor hidden at any point before it shows ends with the sizes of one that never was', async () => {
+      const { page, errors } = await open();
+      const [want, got] = await page.evaluate(async () => {
+        const { EditorView, frames, loadCore } = window.codepad;
+        const core = await loadCore();
+        const make = (display, fontSize) => {
+          const host = document.createElement('div');
+          host.style.cssText = `width:346px;height:200px;display:${display}`;
+          document.body.append(host);
+          const view = new EditorView(host, core, 'a'.repeat(88));
+          view.setOptions({ fontSize });
+          return { view, host };
+        };
+        const settled = async ({ view, host }) => {
+          host.style.display = 'block';
+          await frames(5);
+          return [view.charWidth, view.baseline, view.layout.contentWidth];
+        };
+        const want = await settled(make('block', 22));
+        const got = {};
+        const resized = make('block', 14);
+        await frames(4);
+        resized.host.style.display = 'none';
+        resized.view.setOptions({ fontSize: 22 });
+        got['font size set while hidden, shown in the same task'] = await settled(resized);
+        const late = make('none', 22);
+        await document.fonts.ready;
+        await 0;
+        got['built hidden, shown before the first frame'] = await settled(late);
+        const hidden = make('block', 22);
+        hidden.host.style.display = 'none';
+        await frames(4);
+        got['built in view, hidden for the first draw'] = await settled(hidden);
+        return [want, got];
+      });
+      assert.ok(want[2] > 1000, String(want));
+      assert.deepEqual(got, Object.fromEntries(Object.keys(got).map((name) => [name, want])));
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an editor edited while it is hidden does not make every frame wait for the parser', async () => {
+      const { page, errors } = await open();
+      await narrowEditor(page, 'x = "abc"\ny = 1\n', {});
+      const [edited, hidden] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames, until } = window.codepad;
+        v.setLanguage('python');
+        await until(() => v.core.snapshot !== 0);
+        await frames(3);
+        document.getElementById('c').style.display = 'none';
+        await frames(3);
+        v.apply(() => v.core.replace(0, 9, 'def f():\n  return "z"'));
+        const edited = v.urgent;
+        await frames(3);
+        return [edited, v.urgent];
+      });
+      assert.deepEqual([edited, hidden], [true, false]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('an editor that does not scroll reports no vertical scroll when the page scrolls', async () => {
       const { page, errors } = await open();
       const ys = await page.evaluate(async () => {

@@ -252,15 +252,14 @@ CP_API int32_t cp_layout_reveal(cp_layout *layout, int32_t left, int32_t top, in
 // a keyboard is up. A row taller than the band shows its bottom.
 CP_API int32_t cp_page_reveal_delta(int32_t row_top, int32_t row_bottom, int32_t visible_top, int32_t visible_bottom,
                                     int32_t keyboard_top, int32_t offset, int32_t range_up, int32_t range_down);
-// Applies (line, rows) pairs in order, as successive measurements would, then raises the widest line to widest
-// when widest >= 0 and the layout does not wrap. Writes the view tops of first_line..last_line + 1, the text rows of
-// first_line..last_line, then (line, view top, rows) for every gap in line order, and returns how many ints that
-// needs. A short buffer gets nothing written. first_line > last_line writes nothing and returns 0.
-CP_API uint32_t cp_layout_measure(cp_layout *layout, const int32_t *pairs, uint32_t pair_count, int32_t widest,
-                                  int32_t first_line, int32_t last_line, cp_geometry *out, int32_t *tops_rows,
-                                  uint32_t cap);
-// Leaves the scroll as it is, like cp_layout_configure.
-CP_API void cp_layout_set_widest(cp_layout *layout, int32_t widest);
+// Applies (line, rows, width) triples in order, as successive measurements would. A width below 0 leaves the line's
+// width as it is, and a layout that wraps takes no width. Writes the view tops of first_line..last_line + 1, the text
+// rows of first_line..last_line, then (line, view top, rows) for every gap in line order, and returns how many ints
+// that needs. A short buffer gets nothing written. A call with first_line <= last_line is the draw's: the content width
+// falls to the widest line left and x is clamped to it. Until then the width a line had before an edit still counts.
+// first_line > last_line writes the gaps alone.
+CP_API uint32_t cp_layout_measure(cp_layout *layout, const int32_t *lines, uint32_t line_count, int32_t first_line,
+                                  int32_t last_line, cp_geometry *out, int32_t *tops_rows, uint32_t cap);
 // Rows of a line outside the layout are 0.
 CP_API int32_t cp_layout_rows(const cp_layout *layout, int32_t line);
 CP_API int32_t cp_layout_gap_rows(const cp_layout *layout, int32_t line);
@@ -276,7 +275,8 @@ CP_API int32_t cp_layout_row_at(const cp_layout *layout, int32_t y);
 CP_API void cp_layout_anchor(const cp_layout *layout, int32_t *line, int32_t *offset);
 // Returns 1 when the scroll moved.
 CP_API int32_t cp_layout_restore(cp_layout *layout, int32_t line, int32_t offset);
-// Every line back to one row. Gaps stay. The scroll is left as it is, for cp_layout_restore.
+// Every line back to one row and no width. Gaps stay. The scroll is left as it is, for cp_layout_restore, and the content
+// keeps its width until the next draw.
 CP_API void cp_layout_reset_rows(cp_layout *layout);
 
 // Search, a PCRE2 regex or plain text, in Unicode mode with any newline ending a line. Empty matches are skipped.

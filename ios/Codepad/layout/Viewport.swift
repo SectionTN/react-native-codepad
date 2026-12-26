@@ -93,13 +93,7 @@ final class Viewport {
       configure()
     }
   }
-  var widestLine: Int {
-    get { Int(geometry().widest_line) }
-    set {
-      changing()
-      cp_layout_set_widest(handle, Int32(clamping: newValue))
-    }
-  }
+  var widestLine: Int { Int(geometry().widest_line) }
 
   var scrollX: Int { Int(geometry().scroll_x) }
   var scrollY: Int { Int(geometry().scroll_y) }
@@ -133,15 +127,15 @@ final class Viewport {
     return moved
   }
 
-  /// The draw's measure call: the rows laid out in this draw and the widest line, then the tops and rows of
-  /// first...last and every gap. True when a measured line above the view moved the scroll.
+  /// The draw's measure call: a (line, rows, width) triple per line laid out in this draw, then the tops and rows of
+  /// first...last and every gap. True when it moved the scroll: a line above the view took rows, or the longest line went.
   @discardableResult
-  func measure(pairs: [Int32], widest: Int, first: Int, last: Int) -> Bool {
-    let before = scrollY
+  func measure(lines: [Int32], first: Int, last: Int) -> Bool {
+    let before = geometry()
     self.first = first
     self.last = last
-    fill(pairs, widest: widest)
-    return known.scroll_y != Int32(clamping: before)
+    fill(lines)
+    return known.scroll_x != before.scroll_x || known.scroll_y != before.scroll_y
   }
 
   func endDraw() {
@@ -235,10 +229,10 @@ final class Viewport {
     if !cached || last < first {
       crossed()
       var none: [Int32] = []
-      let count = Int(cp_layout_measure(handle, &none, 0, -1, 0, 0, nil, nil, 0))
+      let count = Int(cp_layout_measure(handle, &none, 0, 0, -1, nil, nil, 0))
       var out = [Int32](repeating: 0, count: count)
-      cp_layout_measure(handle, &none, 0, -1, 0, 0, nil, &out, UInt32(count))
-      return Viewport.parseGaps(out, from: 3)
+      cp_layout_measure(handle, &none, 0, 0, -1, nil, &out, UInt32(count))
+      return Viewport.parseGaps(out, from: 0)
     }
     return Viewport.parseGaps(buffer[0..<needed], from: 2 * (last - first + 1) + 1)
   }
@@ -279,38 +273,36 @@ final class Viewport {
     cp_layout_restore(handle, Int32(clamping: anchor.line), Int32(clamping: anchor.offset))
   }
 
-  /// Records a measurement and raises the widest line to `widest` when not wrapping. A line above the viewport
+  /// Records a line's rows, and its width when one is given and the layout does not wrap. A line above the viewport
   /// shifts the scroll so the visible text stays put.
-  func measured(_ line: Int, _ rows: Int, widest: Int = -1) {
+  func measured(_ line: Int, _ rows: Int, width: Int = -1) {
     crossed()
-    let pair: [Int32] = [Int32(clamping: line), Int32(clamping: rows)]
+    var one: [Int32] = [Int32(clamping: line), Int32(clamping: rows), Int32(clamping: width)]
     if drawing {
-      fill(pair, widest: widest)
+      fill(one)
     } else {
-      var p = pair
-      cp_layout_measure(handle, &p, 1, Int32(clamping: widest), 0, -1, nil, nil, 0)
+      cp_layout_measure(handle, &one, 1, 0, -1, nil, nil, 0)
     }
   }
 
-  /// Every line back to one row. Gaps stay.
+  /// Every line back to one row and no width. Gaps stay, and the content keeps its width until the next draw.
   func resetRows() {
     changing()
     cp_layout_reset_rows(handle)
   }
 
   /// One measure call that refreshes the draw's copy, grown and repeated when the buffer is short. Applying the
-  /// same rows and widest line again changes nothing.
-  private func fill(_ pairs: [Int32], widest: Int) {
-    var p = pairs
-    let pairCount = UInt32(pairs.count / 2)
-    let wide = Int32(clamping: widest)
+  /// same rows and widths again changes nothing.
+  private func fill(_ lines: [Int32]) {
+    var p = lines
+    let count = UInt32(lines.count / 3)
     let lo = Int32(clamping: first)
     let hi = Int32(clamping: last)
-    var n = Int(cp_layout_measure(handle, &p, pairCount, wide, lo, hi, &known, &buffer, UInt32(buffer.count)))
+    var n = Int(cp_layout_measure(handle, &p, count, lo, hi, &known, &buffer, UInt32(buffer.count)))
     if n > buffer.count {
       crossed()
       buffer = [Int32](repeating: 0, count: n)
-      n = Int(cp_layout_measure(handle, &p, pairCount, wide, lo, hi, &known, &buffer, UInt32(buffer.count)))
+      n = Int(cp_layout_measure(handle, &p, count, lo, hi, &known, &buffer, UInt32(buffer.count)))
     }
     needed = n
     cached = true

@@ -19,18 +19,21 @@ class ScrollController(context: Context, private val view: View) {
   // The animateTo target, read again every frame.
   private var target: (() -> Int)? = null
   private var aimed = false
-  private var aimX = 0
   private var aimY = 0
   private var fromY = 0
   private var started = 0L
 
   val isFinished: Boolean get() = target == null && scroller.isFinished
-  val currX: Int get() = if (aimed) aimX else scroller.currX
+  val currX: Int get() = scroller.currX
   val currY: Int get() = if (aimed) aimY else scroller.currY
   val currVelocity: Float get() = scroller.currVelocity
 
   /** True between fling() and the next abort() or animateTo(), so only flings light the edges up. */
   var flinging = false
+    private set
+
+  /** False for a scroll that only goes up or down, whose [currX] says nothing. */
+  var sideways = false
     private set
 
   fun setColor(color: Int) {
@@ -50,16 +53,17 @@ class ScrollController(context: Context, private val view: View) {
   fun fling(startX: Int, startY: Int, velocityX: Int, velocityY: Int, maxX: Int, maxY: Int) {
     abort()
     flinging = true
+    sideways = velocityX != 0
     scroller.fling(startX, startY, velocityX, velocityY, 0, maxX, 0, maxY)
     view.postInvalidateOnAnimation()
   }
 
   /** Scrolls vertically to [y], which can move while the scroll runs: wrapped lines take their rows on the way. */
-  fun animateTo(startX: Int, startY: Int, y: () -> Int) {
+  fun animateTo(startY: Int, y: () -> Int) {
     abort()
     target = y
     aimed = true
-    aimX = startX
+    sideways = false
     aimY = startY
     fromY = startY
     started = AnimationUtils.currentAnimationTimeMillis()

@@ -104,9 +104,8 @@ internal object CoreNative {
     rowTop: Int, rowBottom: Int, visibleTop: Int, visibleBottom: Int, keyboardTop: Int, offset: Int, rangeUp: Int, rangeDown: Int,
   ): Int
   @JvmStatic external fun layoutMeasure(
-    layout: Long, pairs: IntArray, pairCount: Int, widest: Int, first: Int, last: Int, geometry: IntArray, topsRows: IntArray,
+    layout: Long, lines: IntArray, lineCount: Int, first: Int, last: Int, geometry: IntArray, topsRows: IntArray,
   ): Int
-  @JvmStatic external fun layoutSetWidest(layout: Long, widest: Int)
   @JvmStatic external fun layoutRows(layout: Long, line: Int): Int
   @JvmStatic external fun layoutGapRows(layout: Long, line: Int): Int
   @JvmStatic external fun layoutRowStart(layout: Long, line: Int): Int

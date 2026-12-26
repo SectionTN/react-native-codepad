@@ -106,6 +106,35 @@ class ScrollTest {
     }
   }
 
+  // An edit from the app lowers x on the way, and a wide line measured after it must not bring the old x back.
+  @Test
+  fun anAnimatedScrollToLineKeepsTheHorizontalScrollAnEditLowered() {
+    launch().use { s ->
+      val editor = s.editor()
+      onMain {
+        editor.setInitialText("x".repeat(200) + "\n" + (1 until 600).joinToString("\n") { "line $it" })
+        layout(editor)
+        draw(editor)
+        val viewport = viewportOf(editor)
+        viewport.scrollTo(300, 0)
+        assertEquals(300, viewport.scrollX)
+        editor.scrollToLine(400, true)
+        editor.core.replace(0, 200, "x")
+        draw(editor)
+        assertEquals("the edit lowered x", 0, viewport.scrollX)
+        // Out of view to the end, so no draw measures it again.
+        viewport.measured(599, 1, 3000)
+      }
+      SystemClock.sleep(1000)
+      onMain {
+        draw(editor)
+        val viewport = viewportOf(editor)
+        assertEquals(400, viewport.firstVisibleLine())
+        assertEquals(0, viewport.scrollX)
+      }
+    }
+  }
+
   // A document replaced during an animated scrollToLine stays at the top.
   @Test
   fun replacingTheDocumentStopsAnAnimatedScrollToLine() {

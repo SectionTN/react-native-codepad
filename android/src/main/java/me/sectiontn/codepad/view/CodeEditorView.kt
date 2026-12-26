@@ -110,9 +110,9 @@ class CodeEditorView(context: Context) : View(context) {
 
   private val viewport = Viewport()
   private val cache = LayoutCache<Entry>(64)
-  // The draw's (line, revision) pairs for the frame call and (line, rows) pairs for the measure call, kept across draws.
+  // The draw's (line, revision) pairs for the frame call and (line, rows, width) triples for the measure call, kept across draws.
   private var framePairs = IntArray(256)
-  private var measurePairs = IntArray(64)
+  private var measuredLines = IntArray(96)
   private val frameReader = FrameReader()
   // The frame of the draw in progress: from the frame call to the end of publish, every read comes from it.
   private var drawFrame: EditorFrame? = null
@@ -650,7 +650,7 @@ class CodeEditorView(context: Context) : View(context) {
     scroller.abort()
     val s = viewport.scroll()
     if (animated) {
-      scroller.animateTo(s.x, s.y) { lineTop(line).coerceAtMost(viewport.maxScrollY) }
+      scroller.animateTo(s.y) { lineTop(line).coerceAtMost(viewport.maxScrollY) }
     } else if (viewport.scrollTo(s.x, lineTop(line))) {
       onScrolled()
     }
@@ -804,7 +804,6 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun resetDocument() {
     cache.clear()
-    viewport.widestLine = 0
     updateGutter()
     scroller.abort()
     viewport.scrollTo(0, 0)
@@ -815,16 +814,13 @@ class CodeEditorView(context: Context) : View(context) {
   private fun relayout() {
     anchorDirty = true
     val anchor = viewport.anchor()
-    val scrollX = viewport.scrollX
     viewport.rowHeight = rowMetrics().rowHeight
     cache.clear()
     viewport.resetRows()
-    viewport.widestLine = 0
     updateGutter()
     viewport.restore(anchor)
-    // The visible lines are measured again right away so the horizontal position survives the widest line reset.
+    // The visible lines take their rows again right away, so the scroll range is right before the draw.
     layoutVisibleLines()
-    viewport.scrollTo(scrollX, viewport.scrollY)
     invalidate()
   }
 
@@ -897,12 +893,12 @@ class CodeEditorView(context: Context) : View(context) {
     val layout = LineLayout(text, spans, paint, theme, viewport.wrapWidth, core.settings.tabSize, rowMetrics())
     val entry = Entry(layout, spans, -1)
     cache.put(line, entry)
-    viewport.measured(line, layout.rowCount, offeredWidth(layout))
+    viewport.measured(line, layout.rowCount, lineWidth(layout))
     return entry
   }
 
-  /** The width a layout offers as the widest line, or -1 while wrapping. */
-  private fun offeredWidth(layout: LineLayout): Int = if (viewport.wrap) -1 else Math.round(layout.width())
+  /** The width of a line for the viewport, or -1 while wrapping. */
+  private fun lineWidth(layout: LineLayout): Int = if (viewport.wrap) -1 else Math.round(layout.width())
 
   private fun onScrolled() {
     anchorDirty = true
@@ -1310,8 +1306,10 @@ class CodeEditorView(context: Context) : View(context) {
   override fun computeScroll() {
     if (!scroller.step()) return
     val start = System.nanoTime()
-    // One core call. An axis that moved onto an edge reached it in this step.
-    val moved = viewport.scrollTo(scroller.currX, scroller.currY)
+    // A scroll up or down leaves x to the viewport, since an edit can lower it on the way.
+    val x = if (scroller.sideways) scroller.currX else viewport.scrollX
+    // An axis that moved onto an edge reached it in this step.
+    val moved = viewport.scrollTo(x, scroller.currY)
     val s = viewport.lastScroll
     if (moved) onScrolled()
     val v = scroller.currVelocity.toInt()
@@ -1583,8 +1581,8 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   /**
-   * Ends with the draw's measure call, which takes the rows of every line laid out here and the widest one. Returns
-   * true when that call moved the scroll.
+   * Ends with the draw's measure call, which takes the rows and the width of every line laid out here. Returns true when
+   * that call moved the scroll.
    */
   private fun prepare(frame: EditorFrame, m: RowMetrics): Boolean {
     // The core paints from the snapshot only when it is at the frame's revision. Otherwise its runs are the lines
@@ -1593,7 +1591,6 @@ class CodeEditorView(context: Context) : View(context) {
     val revision = if (consistent) frame.revision else -1
     val runs = frame.runs
     var count = 0
-    var widest = -1
     var r = 0
     // A run line's insert evicts the oldest layout, which must not be a frame line the loop has not reached yet.
     for (line in frame.first..frame.last) cache[line]
@@ -1622,18 +1619,18 @@ class CodeEditorView(context: Context) : View(context) {
       }
       val layout = LineLayout(frame.text(line) ?: "", fresh, paint, theme, viewport.wrapWidth, core.settings.tabSize, m)
       cache.put(line, Entry(layout, fresh, if (consistent) revision else -1))
-      if (2 * count + 2 > measurePairs.size) measurePairs = measurePairs.copyOf(2 * measurePairs.size)
-      measurePairs[2 * count] = line
-      measurePairs[2 * count + 1] = layout.rowCount
+      if (3 * count + 3 > measuredLines.size) measuredLines = measuredLines.copyOf(2 * measuredLines.size)
+      measuredLines[3 * count] = line
+      measuredLines[3 * count + 1] = layout.rowCount
+      measuredLines[3 * count + 2] = lineWidth(layout)
       count++
-      widest = maxOf(widest, offeredWidth(layout))
     }
     if (revision >= 0) {
       appliedRevision = revision
       pendingSpans = null
       pendingTail = null
     }
-    return viewport.measure(measurePairs, count, widest, frame.first, frame.last)
+    return viewport.measure(measuredLines, count, frame.first, frame.last)
   }
 
   /** The spans [keepSpans] kept for a line of [revision], the current one, or null. */

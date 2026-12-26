@@ -44,7 +44,7 @@ class ViewportTest {
       val first = v.firstVisibleLine()
       val last = first + 60 / 10 + 1
       v.beginDraw(checksCalls = true)
-      v.measure(intArrayOf(first - 3, 2, first + 1, 3), 2, 400, first, last)
+      v.measure(intArrayOf(first - 3, 2, 400, first + 1, 3, 200), 2, first, last)
       fun reads(): List<Int> {
         val out = mutableListOf(
           v.scrollX, v.scrollY, v.maxScrollY, v.contentWidth, v.contentHeight, v.textAreaLeft, v.textAreaWidth,
@@ -75,7 +75,7 @@ class ViewportTest {
       v.resize(100, 50)
       v.scrollTo(0, 100)
       v.beginDraw(checksCalls = false)
-      v.measure(IntArray(0), 0, -1, 10, 16)
+      v.measure(IntArray(0), 0, 10, 16)
       v.endDraw()
       v.scrollTo(0, 300)
       v.beginDraw(checksCalls = false)
@@ -100,11 +100,11 @@ class ViewportTest {
       v.scrollTo(0, v.maxScrollY)
       val before = v.scrollY
       v.beginDraw(checksCalls = false)
-      assertTrue(v.measure(intArrayOf(98, 1, 99, 1), 2, -1, 90, 99))
+      assertTrue(v.measure(intArrayOf(98, 1, -1, 99, 1, -1), 2, 90, 99))
       v.endDraw()
       assertTrue("clamped from $before to ${v.scrollY}", v.scrollY < before)
       v.beginDraw(checksCalls = false)
-      assertFalse(v.measure(IntArray(0), 0, -1, 90, 99))
+      assertFalse(v.measure(IntArray(0), 0, 90, 99))
       v.endDraw()
       v.close()
     }
@@ -119,7 +119,7 @@ class ViewportTest {
       v.rowHeight = 20
       v.resize(400, 200)
       v.beginDraw(checksCalls = true)
-      v.measure(IntArray(0), 0, -1, 0, 11)
+      v.measure(IntArray(0), 0, 0, 11)
       repeat(Viewport.DRAW_CALL_LIMIT) { v.gapRows(50) }
       assertThrows(IllegalStateException::class.java) { v.gapRows(50) }
       v.endDraw()

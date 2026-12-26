@@ -64,30 +64,29 @@ int32_t cp_page_reveal_delta(int32_t row_top, int32_t row_bottom, int32_t visibl
   return static_cast<int32_t>(delta);
 }
 
-uint32_t cp_layout_measure(cp_layout *layout, const int32_t *pairs, uint32_t pair_count, int32_t widest,
-                           int32_t first_line, int32_t last_line, cp_geometry *out, int32_t *tops_rows,
-                           uint32_t cap) {
+uint32_t cp_layout_measure(cp_layout *layout, const int32_t *lines, uint32_t line_count, int32_t first_line,
+                           int32_t last_line, cp_geometry *out, int32_t *tops_rows, uint32_t cap) {
   Layout &l = *layout->layout;
-  for (uint32_t i = 0; i < pair_count; i++) l.measured(pairs[2 * i], pairs[2 * i + 1]);
-  if (widest >= 0 && l.config().wrap == 0) l.widest_line = std::max(l.widest_line, widest);
+  for (uint32_t i = 0; i < line_count; i++) l.measured(lines[3 * i], lines[3 * i + 1], lines[3 * i + 2]);
+  bool draws = first_line <= last_line;
+  if (draws) l.drawn();
   fill(l, out);
-  if (first_line > last_line) return 0;
-  auto lines = static_cast<uint32_t>(last_line - first_line + 1);
+  uint32_t head = draws ? 2 * static_cast<uint32_t>(last_line - first_line + 1) + 1 : 0;
   const std::vector<int32_t> &gaps = l.gap_lines();
-  uint32_t needed = 2 * lines + 1 + 3 * static_cast<uint32_t>(gaps.size());
+  uint32_t needed = head + 3 * static_cast<uint32_t>(gaps.size());
   if (tops_rows == nullptr || cap < needed) return needed;
-  for (uint32_t i = 0; i <= lines; i++) tops_rows[i] = l.line_top(first_line + static_cast<int32_t>(i));
-  for (uint32_t i = 0; i < lines; i++) tops_rows[lines + 1 + i] = l.rows(first_line + static_cast<int32_t>(i));
-  int32_t *gap = tops_rows + 2 * lines + 1;
+  int32_t *at = tops_rows;
+  if (draws) {
+    for (int32_t line = first_line; line <= last_line + 1; line++) *at++ = l.line_top(line);
+    for (int32_t line = first_line; line <= last_line; line++) *at++ = l.rows(line);
+  }
   for (int32_t line : gaps) {
-    *gap++ = line;
-    *gap++ = l.row_top(l.row_start(line) + l.rows(line));
-    *gap++ = l.gap_rows(line);
+    *at++ = line;
+    *at++ = l.row_top(l.row_start(line) + l.rows(line));
+    *at++ = l.gap_rows(line);
   }
   return needed;
 }
-
-void cp_layout_set_widest(cp_layout *layout, int32_t widest) { layout->layout->widest_line = widest; }
 
 int32_t cp_layout_rows(const cp_layout *layout, int32_t line) { return layout->layout->rows(line); }
 

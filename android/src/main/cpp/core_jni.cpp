@@ -756,24 +756,23 @@ FN(pageRevealDelta)(JNIEnv *, jclass, jint row_top, jint row_bottom, jint visibl
                               range_down);
 }
 
-// The draw's measure call. The first pair_count (line, rows) pairs of pairs are applied. tops_rows may be short, then
-// it gets nothing and the return says how many ints it needs.
-FN(layoutMeasure)(JNIEnv *e, jclass, jlong layout, jintArray pairs, jint pair_count, jint widest, jint first,
-                  jint last, jintArray geometry, jintArray tops_rows) -> jint {
-  auto count = static_cast<uint32_t>(std::max(0, std::min(pair_count, e->GetArrayLength(pairs) / 2)));
+// The draw's measure call. The first line_count (line, rows, width) triples of lines are applied. tops_rows may be
+// short, then it gets nothing and the return says how many ints it needs.
+FN(layoutMeasure)(JNIEnv *e, jclass, jlong layout, jintArray lines, jint line_count, jint first, jint last,
+                  jintArray geometry, jintArray tops_rows) -> jint {
+  auto count = static_cast<uint32_t>(std::max(0, std::min(line_count, e->GetArrayLength(lines) / 3)));
   jsize cap = e->GetArrayLength(tops_rows);
   cp_geometry g;
-  auto *p = static_cast<jint *>(e->GetPrimitiveArrayCritical(pairs, nullptr));
+  auto *p = static_cast<jint *>(e->GetPrimitiveArrayCritical(lines, nullptr));
   auto *o = static_cast<jint *>(e->GetPrimitiveArrayCritical(tops_rows, nullptr));
-  uint32_t needed = cp_layout_measure(lay(layout), reinterpret_cast<const int32_t *>(p), count, widest, first, last,
-                                      &g, reinterpret_cast<int32_t *>(o), static_cast<uint32_t>(cap));
+  uint32_t needed = cp_layout_measure(lay(layout), reinterpret_cast<const int32_t *>(p), count, first, last, &g,
+                                      reinterpret_cast<int32_t *>(o), static_cast<uint32_t>(cap));
   e->ReleasePrimitiveArrayCritical(tops_rows, o, 0);
-  e->ReleasePrimitiveArrayCritical(pairs, p, JNI_ABORT);
+  e->ReleasePrimitiveArrayCritical(lines, p, JNI_ABORT);
   put(e, geometry, g);
   return static_cast<jint>(needed);
 }
 
-FN(layoutSetWidest)(JNIEnv *, jclass, jlong layout, jint widest) -> void { cp_layout_set_widest(lay(layout), widest); }
 FN(layoutRows)(JNIEnv *, jclass, jlong layout, jint line) -> jint { return cp_layout_rows(lay(layout), line); }
 FN(layoutGapRows)(JNIEnv *, jclass, jlong layout, jint line) -> jint { return cp_layout_gap_rows(lay(layout), line); }
 FN(layoutRowStart)(JNIEnv *, jclass, jlong layout, jint line) -> jint {

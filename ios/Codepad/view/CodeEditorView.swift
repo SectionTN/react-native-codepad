@@ -1096,7 +1096,6 @@ final class CodeEditorView: UIScrollView {
 
   private func resetDocument() {
     cache.clear()
-    viewport.widestLine = 0
     updateGutter()
     stopLineScroll()
     viewport.scrollTo(0, 0)
@@ -1108,16 +1107,13 @@ final class CodeEditorView: UIScrollView {
   /// Width, wrap, font, gutter or inset changes drop every layout and keep the top visible line in place.
   private func relayout() {
     let anchor = viewport.anchor()
-    let scrollX = viewport.scrollX
     viewport.rowHeight = rowMetrics().rowHeight
     cache.clear()
     viewport.resetRows()
-    viewport.widestLine = 0
     updateGutter()
     viewport.restore(anchor)
-    // The visible lines are measured again right away so the horizontal position survives the widest line reset.
+    // The visible lines take their rows again right away, so the scroll range is right before the draw.
     layoutVisibleLines()
-    viewport.scrollTo(scrollX, viewport.scrollY)
     pushScroll()
     selectionViewsDirty = true
     setNeedsLayout()
@@ -1229,7 +1225,7 @@ final class CodeEditorView: UIScrollView {
   private func layoutLine(_ line: Int) -> Entry {
     let entry = plainEntry(line)
     let scrollBefore = viewport.scrollY
-    viewport.measured(line, entry.layout.rowCount, widest: offeredWidth(entry.layout))
+    viewport.measured(line, entry.layout.rowCount, width: lineWidth(entry.layout))
     if viewport.scrollY != scrollBefore { pushScroll() } else { updateContentSize() }
     return entry
   }
@@ -1243,8 +1239,8 @@ final class CodeEditorView: UIScrollView {
     return entry
   }
 
-  /// The width a layout offers as the widest line, or -1 while wrapping.
-  private func offeredWidth(_ layout: LineLayout) -> Int {
+  /// The width of a line for the viewport, or -1 while wrapping.
+  private func lineWidth(_ layout: LineLayout) -> Int {
     viewport.wrap ? -1 : Int(layout.width().rounded())
   }
 
@@ -1314,12 +1310,11 @@ final class CodeEditorView: UIScrollView {
     let consistent = highlighter != nil && snapshot?.revision == frame.revision
     let revision = consistent ? frame.revision : -1
     let runs = frame.runs
-    var pairs: [Int32] = []
-    var widest = -1
+    var lines: [Int32] = []
     func measured(_ line: Int, _ layout: LineLayout) {
-      pairs.append(Int32(clamping: line))
-      pairs.append(Int32(clamping: layout.rowCount))
-      widest = max(widest, offeredWidth(layout))
+      lines.append(Int32(clamping: line))
+      lines.append(Int32(clamping: layout.rowCount))
+      lines.append(Int32(clamping: lineWidth(layout)))
     }
     var r = 0
     // A run line's insert evicts the oldest layout, which must not be a frame line the loop has not reached yet.
@@ -1364,7 +1359,7 @@ final class CodeEditorView: UIScrollView {
         if cache[line] == nil { measured(line, plainEntry(line).layout) }
       }
     }
-    return viewport.measure(pairs: pairs, widest: widest, first: frame.first, last: frame.last)
+    return viewport.measure(lines: lines, first: frame.first, last: frame.last)
   }
 
   /// The spans keepSpans kept for a line of the current revision, or nil.

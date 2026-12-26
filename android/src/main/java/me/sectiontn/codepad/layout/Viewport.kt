@@ -43,7 +43,7 @@ class Viewport {
   private var needed = 0
   private var checksCalls = false
   private val anchorOut = IntArray(2)
-  private val measuredPair = IntArray(2)
+  private val measuredLine = IntArray(3)
 
   /** Core calls this draw made besides its frame and measure calls. */
   var drawCalls = 0
@@ -108,12 +108,7 @@ class Viewport {
       config[WRAP] = if (value) 1 else 0
       configure()
     }
-  var widestLine: Int
-    get() = field(WIDEST)
-    set(value) {
-      changing()
-      CoreNative.layoutSetWidest(handle(), value)
-    }
+  val widestLine: Int get() = field(WIDEST)
 
   val scrollX: Int get() = field(SCROLL_X)
   val scrollY: Int get() = field(SCROLL_Y)
@@ -139,15 +134,16 @@ class Viewport {
   }
 
   /**
-   * The draw's measure call: the first [pairCount] (line, rows) pairs and the widest line, then the tops and rows of
+   * The draw's measure call: the first [count] (line, rows, width) triples of [lines], then the tops and rows of
    * [first]..[last] and every gap. Returns true when it moved the scroll from the last position this viewport read.
    */
-  fun measure(pairs: IntArray, pairCount: Int, widest: Int, first: Int, last: Int): Boolean {
-    val before = known[SCROLL_Y]
+  fun measure(lines: IntArray, count: Int, first: Int, last: Int): Boolean {
+    val beforeX = known[SCROLL_X]
+    val beforeY = known[SCROLL_Y]
     this.first = first
     this.last = last
-    fill(pairs, pairCount, widest)
-    return known[SCROLL_Y] != before
+    fill(lines, count)
+    return known[SCROLL_X] != beforeX || known[SCROLL_Y] != beforeY
   }
 
   fun endDraw() {
@@ -261,11 +257,11 @@ class Viewport {
   fun gaps(): List<Gap> {
     if (cached && last >= first) return parseGaps(buffer, needed, 2 * (last - first + 1) + 1)
     crossed()
-    val count = CoreNative.layoutMeasure(handle(), IntArray(0), 0, -1, 0, 0, known, IntArray(0))
+    val count = CoreNative.layoutMeasure(handle(), IntArray(0), 0, 0, -1, known, IntArray(0))
     val out = IntArray(count)
-    CoreNative.layoutMeasure(handle(), IntArray(0), 0, -1, 0, 0, known, out)
+    CoreNative.layoutMeasure(handle(), IntArray(0), 0, 0, -1, known, out)
     configKnown = true
-    return parseGaps(out, count, 3)
+    return parseGaps(out, count, 0)
   }
 
   /** Layout x for a view x. */
@@ -299,35 +295,36 @@ class Viewport {
   }
 
   /**
-   * Records a measurement and raises the widest line to [widest] when not wrapping. A line above the viewport shifts
+   * Records a line's rows, and its width when one is given and the layout does not wrap. A line above the viewport shifts
    * the scroll so the visible text stays put.
    */
-  fun measured(line: Int, rows: Int, widest: Int = -1) {
+  fun measured(line: Int, rows: Int, width: Int = -1) {
     crossed()
-    measuredPair[0] = line
-    measuredPair[1] = rows
+    measuredLine[0] = line
+    measuredLine[1] = rows
+    measuredLine[2] = width
     if (drawing) {
-      fill(measuredPair, 1, widest)
+      fill(measuredLine, 1)
     } else {
-      CoreNative.layoutMeasure(handle(), measuredPair, 1, widest, 0, -1, known, buffer)
+      CoreNative.layoutMeasure(handle(), measuredLine, 1, 0, -1, known, buffer)
       configKnown = true
     }
   }
 
-  /** Every line back to one row. Gaps stay. */
+  /** Every line back to one row and no width. Gaps stay, and the content keeps its width until the next draw. */
   fun resetRows() {
     changing()
     CoreNative.layoutResetRows(handle())
   }
 
   // One measure call that refreshes the draw's copy, grown and repeated when the buffer is short. Applying the same
-  // rows and widest line again changes nothing.
-  private fun fill(pairs: IntArray, pairCount: Int, widest: Int) {
-    var n = CoreNative.layoutMeasure(handle(), pairs, pairCount, widest, first, last, known, buffer)
+  // rows and widths again changes nothing.
+  private fun fill(lines: IntArray, count: Int) {
+    var n = CoreNative.layoutMeasure(handle(), lines, count, first, last, known, buffer)
     if (n > buffer.size) {
       crossed()
       buffer = IntArray(n)
-      n = CoreNative.layoutMeasure(handle(), pairs, pairCount, widest, first, last, known, buffer)
+      n = CoreNative.layoutMeasure(handle(), lines, count, first, last, known, buffer)
     }
     needed = n
     cached = drawing

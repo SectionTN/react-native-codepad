@@ -26,7 +26,7 @@ final class CoreLayoutTests: XCTestCase {
     first.typeText("\n")
     let second = EditorCore("b")
     viewport.attach(second)
-    viewport.widestLine = 300
+    viewport.measured(0, 1, width: 300)
     viewport.scrollTo(15, 0)
     XCTAssertFalse(viewport.reveal(left: 40, top: 0, right: 41, bottom: 10))
     XCTAssertEqual(viewport.scrollX, 15)
@@ -60,13 +60,13 @@ final class CoreLayoutTests: XCTestCase {
     viewport.rowHeight = 10
     viewport.resize(width: 100, height: 50)
     viewport.scrollTo(0, 50)
-    var pairs: [Int32] = [2, 3]
+    var lines: [Int32] = [2, 3, -1]
     var short = [Int32](repeating: -7, count: 4)
-    let needed = cp_layout_measure(viewport.handle, &pairs, 1, -1, 5, 9, nil, &short, UInt32(short.count))
+    let needed = cp_layout_measure(viewport.handle, &lines, 1, 5, 9, nil, &short, UInt32(short.count))
     XCTAssertEqual(needed, 11)
     XCTAssertEqual(short, [-7, -7, -7, -7])
     var out = [Int32](repeating: 0, count: Int(needed))
-    cp_layout_measure(viewport.handle, &pairs, 1, -1, 5, 9, nil, &out, UInt32(out.count))
+    cp_layout_measure(viewport.handle, &lines, 1, 5, 9, nil, &out, UInt32(out.count))
     XCTAssertEqual(viewport.scrollY, 70, "one shift of two rows for the line above")
     XCTAssertEqual(Array(out[0...5]), [0, 10, 20, 30, 40, 50])
     XCTAssertEqual(Array(out[6...10]), [1, 1, 1, 1, 1])
@@ -82,7 +82,7 @@ final class CoreLayoutTests: XCTestCase {
     viewport.resize(width: 100, height: 50)
     viewport.measured(5, 3)
     viewport.beginDraw(scrollX: 0, scrollY: 50)
-    XCTAssertTrue(viewport.measure(pairs: [2, 2, 5, 1], widest: -1, first: 5, last: 9))
+    XCTAssertTrue(viewport.measure(lines: [2, 2, -1, 5, 1, -1], first: 5, last: 9))
     XCTAssertEqual(viewport.scrollY, 60)
     XCTAssertEqual(viewport.lineTop(5), 0)
     viewport.endDraw()
@@ -108,7 +108,7 @@ final class CoreLayoutTests: XCTestCase {
     viewport.attach(core)
     viewport.rowHeight = 10
     viewport.resize(width: 100, height: 50)
-    viewport.widestLine = 300
+    viewport.measured(0, 1, width: 300)
     XCTAssertEqual(cp_layout_scroll_to(viewport.handle, 0, 0, nil), 0)
     XCTAssertEqual(cp_layout_scroll_to(viewport.handle, 40, 0, nil), 1)
     XCTAssertEqual(cp_layout_scroll_to(viewport.handle, 40, 30, nil), 2)
@@ -124,7 +124,7 @@ final class CoreLayoutTests: XCTestCase {
     viewport.rowHeight = 10
     viewport.resize(width: 100, height: 50)
     viewport.beginDraw(scrollX: 0, scrollY: 100)
-    viewport.measure(pairs: [], widest: -1, first: 10, last: 16)
+    viewport.measure(lines: [], first: 10, last: 16)
     viewport.endDraw()
     viewport.beginDraw(scrollX: 0, scrollY: 300)
     XCTAssertEqual(viewport.rowStart(10), 10)
@@ -142,7 +142,7 @@ final class CoreLayoutTests: XCTestCase {
     viewport.scrollTo(0, 50)
     var none: [Int32] = []
     var out = [Int32](repeating: 0, count: 32)
-    let needed = cp_layout_measure(viewport.handle, &none, 0, -1, 5, 6, nil, &out, UInt32(out.count))
+    let needed = cp_layout_measure(viewport.handle, &none, 0, 5, 6, nil, &out, UInt32(out.count))
     XCTAssertEqual(needed, 2 * 2 + 1 + 2 * 3)
     XCTAssertEqual(Array(out[0...2]), [20, 30, 40])
     XCTAssertEqual(Array(out[3...4]), [1, 1])
@@ -163,7 +163,8 @@ final class CoreLayoutTests: XCTestCase {
     viewport.beginDraw(scrollX: 0, scrollY: 205)
     let first = viewport.firstVisibleLine()
     let last = first + 60 / 10 + 1
-    let moved = viewport.measure(pairs: [Int32(first - 3), 2, Int32(first + 1), 3], widest: 400, first: first, last: last)
+    let moved = viewport.measure(
+      lines: [Int32(first - 3), 2, 400, Int32(first + 1), 3, 200], first: first, last: last)
     XCTAssertTrue(moved, "a line above the view grew")
     func reads() -> [Int] {
       var out = [
