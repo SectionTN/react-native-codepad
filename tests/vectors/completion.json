@@ -28,7 +28,7 @@
       { "op": "accept", "expect": { "text": "import x\na\nuseState", "selection": { "anchor": 19, "head": 19 } } },
       { "op": "undo", "expect": { "text": "a\nus" } }] },
     { "name": "an import above the word leaves the sideways scroll", "text": "", "ops": [
-      { "op": "completions", "provider": true }, { "op": "layout", "rowHeight": 10, "width": 100, "height": 50, "insets": [0, 0, 0, 0], "gutter": 0, "padding": 0, "wrap": false }, { "op": "measure", "pairs": [[0, 1]], "widest": 300 },
+      { "op": "completions", "provider": true }, { "op": "layout", "rowHeight": 10, "width": 100, "height": 50, "insets": [0, 0, 0, 0], "gutter": 0, "padding": 0, "wrap": false }, { "op": "measure", "lines": [[0, 1, 300]] },
       { "op": "typed", "text": "us" }, { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 0, "import x\n"]] }] }, { "op": "scrollTo", "x": 15, "y": 0 }, { "op": "accept" },
       { "op": "reveal", "left": 40, "top": 10, "right": 41, "bottom": 20, "expect": { "result": false, "scroll": [15, 0] } }] },
     { "name": "an import at the start of a one-line file goes above the word", "text": "", "ops": [

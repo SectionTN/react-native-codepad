@@ -20,6 +20,48 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(editor.latestFrame.scrollX, before, accuracy: 0.5, "scrollX after the inset change")
   }
 
+  // The draw clamps the core's sideways scroll, and UIKit keeps contentOffset unless the view pushes the new one.
+  func testAShorterLongestLineMovesTheOffset() {
+    let editor = launch()
+    editor.setLineNumbers(false)
+    editor.setInitialText(String(repeating: "x", count: 100) + "\nx")
+    layout(editor)
+    draw(editor)
+    editor.core.move(.lineEnd, forward: true, extend: false)
+    editor.revealSelection()
+    draw(editor)
+    let end = editor.contentOffset.x
+    let width = editor.viewport.widestLine
+    XCTAssertGreaterThan(end, 0)
+    var heard: CGFloat?
+    editor.onScroll = { heard = $0.scrollX }
+    editor.core.backspace()
+    draw(editor)
+    let letter = CGFloat(width - editor.viewport.widestLine)
+    XCTAssertGreaterThan(letter, 0)
+    XCTAssertEqual(editor.contentOffset.x, end - letter, "one letter less")
+    XCTAssertEqual(heard, editor.contentOffset.x)
+    _ = editor.core.replace(0, 99, "x")
+    XCTAssertEqual(editor.contentOffset.x, end - letter, "the offset waits for the draw")
+    draw(editor)
+    XCTAssertEqual(editor.contentOffset.x, 0)
+    XCTAssertEqual(editor.contentSize.width, editor.bounds.width)
+    XCTAssertEqual(heard, 0)
+  }
+
+  func testAFontChangeKeepsTheHorizontalScroll() {
+    let editor = launch()
+    editor.setInitialText(String(repeating: "x", count: 200))
+    layout(editor)
+    draw(editor)
+    editor.contentOffset.x = 120
+    draw(editor)
+    editor.setFont(family: nil, size: 18, lineHeight: 1.4)
+    draw(editor)
+    XCTAssertEqual(editor.contentOffset.x, 120)
+    XCTAssertEqual(editor.latestFrame.scrollX, 120)
+  }
+
   // A draw that lays out new lines evicts the oldest layouts. After a jump back to the old end of the cache, the
   // frame's own cached lines must not be evicted before the draw reaches them, or they stay blank.
   func testAJumpBackKeepsTheFramesCachedLines() {

@@ -22,7 +22,6 @@ class VectorRunner(private val case: JSONObject) {
   private var viewport: Viewport? = null
   private var anchor: Viewport.Anchor? = null
   private var widthChanged = false
-  private val pairs = IntArray(64)
 
   // The flags the ops keep, the last state, the request the last op made and every id asked for so far.
   private var completionFlags = 0
@@ -152,16 +151,13 @@ class VectorRunner(private val case: JSONObject) {
         core.setDecorations(items, op.optInt("revision", -1))
       }
       "layout" -> layout(op)
-      // Through the draw's batch call, so the vectors cover the pair marshalling.
-      "measure" -> {
+      "measure" -> measuredLines(op).forEach { (line, rows, width) -> viewport!!.measured(line, rows, width) }
+      "draw" -> {
         val vp = viewport!!
-        val list = op.getJSONArray("pairs")
-        for (i in 0 until list.length()) {
-          pairs[2 * i] = list.getJSONArray(i).getInt(0)
-          pairs[2 * i + 1] = list.getJSONArray(i).getInt(1)
-        }
+        val lines = measuredLines(op)
+        val (first, last) = vp.firstVisibleLine() to vp.lastVisibleLine()
         vp.beginDraw(checksCalls = true)
-        vp.measure(pairs, list.length(), op.optInt("widest", -1), 0, -1)
+        lastResult = vp.measure(lines.flatten().toIntArray(), lines.size, first, last)
         vp.endDraw()
       }
       "scrollTo" -> lastResult = viewport!!.scrollTo(op.getInt("x"), op.getInt("y"))
@@ -411,8 +407,23 @@ class VectorRunner(private val case: JSONObject) {
     }
   }
 
+  // (line, rows) or (line, rows, width) per measured line, with -1 for no width.
+  private fun measuredLines(op: JSONObject): List<List<Int>> {
+    val lines = op.optJSONArray("lines") ?: JSONArray()
+    return (0 until lines.length()).map { i ->
+      val line = lines.getJSONArray(i)
+      listOf(line.getInt(0), line.getInt(1), line.optInt(2, -1))
+    }
+  }
+
   private fun checkLayout(expect: JSONObject, where: String) {
     val vp = viewport ?: return
+    // Read first, since asking for the gaps outside a draw must leave the scroll read after it alone.
+    if (expect.has("gaps")) {
+      val gaps = expect.getJSONArray("gaps")
+      val expected = (0 until gaps.length()).map { i -> gaps.getJSONArray(i).let { Viewport.Gap(it.getInt(0), it.getInt(1), it.getInt(2)) } }
+      assertEquals("gaps $where", expected, vp.gaps())
+    }
     fun pair(key: String) = expect.getJSONArray(key).let { listOf(it.getInt(0), it.getInt(1)) }
     fun keyed(key: String, actual: (Int) -> Any) {
       val o = expect.getJSONObject(key)

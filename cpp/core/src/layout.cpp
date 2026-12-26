@@ -92,12 +92,16 @@ void Layout::replace_lines(int32_t first, int32_t old_count, int32_t new_count) 
   new_count = std::max(new_count, 0);
   int32_t tail = line_count_ - first - old_count;
   int32_t next = line_count_ - old_count + new_count;
-  for (int32_t i = first; i < first + old_count; i++) total_ -= rows_[i] + gaps_[i];
+  for (int32_t i = first; i < first + old_count; i++) {
+    total_ -= rows_[i] + gaps_[i];
+    if (widths_[i] > 0 && widths_[i] == widest_) stale_ = true;
+  }
   total_ += new_count;
   if (static_cast<size_t>(next) > rows_.size()) {
     size_t size = std::max(static_cast<size_t>(next), rows_.size() * 2);
     rows_.resize(size, 1);
     gaps_.resize(size, 0);
+    widths_.resize(size, 0);
   }
   if (new_count != old_count && tail > 0) {
     auto from = static_cast<size_t>(first + old_count);
@@ -106,14 +110,17 @@ void Layout::replace_lines(int32_t first, int32_t old_count, int32_t new_count) 
     if (to < from) {
       std::copy(rows_.begin() + from, rows_.begin() + from + n, rows_.begin() + to);
       std::copy(gaps_.begin() + from, gaps_.begin() + from + n, gaps_.begin() + to);
+      std::copy(widths_.begin() + from, widths_.begin() + from + n, widths_.begin() + to);
     } else {
       std::copy_backward(rows_.begin() + from, rows_.begin() + from + n, rows_.begin() + to + n);
       std::copy_backward(gaps_.begin() + from, gaps_.begin() + from + n, gaps_.begin() + to + n);
+      std::copy_backward(widths_.begin() + from, widths_.begin() + from + n, widths_.begin() + to + n);
     }
   }
   for (int32_t i = first; i < first + new_count; i++) {
     rows_[i] = 1;
     gaps_[i] = 0;
+    widths_[i] = 0;
   }
   std::vector<int32_t> shifted;
   for (int32_t line : gap_lines_) {
@@ -130,6 +137,8 @@ void Layout::replace_lines(int32_t first, int32_t old_count, int32_t new_count) 
 
 void Layout::reset_rows() {
   std::fill(rows_.begin(), rows_.begin() + line_count_, 1);
+  std::fill(widths_.begin(), widths_.begin() + line_count_, 0);
+  stale_ = widest_ > 0;
   total_ = line_count_;
   for (int32_t line : gap_lines_) total_ += gaps_[line];
   clean_lines_ = 0;
@@ -140,6 +149,9 @@ void Layout::reset(int32_t line_count) {
   size_t size = std::max(static_cast<size_t>(line_count_), static_cast<size_t>(16));
   rows_.assign(size, 1);
   gaps_.assign(size, 0);
+  widths_.assign(size, 0);
+  widest_ = 0;
+  stale_ = false;
   gap_lines_.clear();
   total_ = line_count_;
   clean_lines_ = 0;
@@ -169,7 +181,7 @@ int32_t Layout::wrap_width() const {
 
 int32_t Layout::content_width() const {
   if (config_.wrap != 0) return text_area_width();
-  return std::max(text_area_width(), widest_line + 2 * config_.text_padding);
+  return std::max(text_area_width(), widest_ + 2 * config_.text_padding);
 }
 
 int32_t Layout::max_scroll_x() const { return std::max(0, content_width() - text_area_width()); }
@@ -235,13 +247,35 @@ void Layout::restore(Anchor anchor) {
   scroll_to(scroll_x_, row_start(line) * config_.row_height + within);
 }
 
-void Layout::measured(int32_t line, int32_t rows) {
+void Layout::measured(int32_t line, int32_t rows, int32_t width) {
+  if (width >= 0 && config_.wrap == 0) set_width(line, width);
   int32_t first = first_visible_line();
   int32_t old = set_rows(line, rows);
   if (old == rows) return;
   if (line < first) scroll_y_ += (rows - old) * config_.row_height;
   // A visible line that shrinks can lower the end of the content below the scroll.
   scroll_y_ = std::clamp(scroll_y_, 0, max_scroll_y());
+}
+
+void Layout::drawn() {
+  if (stale_) {
+    int32_t widest = 0;
+    for (int32_t i = 0; i < line_count_; i++) widest = std::max(widest, widths_[i]);
+    widest_ = widest;
+    stale_ = false;
+  }
+  scroll_x_ = std::min(scroll_x_, max_scroll_x());
+}
+
+void Layout::set_width(int32_t line, int32_t width) {
+  if (line < 0 || line >= line_count_) return;
+  if (width >= widest_) {
+    widest_ = width;
+    stale_ = false;
+  } else if (widths_[line] == widest_) {
+    stale_ = true;
+  }
+  widths_[line] = width;
 }
 
 void Layout::geometry(cp_geometry &out) const {
@@ -261,7 +295,7 @@ void Layout::geometry(cp_geometry &out) const {
   out.total_rows = total_rows();
   out.line_count = line_count_;
   out.row_height = config_.row_height;
-  out.widest_line = widest_line;
+  out.widest_line = widest_;
 }
 
 void Layout::ensure(int32_t up_to) const {

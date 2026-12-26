@@ -252,11 +252,18 @@ class VectorRunner {
         break;
       case 'measure': {
         if (!vp) throw new Error('measure before layout');
-        for (const pair of (op.pairs as number[][] | undefined) ?? []) {
-          vp.measured(pair[0] as number, pair[1] as number);
-        }
-        const widest = op.widest as number | undefined;
-        if (widest !== undefined && !vp.wrap) vp.widestLine = Math.max(vp.widestLine, widest);
+        for (const [line, rows, width] of measuredLines(op)) vp.measured(line, rows, width);
+        break;
+      }
+      case 'draw': {
+        if (!vp) throw new Error('draw before layout');
+        vp.beginDraw(vp.scrollX, vp.scrollY);
+        this.lastResult = vp.measure(
+          measuredLines(op).flat(),
+          vp.firstVisibleLine(),
+          vp.lastVisibleLine(),
+        );
+        vp.endDraw();
         break;
       }
       case 'scrollTo':
@@ -519,6 +526,14 @@ class VectorRunner {
     if (!vp) return;
     const same = (key: string, actual: unknown, expected: unknown) =>
       expectEqual(`${key} ${at}`, actual, expected);
+    // Read first, since asking for the gaps outside a draw must leave the scroll read after it alone.
+    if (expect.gaps) {
+      same(
+        'gaps',
+        vp.gaps().map((g) => [g.line, g.top, g.rows]),
+        expect.gaps,
+      );
+    }
     if (typeof expect.widthChanged === 'boolean')
       same('widthChanged', this.widthChanged, expect.widthChanged);
     if (expect.scroll) same('scroll', [vp.scrollX, vp.scrollY], expect.scroll);
@@ -601,6 +616,15 @@ function describeDecoration(d: Decoration): string {
     case 'lineBackground':
       return `lineBackground ${d.line}`;
   }
+}
+
+// (line, rows) or (line, rows, width) per measured line, with -1 for no width.
+function measuredLines(op: Json): [number, number, number][] {
+  return ((op.lines as number[][] | undefined) ?? []).map(([line, rows, width = -1]) => [
+    line as number,
+    rows as number,
+    width,
+  ]);
 }
 
 function int(o: Json, key: string): number {

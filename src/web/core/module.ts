@@ -182,16 +182,14 @@ export interface CoreModule {
   ): number;
   _cp_layout_measure(
     layout: Ptr,
-    pairs: Ptr,
-    pairCount: number,
-    widest: number,
+    lines: Ptr,
+    lineCount: number,
     first: number,
     last: number,
     out: Ptr,
     topsRows: Ptr,
     cap: number,
   ): number;
-  _cp_layout_set_widest(layout: Ptr, widest: number): void;
   _cp_layout_rows(layout: Ptr, line: number): number;
   _cp_layout_gap_rows(layout: Ptr, line: number): number;
   _cp_layout_row_start(layout: Ptr, line: number): number;

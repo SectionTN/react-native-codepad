@@ -282,6 +282,8 @@ export class EditorView {
   private contentWidth = 0;
   private contentHeight = 0;
   private scrollbarMayChange = false;
+  // The last font measurement found the editor hidden, so the draw that shows it measures again.
+  private unseen = false;
   private baseline = 0;
   // A text span's box in its row, where underline backgrounds are placed from.
   private textBox = { top: 0, bottom: 0 };
@@ -517,7 +519,7 @@ export class EditorView {
     }
     if (looks) this.applyOptions(metrics);
     // Bold or italic tokens change widths and wrapped rows in a font that is not monospace.
-    if (!metrics && before.theme !== this.o.theme) this.relayout();
+    if (!metrics && before.theme !== this.o.theme) this.dropLines();
     this.invalidate();
   }
 
@@ -1856,6 +1858,15 @@ export class EditorView {
     this.dirty = false;
     this.dropCopies();
     this.configure();
+    // A hidden element measures 0, so the lines keep the sizes they had. Showing the editor resizes it, and that draws.
+    if (this.viewWidth === 0 && this.drawn) {
+      this.urgent = false;
+      return;
+    }
+    if (this.unseen && this.viewWidth > 0 && this.measureFont()) {
+      this.relayout();
+      this.configure();
+    }
     this.restaleRefreshed();
     const caretMoved = this.revealing;
     let moved = this.frame();
@@ -1896,6 +1907,8 @@ export class EditorView {
       this.syncScroll();
       this.dirty = true;
     }
+    // Lines first drawn while hidden have no size, so the draw that shows them makes them again.
+    if (this.viewWidth === 0) this.dropLines();
     this.report();
     if (this.dirty) requestPump();
   }
@@ -1908,6 +1921,8 @@ export class EditorView {
       const frame = this.readFrame();
       const moved = this.prepare(frame);
       this.place(frame);
+      // Before the caret is read, since the old caret and selection can hold the page at a scroll the core left.
+      if (moved) this.syncScroll();
       this.drawnGaps = this.gapRects();
       this.drawInput();
       return moved;
@@ -1980,11 +1995,28 @@ export class EditorView {
 
   private readonly remeasureEvent = () => this.remeasure();
 
-  // A web font finished loading: every line is measured again.
+  // A web font finished loading, maybe one of the page only. The same metrics keep the sizes of the lines out of view.
   private remeasure(): void {
     if (this.destroyed) return;
-    this.applyOptions(true);
+    if (this.measureFont()) this.relayout();
+    else this.dropLines();
     this.invalidate();
+  }
+
+  // True when the font takes another size than at the last call. A hidden editor keeps the last one.
+  private measureFont(): boolean {
+    const { charWidth, baseline, textBox } = this;
+    this.unseen = this.measureWidth() === 0;
+    if (this.unseen && charWidth > 0) return false;
+    this.charWidth = measureChar(this.root);
+    this.baseline = measureBaseline(this.root);
+    this.textBox = measureTextBox(this.root);
+    return (
+      differs(this.charWidth, charWidth) ||
+      differs(this.baseline, baseline) ||
+      differs(this.textBox.top, textBox.top) ||
+      differs(this.textBox.bottom, textBox.bottom)
+    );
   }
 
   private listening = false;
@@ -2025,22 +2057,25 @@ export class EditorView {
     this.activeLine.style.background = this.css.activeLine;
     this.placeholderEl.style.color = this.css.gutterForeground;
     if (metrics) {
-      this.charWidth = measureChar(this.root);
-      this.baseline = measureBaseline(this.root);
-      this.textBox = measureTextBox(this.root);
+      this.measureFont();
       this.layout.rowHeight = this.rowHeight;
       this.layout.wrap = o.softWrap;
       this.relayout();
     }
   }
 
-  // Every line is laid out again on the next draw.
+  // Every line is laid out and measured again.
   private relayout(): void {
+    this.dropLines();
+    this.layout.resetRows();
+  }
+
+  // The next draw makes its lines again. The core keeps what it measured.
+  private dropLines(): void {
     this.overlayVersion++;
     for (const entry of this.cache.values()) entry.el.remove();
     this.cache.clear();
     this.attached.clear();
-    this.layout.resetRows();
   }
 
   private configure(): void {
@@ -2204,7 +2239,6 @@ export class EditorView {
     const snapshot = this.languageReady ? this.core.snapshot : 0;
     const consistent = snapshot !== 0 && this.snapshotInfo(snapshot).revision === frame.revision;
     const revision = consistent ? frame.revision : -1;
-    const pairs: number[] = [];
     const fresh: [number, Entry][] = [];
     const under = this.underlinesByLine(this.core.decorations(), frame.first, frame.last);
     for (const run of frame.runs) {
@@ -2223,7 +2257,12 @@ export class EditorView {
             entry.underlines === desc
           ) {
             entry.revision = revision;
-            entry.stale = false;
+            if (entry.stale) {
+              // The edit left the text as it was, but the core dropped the rows and the width of the line.
+              entry.stale = false;
+              if (!entry.el.isConnected) this.textLayer.append(entry.el);
+              fresh.push([line, entry]);
+            }
             continue;
           }
         } else {
@@ -2251,15 +2290,15 @@ export class EditorView {
       this.urgent = false;
       this.kept = null;
     }
-    let widest = -1;
-    for (const [line, entry] of fresh) {
-      const rows = this.o.softWrap
-        ? Math.max(1, Math.round(entry.el.offsetHeight / this.rowHeight))
-        : 1;
-      pairs.push(line, rows);
-      if (!this.o.softWrap) widest = Math.max(widest, Math.ceil(entry.el.offsetWidth));
+    const lines: number[] = [];
+    for (const [line, { el }] of fresh) {
+      if (this.o.softWrap) {
+        lines.push(line, Math.max(1, Math.round(el.offsetHeight / this.rowHeight)), -1);
+      } else {
+        lines.push(line, 1, Math.ceil(el.offsetWidth));
+      }
     }
-    return this.layout.measure(pairs, widest, frame.first, frame.last);
+    return this.layout.measure(lines, frame.first, frame.last);
   }
 
   // Places the window's lines, numbers and active line, and takes every other line out of the page.
@@ -2491,7 +2530,7 @@ export class EditorView {
     if (count > 1) {
       this.urgent = this.languageReady;
       this.kept = null;
-      this.relayout();
+      this.dropLines();
       return;
     }
     const first = this.core.lineAt(change.start);
@@ -2652,6 +2691,11 @@ function div(css: string): HTMLDivElement {
   const el = document.createElement('div');
   el.style.cssText = css;
   return el;
+}
+
+// Beyond the rounding a page position leaves in a measured size.
+function differs(a: number, b: number): boolean {
+  return Math.abs(a - b) > 0.01;
 }
 
 function measureChar(root: HTMLElement): number {

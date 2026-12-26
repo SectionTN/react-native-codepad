@@ -145,8 +145,13 @@ final class VectorRunner {
     case "layout": layout(op)
     case "measure":
       guard let vp = viewport else { return XCTFail("measure before layout") }
-      for pair in op["pairs"] as? [[Int]] ?? [] { vp.measured(pair[0], pair[1]) }
-      if let widest = op["widest"] as? Int, !vp.wrap { vp.widestLine = max(vp.widestLine, widest) }
+      for line in measuredLines(op) { vp.measured(line[0], line[1], width: line[2]) }
+    case "draw":
+      guard let vp = viewport else { return XCTFail("draw before layout") }
+      vp.beginDraw(scrollX: vp.scrollX, scrollY: vp.scrollY)
+      lastResult = vp.measure(
+        lines: measuredLines(op).joined().map { Int32($0) }, first: vp.firstVisibleLine(), last: vp.lastVisibleLine())
+      vp.endDraw()
     case "scrollTo":
       if let vp = viewport { lastResult = vp.scrollTo(int(op, "x"), int(op, "y")) }
     case "scrollBy":
@@ -421,9 +426,16 @@ final class VectorRunner {
     }
   }
 
+  // (line, rows) or (line, rows, width) per measured line, with -1 for no width.
+  private func measuredLines(_ op: [String: Any]) -> [[Int]] {
+    (op["lines"] as? [[Int]] ?? []).map { $0.count > 2 ? $0 : $0 + [-1] }
+  }
+
   private func checkLayout(_ expect: [String: Any], _ at: String) {
     guard let vp = viewport else { return }
     let h = vp
+    // Read first, since asking for the gaps outside a draw must leave the scroll read after it alone.
+    if let v = expect["gaps"] as? [[Int]] { XCTAssertEqual(vp.gaps().map { [$0.line, $0.top, $0.rows] }, v, "gaps \(at)") }
     if let v = expect["widthChanged"] as? Bool { XCTAssertEqual(widthChanged, v, "widthChanged \(at)") }
     if let v = expect["scroll"] as? [Int] { XCTAssertEqual([vp.scrollX, vp.scrollY], v, "scroll \(at)") }
     if let v = expect["maxScroll"] as? [Int] { XCTAssertEqual([vp.maxScrollX, vp.maxScrollY], v, "maxScroll \(at)") }

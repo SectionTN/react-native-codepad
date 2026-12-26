@@ -108,10 +108,6 @@ export class Layout {
   get widestLine(): number {
     return this.g(G.widestLine);
   }
-  set widestLine(v: number) {
-    this.changing();
-    this.m._cp_layout_set_widest(this.handle, v);
-  }
 
   get scrollX(): number {
     return this.g(G.scrollX);
@@ -165,14 +161,14 @@ export class Layout {
     return moved;
   }
 
-  // The draw's measure call: the rows laid out in this draw and the widest line, then the tops and rows of
-  // first..last and every gap. True when a measured line above the view moved the scroll.
-  measure(pairs: number[], widest: number, first: number, last: number): boolean {
-    const before = this.scrollY;
+  // The draw's measure call: a (line, rows, width) triple per line laid out in this draw, then the tops and rows of
+  // first..last and every gap. True when it moved the scroll: a line above the view took rows, or the longest line went.
+  measure(lines: number[], first: number, last: number): boolean {
+    const [beforeX, beforeY] = [this.scrollX, this.scrollY];
     this.first = first;
     this.last = last;
-    this.fill(pairs, widest);
-    return this.known[G.scrollY] !== before;
+    this.fill(lines);
+    return this.known[G.scrollX] !== beforeX || this.known[G.scrollY] !== beforeY;
   }
 
   endDraw(): void {
@@ -252,10 +248,10 @@ export class Layout {
   // Every gap in line order.
   gaps(): Gap[] {
     if (!this.cached || this.last < this.first) {
-      const count = this.m._cp_layout_measure(this.handle, 0, 0, -1, 0, 0, 0, 0, 0) >>> 0;
+      const count = this.m._cp_layout_measure(this.handle, 0, 0, 0, -1, 0, 0, 0) >>> 0;
       const out = this.heap.output(count * 4);
-      this.m._cp_layout_measure(this.handle, 0, 0, -1, 0, 0, 0, out, count);
-      return parseGaps(this.heap.readInts(out, count), 3, count);
+      this.m._cp_layout_measure(this.handle, 0, 0, 0, -1, 0, out, count);
+      return parseGaps(this.heap.readInts(out, count), 0, count);
     }
     return parseGaps(this.buffer, 2 * (this.last - this.first + 1) + 1, this.needed);
   }
@@ -299,39 +295,38 @@ export class Layout {
     this.m._cp_layout_restore(this.handle, anchor.line, anchor.offset);
   }
 
-  // Records a measurement and raises the widest line to widest when not wrapping. A line above the viewport shifts
+  // Records a line's rows, and its width when one is given and the layout does not wrap. A line above the viewport shifts
   // the scroll so the visible text stays put.
-  measured(line: number, rows: number, widest = -1): void {
+  measured(line: number, rows: number, width = -1): void {
     if (this.drawing) {
-      this.fill([line, rows], widest);
+      this.fill([line, rows, width]);
     } else {
-      const pairs = this.heap.ints32(2);
-      this.m.HEAP32.set([line, rows], pairs >> 2);
-      this.m._cp_layout_measure(this.handle, pairs, 1, widest, 0, -1, 0, 0, 0);
+      const one = this.heap.ints32(3);
+      this.m.HEAP32.set([line, rows, width], one >> 2);
+      this.m._cp_layout_measure(this.handle, one, 1, 0, -1, 0, 0, 0);
     }
   }
 
-  // Every line back to one row. Gaps stay.
+  // Every line back to one row and no width. Gaps stay, and the content keeps its width until the next draw.
   resetRows(): void {
     this.changing();
     this.m._cp_layout_reset_rows(this.handle);
   }
 
   // One measure call that refreshes the draw's copy, grown and repeated when the buffer is short. Applying the same
-  // rows and widest line again changes nothing.
-  private fill(pairs: number[], widest: number): void {
+  // rows and widths again changes nothing.
+  private fill(lines: number[]): void {
     const m = this.m;
-    const pairPtr = this.heap.ints32(pairs.length);
-    m.HEAP32.set(pairs, pairPtr >> 2);
+    const linesPtr = this.heap.ints32(lines.length);
+    m.HEAP32.set(lines, linesPtr >> 2);
     const geometry = this.heap.output(GEOMETRY_INTS * 4 + Math.max(this.buffer.length, 256) * 4);
     const outPtr = geometry + GEOMETRY_INTS * 4;
     let cap = Math.max(this.buffer.length, 256);
     let n =
       m._cp_layout_measure(
         this.handle,
-        pairPtr,
-        pairs.length / 2,
-        widest,
+        linesPtr,
+        lines.length / 3,
         this.first,
         this.last,
         geometry,
@@ -344,9 +339,8 @@ export class Layout {
       n =
         m._cp_layout_measure(
           this.handle,
-          pairPtr,
-          pairs.length / 2,
-          widest,
+          linesPtr,
+          lines.length / 3,
           this.first,
           this.last,
           grown,

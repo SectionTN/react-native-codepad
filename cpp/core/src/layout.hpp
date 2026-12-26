@@ -21,7 +21,6 @@ class Layout {
   // True when the text area width changed, which is when line layouts must be rebuilt.
   bool configure(const cp_layout_config &config);
   const cp_layout_config &config() const { return config_; }
-  int32_t widest_line = 0;
 
   int32_t line_count() const { return line_count_; }
   int32_t total_rows() const { return total_; }
@@ -39,7 +38,7 @@ class Layout {
   void set_gaps(const std::vector<cp_decoration> &items);
   // Lines [first, first + old_count) became new_count fresh lines of one row each, without gaps.
   void replace_lines(int32_t first, int32_t old_count, int32_t new_count);
-  // Every line back to one row. Gaps stay.
+  // Every line back to one row and no width. Gaps stay, and the content keeps its width until the next draw.
   void reset_rows();
   // A new document: one row per line and no gaps.
   void reset(int32_t line_count);
@@ -75,14 +74,18 @@ class Layout {
   void set_newline_typed(bool typed) { newline_typed_ = typed; }
   Anchor anchor() const;
   void restore(Anchor anchor);
-  // Records a measurement. A line above the viewport shifts the scroll so the visible text stays put.
-  void measured(int32_t line, int32_t rows);
+  // Records a measurement, with a width below 0 for none. A line above the viewport shifts the scroll so the visible
+  // text stays put.
+  void measured(int32_t line, int32_t rows, int32_t width);
+  // The draw measured its lines: the content width falls to the widest line left, and x is clamped to it.
+  void drawn();
   void geometry(cp_geometry &out) const;
 
  private:
   void ensure(int32_t up_to) const;
   // Extends the prefix sums only until one passes row.
   void ensure_row(int32_t row) const;
+  void set_width(int32_t line, int32_t width);
 
   cp_layout_config config_{1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   int32_t scroll_x_ = 0;
@@ -91,6 +94,11 @@ class Layout {
   int32_t line_count_ = 1;
   std::vector<int32_t> rows_ = std::vector<int32_t>(16, 1);
   std::vector<int32_t> gaps_ = std::vector<int32_t>(16, 0);
+  // The unwrapped width of every line, 0 until it is measured.
+  std::vector<int32_t> widths_ = std::vector<int32_t>(16, 0);
+  // The widest of widths_. While stale_ it can be too wide, since the line that had it changed and no draw came after.
+  int32_t widest_ = 0;
+  bool stale_ = false;
   std::vector<int32_t> gap_lines_;
   // Rows plus gap rows of every line, kept by every write of rows_ or gaps_.
   int32_t total_ = 1;
