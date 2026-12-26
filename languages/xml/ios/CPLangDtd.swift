@@ -161,4 +161,33 @@ public final class CPLangDtd: NSObject, CPLanguageProvider {
   (#set! injection.language "comment"))
 
 """#
+  public let completions: String = #"""
+#FIXED
+#IMPLIED
+#PCDATA
+#REQUIRED
+ANY
+ATTLIST
+CDATA
+ELEMENT
+EMPTY
+ENTITIES
+ENTITY
+ID
+IDREF
+IDREFS
+IGNORE
+INCLUDE
+NDATA
+NMTOKEN
+NMTOKENS
+NOTATION
+PUBLIC
+SYSTEM
+encoding
+version
+xml
+names	Name
+signs	-
+"""#
 }

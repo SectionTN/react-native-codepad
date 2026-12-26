@@ -366,6 +366,141 @@ test('warns when the grammar has no src/grammar.json to read closing keywords fr
   assert.equal(read(out, 'queries/kv_lite/indent-triggers.txt'), 'end\n');
 });
 
+// Builds the fixture with the given queries/completions.txt and returns the one of the package.
+function completions(own?: string, change?: (dir: string) => void): string {
+  const dir = fixtureCopy();
+  if (own != null) writeFileSync(path.join(dir, 'queries/completions.txt'), own);
+  change?.(dir);
+  const out = path.join(temp(), 'pkg');
+  emitCustomLanguage({ web: false, grammarDir: dir, outDir: out });
+  return read(out, 'queries/kv_lite/completions.txt');
+}
+
+test('lists the words of the grammar for suggestions, with or without an indents query', () => {
+  const expected = 'begin\nend\nfalse\ntrue\nnames\tkey\nsigns\t-\n';
+  assert.equal(completions(), expected);
+  assert.equal(
+    completions(undefined, (dir) => rmSync(path.join(dir, 'queries/indents.scm'))),
+    expected,
+  );
+});
+
+test('without a grammar it can read the words are the ones the highlights query quotes', () => {
+  const grammarJson = (dir: string) => path.join(dir, 'src/grammar.json');
+  const expected = 'begin\nend\nnames\tkey\n';
+  assert.equal(
+    completions(undefined, (dir) => rmSync(grammarJson(dir))),
+    expected,
+  );
+  const broken = '{"rules": {"group": {"type": "ALIAS", "named": true, "value": "key"}}}';
+  assert.equal(
+    completions(undefined, (dir) => writeFileSync(grammarJson(dir), broken)),
+    expected,
+  );
+});
+
+test('queries/completions.txt replaces only the parts it has', () => {
+  assert.equal(
+    completions('Schleife\r\n\r\nEnde\r\nSchleife\r\n'),
+    'Ende\nSchleife\nnames\tkey\nsigns\t-\n',
+  );
+  assert.equal(
+    completions('names\tkey\tstring\n'),
+    'begin\nend\nfalse\ntrue\nnames\tkey\tstring\nsigns\t-\n',
+  );
+  assert.equal(completions('signs\t$\n'), 'begin\nend\nfalse\ntrue\nnames\tkey\nsigns\t$\n');
+  // The words names and signs are fine on their own.
+  assert.equal(completions('names\nsigns\n'), 'names\nsigns\nnames\tkey\nsigns\t-\n');
+});
+
+test('the signs of an author leave the generated words alone', () => {
+  const dashed = (dir: string) => {
+    const query = '\n((key) @function.builtin (#eq? @function.builtin "my-word"))\n';
+    const file = path.join(dir, 'queries/highlights.scm');
+    writeFileSync(file, readFileSync(file, 'utf8') + query);
+  };
+  const words = 'begin\nend\nfalse\nmy-word\ntrue\nnames\tkey\n';
+  assert.equal(completions(undefined, dashed), `${words}signs\t-\n`);
+  assert.equal(completions('signs\t\n', dashed), words);
+  assert.equal(completions('signs\t$\n', dashed), `${words}signs\t$\n`);
+});
+
+// With key read by the scanner, only the author can say that a word holds a dash.
+test('the signs of an author bring the built-ins that need them', () => {
+  const scanned = (dir: string) => {
+    const file = path.join(dir, 'src/grammar.json');
+    const { key: _, ...rules } = json(dir, 'src/grammar.json').rules;
+    writeFileSync(file, JSON.stringify({ rules }));
+    const query = '\n((key) @function.builtin (#eq? @function.builtin "my-word"))\n';
+    const highlights = path.join(dir, 'queries/highlights.scm');
+    writeFileSync(highlights, readFileSync(highlights, 'utf8') + query);
+  };
+  assert.equal(completions(undefined, scanned), 'begin\nend\nfalse\ntrue\nnames\tkey\n');
+  assert.equal(
+    completions('signs\t-\n', scanned),
+    'begin\nend\nfalse\nmy-word\ntrue\nnames\tkey\nsigns\t-\n',
+  );
+});
+
+test('names or signs with nothing after the tab means none', () => {
+  assert.equal(completions('names\t\nsigns\t\n'), 'begin\nend\nfalse\ntrue\n');
+});
+
+test('a byte order mark is no part of the first line', () => {
+  assert.equal(completions('\uFEFFnames\t\nEnde\n'), 'Ende\nsigns\t-\n');
+});
+
+test('stops on a line of queries/completions.txt it cannot read, with its number in the file', () => {
+  const lines = [
+    'end\ti',
+    'names\tkey\t',
+    'names\tkey ',
+    'names\tkeys',
+    'signs\t-\t$',
+    'signs\t- ',
+    'signs\tab',
+  ];
+  for (const line of lines) {
+    const dir = fixtureCopy();
+    writeFileSync(path.join(dir, 'queries/completions.txt'), `begin\n\n${line}\n`);
+    const out = path.join(temp(), 'pkg');
+    rejects(
+      () => emitCustomLanguage({ web: false, grammarDir: dir, outDir: out }),
+      /queries\/completions\.txt: line 3, /,
+    );
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test('a node type cannot be checked without src/grammar.json, only its spelling', () => {
+  const bare = (dir: string) => rmSync(path.join(dir, 'src/grammar.json'));
+  assert.equal(completions('names\tkeys\n', bare), 'begin\nend\nnames\tkeys\n');
+  assert.throws(() => completions('names\tkey \n', bare), /line 1, /);
+});
+
+// Builds the fixture without its indents query and returns the warnings.
+function warnings(grammarJson: string | null, own?: string): string[] {
+  const dir = fixtureCopy();
+  rmSync(path.join(dir, 'queries/indents.scm'));
+  const file = path.join(dir, 'src/grammar.json');
+  if (grammarJson == null) rmSync(file);
+  else writeFileSync(file, grammarJson);
+  if (own != null) writeFileSync(path.join(dir, 'queries/completions.txt'), own);
+  return emitCustomLanguage({ web: false, grammarDir: dir, outDir: path.join(temp(), 'pkg') })
+    .warnings;
+}
+
+test('says where the words to suggest come from when it cannot read a grammar', () => {
+  const only = 'the words to suggest come from the highlights query only';
+  assert.deepEqual(warnings(null), [`no src/grammar.json, ${only}`]);
+  assert.deepEqual(warnings('{}'), [`src/grammar.json is not a tree-sitter grammar, ${only}`]);
+  assert.deepEqual(warnings(null, 'Ende\n'), []);
+  const broken = '{"rules": {"group": {"type": "ALIAS", "named": true, "value": "key"}}}';
+  const [message, ...rest] = warnings(broken);
+  assert.match(message ?? '', /^src\/grammar\.json is left out of the suggestions: .*undefined/);
+  assert.deepEqual(rest, []);
+});
+
 test('refuses an output folder it did not generate', () => {
   const out = temp();
   writeFileSync(path.join(out, 'package.json'), JSON.stringify({ name: 'my-app' }));

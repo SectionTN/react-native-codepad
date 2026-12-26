@@ -9,6 +9,7 @@ class PhpOnlyLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -618,5 +619,98 @@ default	i
 (	o	)
 [	o	]
 {	o	}"""
+    private val COMPLETIONS: String = """${'$'}this
+__CLASS__
+__DIR__
+__construct
+abstract
+and
+array
+as
+bool
+break
+callable
+case
+catch
+class
+clone
+const
+continue
+declare
+default
+die
+do
+double
+echo
+else
+elseif
+empty
+encoding
+enddeclare
+endfor
+endforeach
+endif
+endswitch
+endwhile
+enum
+eval
+exit
+extends
+false
+final
+finally
+float
+fn
+for
+foreach
+function
+global
+goto
+if
+implements
+include
+include_once
+instanceof
+insteadof
+int
+interface
+isset
+iterable
+list
+match
+mixed
+namespace
+never
+new
+null
+object
+or
+parent
+print
+private
+protected
+public
+readonly
+require
+require_once
+return
+self
+static
+strict_types
+string
+switch
+throw
+ticks
+trait
+true
+try
+unset
+use
+var
+void
+while
+xor
+yield
+names	heredoc_end	heredoc_start	name	operation"""
   }
 }

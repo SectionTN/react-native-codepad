@@ -12,4 +12,7 @@ interface LanguageProvider {
 
   /** The tokens that can close or continue a block, one per line. */
   val indentTriggers: String? get() = null
+
+  /** The words to suggest and how names look, absent in packages built before suggestions shipped. */
+  val completions: String? get() = null
 }

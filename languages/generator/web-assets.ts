@@ -17,6 +17,7 @@ export type WebLanguage = {
   injections: string | null;
   indents: string | null;
   indentTriggers: string | null;
+  completions: string | null;
 };
 
 export type WebManifest = {
@@ -137,6 +138,7 @@ export function copyWebAssets(
         injections: copyQuery('injections'),
         indents: indents && copyQuery('indents'),
         indentTriggers: indents && copyQuery('indent-triggers', 'txt'),
+        completions: copyQuery('completions', 'txt'),
       });
     }
   }

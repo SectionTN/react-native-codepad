@@ -5,8 +5,11 @@ import { type GrammarEntry, type LanguageEntry, pascal } from './entry.ts';
 import { hasScanner } from './grammar-files.ts';
 import type { QueryKind } from './queries.ts';
 
-// indentTriggers holds one trigger per line, set when indents is.
-export type GrammarQueries = Record<QueryKind, string | null> & { indentTriggers?: string | null };
+// indentTriggers holds one trigger per line, set when indents is. completions holds the lines of completions.txt.
+export type GrammarQueries = Record<QueryKind, string | null> & {
+  indentTriggers?: string | null;
+  completions?: string | null;
+};
 export type EmitEntry = Pick<LanguageEntry, 'id' | 'grammars'>;
 /** What makes a package ours or the app's: its package.json, README, notices and pod source. */
 export type PackageIdentity = {
@@ -203,7 +206,7 @@ class ${kotlinClass(g)} : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
-${q.indents != null ? '  override val indents: String? = INDENTS\n  override val indentTriggers: String? = INDENT_TRIGGERS\n' : ''}
+${q.indents != null ? '  override val indents: String? = INDENTS\n  override val indentTriggers: String? = INDENT_TRIGGERS\n' : ''}${q.completions != null ? '  override val completions: String? = COMPLETIONS\n' : ''}
   private external fun nativeLanguage(): Long
 
   companion object {
@@ -215,6 +218,10 @@ ${q.indents != null ? '  override val indents: String? = INDENTS\n  override val
     private val INJECTIONS: String = ${kotlinStringLiteral(q.injections ?? '')}${
       q.indents != null
         ? `\n    private val INDENTS: String = ${kotlinStringLiteral(q.indents)}\n    private val INDENT_TRIGGERS: String = ${kotlinStringLiteral(q.indentTriggers ?? '')}`
+        : ''
+    }${
+      q.completions != null
+        ? `\n    private val COMPLETIONS: String = ${kotlinStringLiteral(q.completions)}`
         : ''
     }
   }
@@ -253,6 +260,10 @@ public final class ${cls}: NSObject, CPLanguageProvider {
   public let injections: String = ${swiftRawString(q.injections ?? '')}${
     q.indents != null
       ? `\n  public let indents: String = ${swiftRawString(q.indents)}\n  public let indentTriggers: String = ${swiftRawString(q.indentTriggers ?? '')}`
+      : ''
+  }${
+    q.completions != null
+      ? `\n  public let completions: String = ${swiftRawString(q.completions)}`
       : ''
   }
 }
@@ -461,6 +472,9 @@ export function emitPackage(ctx: EmitContext): void {
     }
     if (q.indentTriggers != null) {
       write(outDir, `queries/${g.name}/indent-triggers.txt`, `${q.indentTriggers}\n`);
+    }
+    if (q.completions != null) {
+      write(outDir, `queries/${g.name}/completions.txt`, `${q.completions}\n`);
     }
   }
 }

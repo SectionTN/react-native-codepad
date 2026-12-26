@@ -7,6 +7,7 @@ class DtdLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -167,5 +168,32 @@ class DtdLanguage : LanguageProvider {
     private val INJECTIONS: String = """((Comment) @injection.content
   (#set! injection.language "comment"))
 """
+    private val COMPLETIONS: String = """#FIXED
+#IMPLIED
+#PCDATA
+#REQUIRED
+ANY
+ATTLIST
+CDATA
+ELEMENT
+EMPTY
+ENTITIES
+ENTITY
+ID
+IDREF
+IDREFS
+IGNORE
+INCLUDE
+NDATA
+NMTOKEN
+NMTOKENS
+NOTATION
+PUBLIC
+SYSTEM
+encoding
+version
+xml
+names	Name
+signs	-"""
   }
 }

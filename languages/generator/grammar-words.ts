@@ -1,5 +1,10 @@
-/** The rules of a tree-sitter src/grammar.json, as far as the indentation tokens need them. */
-export type GrammarJson = { rules: Record<string, unknown> };
+/** The rules of a tree-sitter src/grammar.json, as far as the generator needs them. */
+export type GrammarJson = {
+  rules: Record<string, unknown>;
+  extras?: unknown[];
+  supertypes?: string[];
+  inline?: string[];
+};
 
 export type Rule = {
   type?: string;
@@ -91,7 +96,7 @@ export function patternWord(pattern: string, flags: string): Token | null {
   if (inline || flags.includes('i')) {
     return LETTERS.test(body) ? { type: body, text: body.toLowerCase(), ignoreCase: true } : null;
   }
-  const parts = body.match(/\[\p{L}\p{L}\]|[\p{L}\d_]/gu);
+  const parts = body.match(/\[[\p{L}\d_]{2}\]|[\p{L}\d_]/gu);
   if (!parts || parts.join('') !== body) return null;
   let text = '';
   let ignoreCase = false;

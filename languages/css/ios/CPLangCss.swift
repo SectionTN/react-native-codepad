@@ -142,4 +142,36 @@ public final class CPLangCss: NSObject, CPLanguageProvider {
 [	o	]
 {	o	}
 """#
+  public let completions: String = #"""
+!important
+@charset
+@container
+@font-face
+@import
+@keyframes
+@layer
+@media
+@namespace
+@scope
+@supports
+and
+even
+from
+has
+host
+host-context
+is
+not
+nth-child
+nth-last-child
+odd
+of
+only
+or
+selector
+to
+where
+names	attribute_name	class_name	feature_name	function_name	id_name	identifier	keyframes_name	namespace_name	plain_value	property_name	tag_name
+signs	-
+"""#
 }

@@ -10,4 +10,6 @@ import Foundation
   @objc optional var indents: String { get }
   /// The tokens that can close or continue a block, one per line.
   @objc optional var indentTriggers: String { get }
+  /// The words to suggest and how names look, absent in packages built before suggestions shipped.
+  @objc optional var completions: String { get }
 }

@@ -9,6 +9,7 @@ class CssLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -146,5 +147,35 @@ class CssLanguage : LanguageProvider {
 (	o	)
 [	o	]
 {	o	}"""
+    private val COMPLETIONS: String = """!important
+@charset
+@container
+@font-face
+@import
+@keyframes
+@layer
+@media
+@namespace
+@scope
+@supports
+and
+even
+from
+has
+host
+host-context
+is
+not
+nth-child
+nth-last-child
+odd
+of
+only
+or
+selector
+to
+where
+names	attribute_name	class_name	feature_name	function_name	id_name	identifier	keyframes_name	namespace_name	plain_value	property_name	tag_name
+signs	-"""
   }
 }

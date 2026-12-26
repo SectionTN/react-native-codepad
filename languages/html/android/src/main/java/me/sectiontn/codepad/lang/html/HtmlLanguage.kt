@@ -9,6 +9,7 @@ class HtmlLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -317,5 +318,8 @@ class HtmlLanguage : LanguageProvider {
 <	o	>
 <!	o	>
 </	o	>"""
+    private val COMPLETIONS: String = """!doctype
+names	attribute_name	tag_name
+signs	-"""
   }
 }

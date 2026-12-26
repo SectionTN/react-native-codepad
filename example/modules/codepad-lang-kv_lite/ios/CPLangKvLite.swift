@@ -35,4 +35,12 @@ public final class CPLangKvLite: NSObject, CPLanguageProvider {
 end
 begin	o	end
 """#
+  public let completions: String = #"""
+begin
+end
+false
+true
+names	key
+signs	-
+"""#
 }

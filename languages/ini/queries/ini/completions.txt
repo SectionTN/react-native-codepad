@@ -1,0 +1,2 @@
+names	setting_name
+signs	-

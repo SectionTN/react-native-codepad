@@ -32,12 +32,7 @@ export function indentTriggers(
   const out = new Set<string>();
   for (let k = 0; k < toks.length; k++) {
     if (toks[k]!.t !== 'cap' || !captures.has(toks[k]!.v)) continue;
-    let at = k - 1;
-    while (
-      at >= 0 &&
-      (toks[at]!.t === 'cap' || (toks[at]!.t === 'word' && SUFFIX.has(toks[at]!.v)))
-    )
-      at--;
+    const at = capturedAt(toks, k);
     if (at < 0) continue;
     const parent = firstChildOf(toks, at);
     const rule = parent && grammar ? ruleOf(grammar, parent) : undefined;
@@ -141,6 +136,20 @@ function pairOf(rule: Rule, grammar: GrammarJson, triggers: Set<string>): Pair |
 }
 
 type Element = { literal?: string; type?: string };
+
+// Where the element a capture belongs to ends, past its quantifier and other captures.
+function capturedAt(toks: Tok[], capture: number): number {
+  let at = capture - 1;
+  while (at >= 0 && (toks[at]!.t === 'cap' || (toks[at]!.t === 'word' && SUFFIX.has(toks[at]!.v))))
+    at--;
+  return at;
+}
+
+/** The strings and node types the capture at this token marks. */
+export function capturedElements(toks: Tok[], capture: number): Element[] {
+  const at = capturedAt(toks, capture);
+  return at < 0 ? [] : elements(toks, at);
+}
 
 // The query elements that end at toks[at]: one string or node, or each element of an alternation.
 function elements(toks: Tok[], at: number): Element[] {
