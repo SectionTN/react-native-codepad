@@ -610,11 +610,9 @@ class PhpOnlyLanguage : LanguageProvider {
   (#set! indent.close_delimiter "]"))
 """
     private val INDENT_TRIGGERS: String = """)
-;
 ]
 case	i
 default	i
-return	i
 }
 #[	o	]
 (	o	)

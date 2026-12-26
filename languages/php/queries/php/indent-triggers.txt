@@ -1,9 +1,7 @@
 )
-;
 ]
 case	i
 default	i
-return	i
 }
 #[	o	]
 (	o	)

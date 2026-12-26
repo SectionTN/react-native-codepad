@@ -1,4 +1,10 @@
-export type GrammarEntry = { name: string; src: string; symbol?: string };
+export type GrammarEntry = {
+  name: string;
+  src: string;
+  symbol?: string;
+  /** Words the indents query marks as continuing a block though they open a declaration. */
+  notTriggers?: string[];
+};
 export type LanguageEntry = {
   id: string;
   repo: string;

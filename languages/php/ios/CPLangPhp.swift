@@ -615,11 +615,9 @@ public final class CPLangPhp: NSObject, CPLanguageProvider {
 """#
   public let indentTriggers: String = #"""
 )
-;
 ]
 case	i
 default	i
-return	i
 }
 #[	o	]
 (	o	)

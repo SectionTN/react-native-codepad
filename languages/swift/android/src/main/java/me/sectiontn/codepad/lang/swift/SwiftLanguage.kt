@@ -488,13 +488,10 @@ class SwiftLanguage : LanguageProvider {
 """
     private val INDENT_TRIGGERS: String = """(
 )
-,
 >
 ]
 case
 default
-if
-init
 }
 (	o	)
 <	o	>

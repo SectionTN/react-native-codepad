@@ -26,8 +26,10 @@ const grammar = {
   },
 };
 
-test('a string literal under an end capture is a trigger', () => {
-  assert.deepEqual(indentTriggers('(block "}" @indent.end)', null), ['}']);
+test('a string literal under a branch capture is a trigger, one that ends or dedents what follows is not', () => {
+  assert.deepEqual(indentTriggers('(block "}" @indent.branch)', null), ['}']);
+  const query = '(return "return" @indent.end) ("break") @indent.dedent';
+  assert.deepEqual(indentTriggers(query, null), []);
 });
 
 test('a captured node gives the strings of its own rule, never those of the rules it names', () => {
@@ -48,7 +50,7 @@ test('wildcards, errors and begin captures give nothing', () => {
 });
 
 test('without the grammar only the literals count', () => {
-  assert.deepEqual(indentTriggers('(else_clause) @indent.branch\n(x "end" @indent.end)', null), [
+  assert.deepEqual(indentTriggers('(else_clause) @indent.branch\n(x "end" @indent.branch)', null), [
     'end',
   ]);
 });
@@ -60,7 +62,7 @@ test('a pattern that spells one word in either case is a case-insensitive trigge
 });
 
 test('quantifiers and a second capture between the node and the capture are skipped', () => {
-  assert.deepEqual(indentTriggers('((else_clause)? @a @indent.dedent)', grammar), ['else']);
+  assert.deepEqual(indentTriggers('((else_clause)? @a @indent.branch)', grammar), ['else']);
 });
 
 function cached(repo: string): string | null {
@@ -128,8 +130,6 @@ test('a word closes the last word before it when the indents query names it', ()
   ]);
   assert.deepEqual(indentPairs(g, new Set()), []);
   assert.deepEqual(indentTokens('[(branch "end" @indent.end) (keyword_end) @indent.end]', g), [
-    'end',
-    'end\ti',
     'keyword_begin\toi\tend',
     'then\to\tend',
   ]);
@@ -150,6 +150,11 @@ test('a separator after the closer and a closer of two words still make a pair',
     'Faire\to\tFin Pour',
     'begin\to\tend',
   ]);
+});
+
+test('a word that opens a declaration of its own can be left out', () => {
+  const query = '["init" "}"] @indent.branch';
+  assert.deepEqual(indentTokens(query, null, ['init']), ['}']);
 });
 
 test('nothing inside one token opens or closes', () => {
@@ -177,7 +182,7 @@ test('keywords in either case, accents included, keep their flag', () => {
       ),
     },
   };
-  assert.deepEqual(indentTriggers('[(debut) (fin)] @indent.end (label) @indent.begin', g), [
+  assert.deepEqual(indentTriggers('[(debut) (fin)] @indent.branch (label) @indent.begin', g), [
     'case\ti',
     'début\ti',
     'fin_si\ti',

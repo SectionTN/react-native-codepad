@@ -12,7 +12,7 @@
     { "id": "python", "repo": "tree-sitter/tree-sitter-python", "rev": "293fdc02038ee2bf0e2e206711b69c90ac0d413f", "grammars": [{ "name": "python", "src": "src" }] },
     { "id": "java", "repo": "tree-sitter/tree-sitter-java", "rev": "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11", "grammars": [{ "name": "java", "src": "src" }] },
     { "id": "kotlin", "repo": "fwcd/tree-sitter-kotlin", "rev": "1852ea17b7f60fb3f9d84e0b1555d56b46b39fb1", "grammars": [{ "name": "kotlin", "src": "src" }] },
-    { "id": "swift", "repo": "alex-pinkus/tree-sitter-swift", "rev": "82bb3a533e0801fd2bbaa11dc49676e10bf41948", "grammars": [{ "name": "swift", "src": "src" }] },
+    { "id": "swift", "repo": "alex-pinkus/tree-sitter-swift", "rev": "82bb3a533e0801fd2bbaa11dc49676e10bf41948", "grammars": [{ "name": "swift", "src": "src", "notTriggers": ["init"] }] },
     { "id": "c", "repo": "tree-sitter/tree-sitter-c", "rev": "b780e47fc780ddc8da13afa35a3f4ed5c157823d", "grammars": [{ "name": "c", "src": "src" }] },
     { "id": "rust", "repo": "tree-sitter/tree-sitter-rust", "rev": "77a3747266f4d621d0757825e6b11edcbf991ca5", "grammars": [{ "name": "rust", "src": "src" }] },
     { "id": "go", "repo": "tree-sitter/tree-sitter-go", "rev": "2346a3ab1bb3857b48b29d779a1ef9799a248cd7", "grammars": [{ "name": "go", "src": "src" }] },

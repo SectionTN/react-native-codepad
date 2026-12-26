@@ -732,13 +732,10 @@ class PythonLanguage : LanguageProvider {
 :
 ]
 as
-break
-continue
 elif
 else
 except
 finally
-return
 }
 (	o	)
 [	o	]
