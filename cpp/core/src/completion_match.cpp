@@ -119,6 +119,11 @@ uint64_t letters_of(std::u16string_view text) {
 
 Rank match(std::u16string_view typed, std::u16string_view label) { return rank_of(typed, label, nullptr); }
 
+bool narrows(std::u16string_view before, std::u16string_view typed) {
+  // Letters in order begin to count at kMinLetters, and find labels that fewer letters did not.
+  return typed.starts_with(before) && (before.size() >= kMinLetters || typed.size() < kMinLetters);
+}
+
 std::vector<int32_t> matched(std::u16string_view typed, std::u16string_view label) {
   std::vector<int32_t> at;
   rank_of(typed, label, &at);

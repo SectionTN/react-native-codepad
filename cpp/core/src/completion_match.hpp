@@ -27,6 +27,8 @@ enum class Rank : uint8_t {
 uint64_t letters_of(std::u16string_view text);
 
 Rank match(std::u16string_view typed, std::u16string_view label);
+// True when every label that matches typed matches before too, so the labels found for before are enough to look at.
+bool narrows(std::u16string_view before, std::u16string_view typed);
 // The unit offsets of the matched letters in label, in order. Empty for kNone and for an empty typed word.
 std::vector<int32_t> matched(std::u16string_view typed, std::u16string_view label);
 

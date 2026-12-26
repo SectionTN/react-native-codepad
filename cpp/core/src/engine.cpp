@@ -1060,6 +1060,11 @@ namespace codepad {
 
 std::shared_ptr<Engine> engine_of(cp_engine *engine) { return engine->engine; }
 
+const cp_language *engine_language(Engine &engine) {
+  std::lock_guard lock(engine.main_mutex);
+  return engine.main_language;
+}
+
 bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to) {
   std::shared_ptr<const MainTrees> trees;
   {

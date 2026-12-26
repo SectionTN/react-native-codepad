@@ -318,6 +318,81 @@ typedef struct cp_search_scan {
 CP_API int32_t cp_search_find(const cp_search *search, cp_text *text, cp_search_scan *scan, int32_t *out, uint32_t cap);
 CP_API void cp_search_release(cp_search *search);
 
+// Suggestions for the word at the caret, on the main thread. The core keeps the list, its order, its highlight and what
+// a key does to it. The platform draws it and passes the requests on to the app's provider.
+typedef struct {
+  int32_t enabled;
+  int32_t built_in;    // names in the file and the language's words
+  int32_t provider;    // the app answers requests
+  int32_t min_length;  // letters before it opens by itself, clamped to 1..20
+} cp_completion_config;
+// signs holds the provider's trigger characters. A config that differs from the last one closes the list.
+CP_API void cp_completion_configure(cp_editor *editor, const cp_completion_config *config, const cp_unit *signs,
+                                    uint32_t length);
+// TYPED: a keyboard or typeText made the edits since the last sync. ON_SCREEN: the on-screen keyboard is in use.
+// SUSPENDED: the keyboard composes text that is no word of the code. STRIP: a list opened now is drawn as a strip.
+enum { CP_COMPLETION_TYPED = 1, CP_COMPLETION_ON_SCREEN = 2, CP_COMPLETION_SUSPENDED = 4, CP_COMPLETION_STRIP = 8 };
+// While open is 0 only loading, version, request and request_delay say something.
+typedef struct {
+  int32_t open;
+  int32_t by_hand;        // opened by cp_completion_show, which may have no rows
+  int32_t loading;        // a request is out and nothing has answered it
+  int32_t strip;
+  int32_t count;
+  int32_t selected;       // -1: none
+  int32_t start;          // the word the list belongs to
+  int32_t end;
+  int32_t version;        // moves whenever anything above or a row changes
+  int32_t request;        // the provider request to send, 0 for none
+  int32_t request_delay;  // milliseconds to wait before cp_completion_request
+} cp_completion_state;
+// Once after each batch of edits, selection moves, and each snapshot, and after any call below that changes the list.
+// snapshot is the latest or NULL. A call with nothing new changes nothing.
+CP_API void cp_completion_sync(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out);
+// Opens the list at the caret, on an empty word too. One that is open stays as it is.
+CP_API void cp_completion_show(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out);
+// Closed until the next word.
+CP_API void cp_completion_hide(cp_editor *editor);
+// -1 for no highlight. An index outside the rows is ignored.
+CP_API void cp_completion_select(cp_editor *editor, int32_t index);
+enum { CP_KEY_UP, CP_KEY_DOWN, CP_KEY_PAGE_UP, CP_KEY_PAGE_DOWN, CP_KEY_TAB, CP_KEY_ENTER, CP_KEY_ESCAPE };
+// PASS: the key does what it does without a list. ACCEPT: end the keyboard's word, then cp_completion_accept(-1).
+enum { CP_COMPLETION_PASS, CP_COMPLETION_HANDLED, CP_COMPLETION_ACCEPT };
+CP_API int32_t cp_completion_key(cp_editor *editor, int32_t key, int32_t flags);
+// id is a row's id, -1 for the highlighted row, or the first one without a highlight. Returns 1 when it accepted, as
+// one undo step. The id of an item that is filtered out by now still counts, one the latest answer lacks does not.
+CP_API int32_t cp_completion_accept(cp_editor *editor, int32_t id);
+// An answer's item without a label is skipped, and so is a later one with the same label and detail. A row's index
+// counts the skipped ones too. An item's range that does not hold the caret of the request means the typed word.
+// The kinds of an item. Any other number is a text.
+enum {
+  CP_COMPLETION_FUNCTION,
+  CP_COMPLETION_METHOD,
+  CP_COMPLETION_VARIABLE,
+  CP_COMPLETION_CONSTANT,
+  CP_COMPLETION_PROPERTY,
+  CP_COMPLETION_CLASS,
+  CP_COMPLETION_TYPE,
+  CP_COMPLETION_MODULE,
+  CP_COMPLETION_KEYWORD,
+  CP_COMPLETION_SNIPPET,
+  CP_COMPLETION_TEXT
+};
+// Rows [first, first + count), clamped: id, source (0 provider, 1 name, 2 word), kind, index in the provider's answer
+// or -1, label length, detail length, matched count, then the matched offsets. text_out takes label and detail of each
+// row. Returns the ints needed and sets *text_len to the units needed. Nothing is written unless both fit.
+CP_API uint32_t cp_completion_rows(const cp_editor *editor, int32_t first, int32_t count, int32_t *out, uint32_t cap,
+                                   cp_unit *text_out, uint32_t text_cap, uint32_t *text_len);
+// start, end, line, column, inside (0 code, 1 string, 2 comment), reason (0 typing, 1 character, 2 by hand), revision.
+// line and column are the caret's. The answer's ranges belong to the text at this call. Returns 0 when id is no longer
+// wanted.
+CP_API int32_t cp_completion_request(cp_editor *editor, int32_t id, int32_t out[7], const cp_language **language);
+// Per item 10 ints: lengths of label, insert, detail, filter and sort (-1: absent), kind, snippet, start, end (-1: the
+// typed word), extra count, then start, end and length per extra edit. text holds them in that order, count is in ints.
+// Returns 0 for a request nobody waits for or a malformed buffer, and changes nothing then.
+CP_API int32_t cp_completion_answer(cp_editor *editor, int32_t id, const int32_t *items, uint32_t count,
+                                    const cp_unit *text, uint32_t length, int32_t incomplete);
+
 // Capture names interned into small ids shared by every language.
 CP_API int32_t cp_style_id(const char *name);
 // Writes the name NUL terminated when it fits and returns its full length.

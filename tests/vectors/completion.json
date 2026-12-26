@@ -1,0 +1,460 @@
+{
+  "area": "completion",
+  "cases": [
+    { "name": "opens at the second letter with the provider's items", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "c", "expect": { "list": null, "asked": null } },
+      { "op": "typed", "text": "o", "expect": { "list": null, "loading": true, "asked": { "word": "co", "start": 0, "end": 2, "reason": "typing", "delay": 100 } } },
+      { "op": "answer", "items": [{ "label": "console" }, { "label": "map" }, { "label": "Color" }], "expect": { "list": ["console", "Color"], "loading": false, "selected": 0, "matched": [0, 1] } }] },
+    { "name": "opens at the first letter with a minLength of 1", "text": "", "ops": [
+      { "op": "completions", "provider": true, "minLength": 1 }, { "op": "typed", "text": "c", "expect": { "asked": { "word": "c", "start": 0, "end": 1, "reason": "typing" } } }] },
+    { "name": "a number asks for nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "0xff", "expect": { "list": null, "loading": false, "asked": null } }] },
+    { "name": "a run of more than 256 letters asks for nothing", "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 255, "head": 255 }, { "op": "typed", "text": "a", "expect": { "loading": true } },
+      { "op": "typed", "text": "a", "expect": { "loading": false, "asked": null } }] },
+    { "name": "one undo gives back the typed letters", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "accept", "expect": { "result": true, "text": "console", "list": null, "selection": { "anchor": 7, "head": 7 } } },
+      { "op": "undo", "expect": { "text": "co", "list": null } }] },
+    { "name": "accepting the word as it is typed leaves no empty undo step", "text": "cn", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "o" }, { "op": "answer", "items": [{ "label": "con" }, { "label": "console" }], "expect": { "list": ["con", "console"] } },
+      { "op": "accept", "row": 0, "expect": { "result": true, "text": "con", "revision": 1, "list": null, "asked": null, "selection": { "anchor": 3, "head": 3 } } },
+      { "op": "undo", "expect": { "text": "cn" } }] },
+    { "name": "the accepted text does not open the list again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] }, { "op": "accept", "expect": { "text": "console", "list": null, "loading": false, "asked": null } }] },
+    { "name": "extra edits above the word move it and undo with it", "text": "a\n", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 }, { "op": "typed", "text": "us" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 0, "import x\n"]] }] },
+      { "op": "accept", "expect": { "text": "import x\na\nuseState", "selection": { "anchor": 19, "head": 19 } } },
+      { "op": "undo", "expect": { "text": "a\nus" } }] },
+    { "name": "an import above the word leaves the sideways scroll", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "layout", "rowHeight": 10, "width": 100, "height": 50, "insets": [0, 0, 0, 0], "gutter": 0, "padding": 0, "wrap": false }, { "op": "measure", "pairs": [[0, 1]], "widest": 300 },
+      { "op": "typed", "text": "us" }, { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 0, "import x\n"]] }] }, { "op": "scrollTo", "x": 15, "y": 0 }, { "op": "accept" },
+      { "op": "reveal", "left": 40, "top": 10, "right": 41, "bottom": 20, "expect": { "result": false, "scroll": [15, 0] } }] },
+    { "name": "an import at the start of a one-line file goes above the word", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "us" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 0, "import x\n"], [0, 0, "import y\n"]] }] },
+      { "op": "accept", "expect": { "text": "import x\nimport y\nuseState", "selection": { "anchor": 26, "head": 26 } } }] },
+    { "name": "an import asked for on an empty line stays above the letters typed since", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "show" }, { "op": "typed", "text": "us" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 0, "import x\n"]] }] },
+      { "op": "accept", "expect": { "text": "import x\nuseState", "selection": { "anchor": 17, "head": 17 } } }] },
+    { "name": "an extra edit after the word stays after the letters typed since", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "use" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[2, 2, "()"]] }] },
+      { "op": "accept", "expect": { "text": "useState()", "selection": { "anchor": 8, "head": 8 } } }] },
+    { "name": "extra edits that overlap the word or another one are left out", "text": "ab cd\n", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "typed", "text": "us" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[7, 9, "X"], [0, 2, "A"], [1, 4, "B"], [5, 3, "C"]] }] },
+      { "op": "accept", "expect": { "text": "A cd\nuseState", "selection": { "anchor": 13, "head": 13 } } }] },
+    { "name": "an extra edit whose text changed since is left out", "text": "ab\n", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "typed", "text": "us" },
+      { "op": "replace", "start": 1, "end": 2, "text": "c" },
+      { "op": "answer", "items": [{ "label": "useState", "extra": [[0, 2, "AB"]] }] },
+      { "op": "accept", "expect": { "text": "ac\nuseState" } }] },
+    { "name": "more edits than are remembered leave the extra edits out", "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 258, "head": 258 }, { "op": "typed", "text": "us" },
+      { "op": "search", "text": "a" }, { "op": "replaceAll", "text": "", "expect": { "result": 257, "text": "\nus" } },
+      { "op": "answer", "items": [{ "label": "useState", "range": [258, 260], "extra": [[0, 0, "import x\n"]] }] },
+      { "op": "accept", "expect": { "text": "\nuseState", "selection": { "anchor": 9, "head": 9 } } }] },
+    { "name": "a composed word opens the list and is replaced whole", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "compose", "start": 0, "end": 0, "text": "c", "expect": { "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "co", "expect": { "asked": { "word": "co", "start": 0, "end": 2, "reason": "typing" } } },
+      { "op": "compose", "start": 0, "end": 2, "text": "con" },
+      { "op": "answer", "items": [{ "label": "console", "range": [0, 2] }, { "label": "color" }], "expect": { "list": ["console"] } },
+      { "op": "accept", "expect": { "text": "console", "selection": { "anchor": 7, "head": 7 } } },
+      { "op": "undo", "expect": { "text": "con" } }] },
+    { "name": "a backspace in a composed word opens nothing", "text": "cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 4, "head": 4 },
+      { "op": "compose", "start": 0, "end": 4, "text": "con", "expect": { "text": "con", "list": null, "asked": null } }] },
+    { "name": "a word sent whole opens the list when it grows and not when it shrinks", "text": "cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 4, "head": 4 },
+      { "op": "compose", "start": 0, "end": 4, "text": "con", "whole": true, "expect": { "text": "con", "list": null, "asked": null } },
+      { "op": "compose", "start": 0, "end": 3, "text": "cont", "whole": true, "expect": { "asked": { "word": "cont", "start": 0, "end": 4, "reason": "typing" } } }] },
+    { "name": "a composed word sent whole opens nothing when it gets one letter shorter", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "compose", "start": 0, "end": 0, "text": "con", "whole": true, "expect": { "loading": true } },
+      { "op": "sync", "suspended": true, "expect": { "loading": false } },
+      { "op": "compose", "start": 0, "end": 3, "text": "co", "whole": true, "expect": { "text": "co", "list": null, "asked": null } }] },
+    { "name": "a letter typed over a selection that starts with it opens", "text": "cab", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 3 },
+      { "op": "typed", "text": "a", "expect": { "text": "ca", "asked": { "word": "ca", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a letter typed over a selection that ends with it opens", "text": "cab", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 3, "head": 1 },
+      { "op": "typed", "text": "b", "expect": { "text": "cb", "asked": { "word": "cb", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a trigger character typed over a selection that starts with it opens", "text": "a.foo", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 5 },
+      { "op": "typed", "text": ".", "expect": { "text": "a.", "asked": { "word": "", "start": 2, "end": 2, "reason": "character" } } }] },
+    { "name": "a letter composed over a selection that starts with it opens", "text": "cab", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 3 },
+      { "op": "compose", "start": 1, "end": 3, "text": "a", "expect": { "text": "ca", "asked": { "word": "ca", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a letter composed over a selection that ends with it opens", "text": "cab", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 3 },
+      { "op": "compose", "start": 1, "end": 3, "text": "b", "expect": { "text": "cb", "asked": { "word": "cb", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a word composed over a selection in one go opens when it ends like it", "text": "cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 0, "head": 4 },
+      { "op": "compose", "start": 0, "end": 4, "text": "cows", "expect": { "text": "cows", "asked": { "word": "cows", "start": 0, "end": 4, "reason": "typing" } } }] },
+    { "name": "a word sent whole over a selection opens when it ends like it", "text": "cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 0, "head": 4 },
+      { "op": "compose", "start": 0, "end": 4, "text": "cows", "whole": true, "expect": { "text": "cows", "asked": { "word": "cows", "start": 0, "end": 4, "reason": "typing" } } }] },
+    { "name": "a bracket typed around a selection opens nothing", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": "()" }, { "op": "setSelection", "anchor": 0, "head": 4 },
+      { "op": "typed", "text": "(", "expect": { "text": "(cons)", "selection": { "anchor": 1, "head": 5 }, "list": null, "asked": null } }] },
+    { "name": "tab over a selection of lines opens nothing", "text": "cons\ncons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 0, "head": 9 }, { "op": "tab" },
+      { "op": "sync", "typed": true, "expect": { "text": "    cons\n    cons", "list": null, "asked": null } }] },
+    { "name": "enter over a selection opens nothing", "text": "cons and cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 4, "head": 9 }, { "op": "enter" },
+      { "op": "sync", "typed": true, "expect": { "text": "cons\ncons", "selection": { "anchor": 5, "head": 5 }, "list": null, "asked": null } }] },
+    { "name": "a word rewritten inside a wider selection opens nothing", "text": "x cobs end", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 0, "head": 10 },
+      { "op": "compose", "start": 2, "end": 6, "text": "cons", "expect": { "text": "x cons end", "list": null, "asked": null } }] },
+    { "name": "letters taken away inside a wider selection leave the trigger character untyped", "text": "x a.b end", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 0, "head": 9 },
+      { "op": "compose", "start": 2, "end": 5, "text": "a.", "expect": { "text": "x a. end", "list": null, "asked": null } }] },
+    { "name": "a letter the keyboard takes away in front of a selection opens nothing", "text": "cab", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 3 },
+      { "op": "compose", "start": 0, "end": 3, "text": "ab", "expect": { "text": "ab", "list": null, "asked": null } }] },
+    { "name": "a selection deleted by a key opens nothing", "text": "cons", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 4 }, { "op": "backspace" },
+      { "op": "sync", "typed": true, "expect": { "text": "co", "list": null, "asked": null } }] },
+    { "name": "accept in the middle of a word replaces all of it", "text": "cosole", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 },
+      { "op": "typed", "text": "n", "expect": { "asked": { "word": "console", "start": 0, "end": 7, "reason": "typing" } } },
+      { "op": "answer", "items": [{ "label": "constant" }, { "label": "sole" }], "expect": { "list": ["constant"], "range": [0, 7], "byHand": false, "strip": false, "matched": [0, 1, 2] } },
+      { "op": "accept", "expect": { "text": "constant", "selection": { "anchor": 8, "head": 8 } } }] },
+    { "name": "an item keeps its own spelling", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "finsi" },
+      { "op": "answer", "items": [{ "label": "FinSi" }], "expect": { "list": ["FinSi"] } },
+      { "op": "accept", "expect": { "text": "FinSi" } }] },
+    { "name": "a multi-line item takes the indent of its line", "text": "  ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 }, { "op": "typed", "text": "fo" },
+      { "op": "answer", "items": [{ "label": "for", "insert": "for {\r\n  x\n}" }] },
+      { "op": "accept", "expect": { "text": "  for {\n    x\n  }", "selection": { "anchor": 17, "head": 17 } } }] },
+    { "name": "backspace filters again and never opens the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "color" }] },
+      { "op": "typed", "text": "n", "expect": { "list": ["console"], "asked": null } },
+      { "op": "backspace" }, { "op": "sync", "typed": true, "expect": { "list": ["color", "console"], "asked": null } },
+      { "op": "typed", "text": "x", "expect": { "list": null } },
+      { "op": "backspace" }, { "op": "sync", "typed": true, "expect": { "text": "co", "list": null, "asked": null } },
+      { "op": "typed", "text": "l", "expect": { "list": ["color", "console"], "asked": null } }] },
+    { "name": "a word one letter too short closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "backspace" }, { "op": "sync", "typed": true, "expect": { "text": "c", "list": null, "loading": false } },
+      { "op": "accept", "expect": { "result": false, "text": "c" } }] },
+    { "name": "a word shorter than the one the provider was asked for asks again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "compose", "start": 0, "end": 0, "text": "cons", "expect": { "asked": { "word": "cons", "start": 0, "end": 4, "reason": "typing" } } },
+      { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "backspace" }, { "op": "sync", "typed": true, "expect": { "list": ["console"], "loading": true, "asked": { "word": "con", "start": 0, "end": 3, "reason": "typing" } } }] },
+    { "name": "a word with no row asks for nothing more", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "zz" }, { "op": "answer", "items": [], "expect": { "list": null, "loading": false } },
+      { "op": "typed", "text": "z", "expect": { "list": null, "loading": false, "asked": null } }] },
+    { "name": "an empty answer after a trigger character does not cover the word typed next", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "." }, { "op": "answer", "items": [], "expect": { "list": null, "loading": false } },
+      { "op": "typed", "text": "m", "expect": { "asked": null } },
+      { "op": "typed", "text": "a", "expect": { "list": null, "loading": true, "asked": { "word": "ma", "start": 2, "end": 4, "reason": "typing", "delay": 100 } } },
+      { "op": "answer", "items": [], "expect": { "loading": false } }, { "op": "typed", "text": "p", "expect": { "loading": false, "asked": null } }] },
+    { "name": "an empty answer to an empty word that lands late asks for the word at once", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "." }, { "op": "typed", "text": "ma", "expect": { "asked": null } },
+      { "op": "answer", "items": [], "expect": { "asked": { "word": "ma", "start": 2, "end": 4, "reason": "typing", "delay": 100 } } }] },
+    { "name": "an empty answer to show does not cover the word typed next", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "show" }, { "op": "answer", "items": [], "expect": { "list": [] } }, { "op": "typed", "text": "m", "expect": { "list": null, "asked": null } },
+      { "op": "typed", "text": "a", "expect": { "asked": { "word": "ma", "start": 0, "end": 2, "reason": "typing", "delay": 100 } } }] },
+    { "name": "items sent after a trigger character cover the word typed next", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "." }, { "op": "answer", "items": [{ "label": "map" }], "expect": { "list": ["map"] } },
+      { "op": "typed", "text": "zz", "expect": { "list": null, "loading": false, "asked": null } }] },
+    { "name": "three letters in order find what two did not", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "cn" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "c_name" }], "expect": { "list": ["c_name"] } },
+      { "op": "typed", "text": "l", "expect": { "list": ["console"], "asked": null, "matched": [0, 2, 5] } }] },
+    { "name": "a paste opens nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "insertText", "text": "co" }, { "op": "sync", "typed": true, "expect": { "list": null, "loading": false, "asked": null } }] },
+    { "name": "a selection closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync", "expect": { "list": null } }, { "op": "accept", "expect": { "result": false, "text": "co" } }] },
+    { "name": "the caret leaving the word closes the list", "text": "ab ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "setSelection", "anchor": 1, "head": 1, "expect": { "list": null } }] },
+    { "name": "a space closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] }, { "op": "typed", "text": " ", "expect": { "list": null } }] },
+    { "name": "a composition in another script closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "sync", "typed": true, "suspended": true, "expect": { "list": null } }, { "op": "accept", "expect": { "result": false, "text": "co" } }] },
+    { "name": "undo closes the list and a later accept does nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "undo" }, { "op": "accept", "expect": { "result": false, "text": "", "list": null } }] },
+    { "name": "redo closes the list and a later accept does nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "undo" }, { "op": "show" }, { "op": "answer", "items": [{ "label": "console" }], "expect": { "list": ["console"] } },
+      { "op": "redo" }, { "op": "accept", "expect": { "result": false, "text": "co", "list": null } }] },
+    { "name": "setText closes the list and a later accept does nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "setText", "text": "co" }, { "op": "accept", "expect": { "result": false, "text": "co", "list": null } }] },
+    { "name": "another language closes the list and a later accept does nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] }, { "op": "wait", "ms": 75 },
+      { "op": "language", "grammar": "javascript" }, { "op": "key", "key": "enter", "expect": { "key": "pass" } }, { "op": "accept", "expect": { "result": false, "text": "co", "list": null } }] },
+    { "name": "turning suggestions off closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "completions", "enabled": false, "expect": { "list": null } }, { "op": "typed", "text": "n", "expect": { "list": null, "asked": null } }] },
+    { "name": "a hidden list stays closed for its word only", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "hide", "expect": { "list": null } }, { "op": "typed", "text": "n", "expect": { "list": null, "asked": null } },
+      { "op": "replace", "start": 0, "end": 0, "text": "x " }, { "op": "typed", "text": "s", "expect": { "text": "x cons", "list": null, "asked": null } },
+      { "op": "typed", "text": " ma", "expect": { "asked": { "word": "ma", "start": 7, "end": 9, "reason": "typing" } } }] },
+    { "name": "a hidden word opens again after the caret left it", "text": " a", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" },
+      { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "sync" }, { "op": "setSelection", "anchor": 2, "head": 2 }, { "op": "sync", "expect": { "asked": null } },
+      { "op": "typed", "text": "n", "expect": { "asked": { "word": "con", "start": 0, "end": 3, "reason": "typing" } } }] },
+    { "name": "a hidden word selected and typed over opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "typed", "text": "ca", "expect": { "text": "ca", "asked": { "word": "ca", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over with one that starts like it opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 2, "text": "c", "expect": { "text": "c", "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "ca", "expect": { "text": "ca", "asked": { "word": "ca", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over with one that ends like it opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "com" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 3 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 3, "text": "m", "expect": { "text": "m", "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "ma", "expect": { "text": "ma", "asked": { "word": "ma", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over in one go opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 4 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 4, "text": "color", "expect": { "text": "color", "asked": { "word": "color", "start": 0, "end": 5, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over with a longer one that holds it opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 2, "text": "cow", "expect": { "text": "cow", "asked": { "word": "cow", "start": 0, "end": 3, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over together with a part of the next one opens", "text": " bar", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "setSelection", "anchor": 4, "head": 0 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 4, "text": "b", "expect": { "text": "bar", "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "be", "expect": { "text": "bear", "asked": { "word": "bear", "start": 0, "end": 4, "reason": "typing" } } }] },
+    { "name": "a hidden word whose start is composed over with the text before it opens", "text": " ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 2, "text": "c", "expect": { "text": "cons", "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "ca", "expect": { "text": "caons", "asked": { "word": "caons", "start": 0, "end": 5, "reason": "typing" } } }] },
+    { "name": "a hidden word composed over in part stays hidden", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "compose", "start": 0, "end": 2, "text": "c", "expect": { "text": "cns", "asked": null } },
+      { "op": "compose", "start": 0, "end": 1, "text": "ca", "expect": { "text": "cans", "asked": null } }] },
+    { "name": "a hidden word with a part typed over stays hidden", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
+      { "op": "typed", "text": "xy", "expect": { "text": "xyns", "asked": null } }] },
+    { "name": "a hidden word the keyboard grows or corrects stays hidden", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "compose", "start": 0, "end": 0, "text": "ot" }, { "op": "hide" },
+      { "op": "compose", "start": 0, "end": 2, "text": "to", "expect": { "text": "to", "list": null, "asked": null } },
+      { "op": "compose", "start": 0, "end": 2, "text": "too", "expect": { "text": "too", "list": null, "asked": null } }] },
+    { "name": "a hidden word deleted and typed again opens", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "backspace" }, { "op": "backspace" }, { "op": "sync", "typed": true },
+      { "op": "typed", "text": "ma", "expect": { "asked": { "word": "ma", "start": 0, "end": 2, "reason": "typing" } } }] },
+    { "name": "a trigger character opens at once and before any letter", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 1 },
+      { "op": "typed", "text": ".", "expect": { "list": null, "loading": true, "asked": { "word": "", "start": 2, "end": 2, "reason": "character", "delay": 0 } } },
+      { "op": "answer", "items": [{ "label": "map" }, { "label": "filter" }], "expect": { "list": ["filter", "map"], "matched": [] } },
+      { "op": "typed", "text": "m", "expect": { "list": ["map"], "asked": null } },
+      { "op": "accept", "expect": { "text": "a.map" } }] },
+    { "name": "a character the app did not name opens nothing", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": ":" }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": ".", "expect": { "list": null, "asked": null } }] },
+    { "name": "a typed space asks when it is a trigger character", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 4, "head": 4 },
+      { "op": "typed", "text": " ", "expect": { "text": "cons ", "asked": { "word": "", "start": 5, "end": 5, "reason": "character" } } }] },
+    { "name": "a space typed over a selection asks when it is a trigger character", "text": "cons and", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 4, "head": 8 },
+      { "op": "typed", "text": " ", "expect": { "text": "cons ", "asked": { "word": "", "start": 5, "end": 5, "reason": "character" } } }] },
+    { "name": "a space composed with its word asks when it is a trigger character", "text": "con", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 3, "head": 3 },
+      { "op": "compose", "start": 0, "end": 3, "text": "con ", "expect": { "text": "con ", "asked": { "word": "", "start": 4, "end": 4, "reason": "character" } } }] },
+    { "name": "a word put in with a space behind it asks for nothing", "text": "co", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 2, "head": 2 },
+      { "op": "compose", "start": 0, "end": 2, "text": "cons ", "expect": { "text": "cons ", "list": null, "asked": null } }] },
+    { "name": "several spaces typed in one go ask for nothing", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "type", "text": "  " },
+      { "op": "sync", "typed": true, "expect": { "text": "cons  ", "list": null, "asked": null } }] },
+    { "name": "enter on an indented line asks for nothing", "text": "    cons", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "enter" },
+      { "op": "sync", "typed": true, "expect": { "text": "    cons\n    ", "list": null, "asked": null } }] },
+    { "name": "enter over a selection on an indented line asks for nothing", "text": "    cons and", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 8, "head": 12 }, { "op": "enter" },
+      { "op": "sync", "typed": true, "expect": { "text": "    cons\n    ", "list": null, "asked": null } }] },
+    { "name": "enter asks for nothing when the newline is a trigger character", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": "\n" }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "enter" },
+      { "op": "sync", "typed": true, "expect": { "text": "cons\n", "list": null, "asked": null } }] },
+    { "name": "tab asks for nothing", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "tab" },
+      { "op": "sync", "typed": true, "expect": { "text": "cons    ", "list": null, "asked": null } }] },
+    { "name": "tab over a selection asks for nothing", "text": "cons and", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "setSelection", "anchor": 4, "head": 8 }, { "op": "tab" },
+      { "op": "sync", "typed": true, "expect": { "text": "cons    ", "list": null, "asked": null } }] },
+    { "name": "tab asks for nothing when the indent is one space", "text": "cons", "ops": [
+      { "op": "completions", "provider": true, "signs": " " }, { "op": "config", "tabSize": 1 }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "tab" },
+      { "op": "sync", "typed": true, "expect": { "text": "cons ", "list": null, "asked": null } }] },
+    { "name": "a trigger character closed by its pair still opens", "text": "f", "ops": [
+      { "op": "completions", "provider": true, "signs": "(" }, { "op": "setSelection", "anchor": 1, "head": 1 },
+      { "op": "typed", "text": "(", "expect": { "text": "f()", "asked": { "word": "", "start": 2, "end": 2, "reason": "character" } } }] },
+    { "name": "a trigger character that moves its line back still opens", "text": "if x:\n    y\n    ", "ops": [
+      { "op": "completions", "provider": true, "signs": ":" }, { "op": "language", "grammar": "python" }, { "op": "setSelection", "anchor": 16, "head": 16 }, { "op": "typed", "text": "else" },
+      { "op": "typed", "text": ":", "expect": { "text": "if x:\n    y\nelse:", "asked": { "word": "", "start": 17, "end": 17, "reason": "character", "language": "python" } } }] },
+    { "name": "show opens on an empty word and says when nothing was found", "text": " ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "show", "expect": { "list": [], "byHand": true, "loading": true, "selected": -1, "asked": { "word": "", "start": 0, "end": 0, "reason": "manual", "delay": 0 } } },
+      { "op": "key", "key": "down", "expect": { "key": "pass", "list": [] } },
+      { "op": "answer", "items": [], "expect": { "list": [], "loading": false } },
+      { "op": "key", "key": "down", "expect": { "key": "pass", "list": null } }] },
+    { "name": "show opens a hidden word and one that is too short", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "backspace" },
+      { "op": "show", "expect": { "list": [], "asked": { "word": "c", "start": 0, "end": 1, "reason": "manual" } } },
+      { "op": "answer", "items": [{ "label": "console" }], "expect": { "list": ["console"], "selected": 0 } }] },
+    { "name": "enter accepts the highlighted row of a popup", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "color" }] }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down", "expect": { "key": "handled", "selected": 1 } }, { "op": "key", "key": "enter", "expect": { "key": "accept" } }, { "op": "accept", "expect": { "text": "console" } }] },
+    { "name": "enter on the on-screen keyboard is a new line", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "sync", "onScreen": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }], "expect": { "selected": -1 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down", "expect": { "key": "handled", "selected": 0 } }, { "op": "key", "key": "enter", "onScreen": true, "expect": { "key": "pass", "list": ["console"] } }] },
+    { "name": "enter without a highlight is a new line", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] }, { "op": "wait", "ms": 75 },
+      { "op": "select", "row": -1, "expect": { "selected": -1 } }, { "op": "key", "key": "enter", "expect": { "key": "pass" } }, { "op": "key", "key": "up", "expect": { "selected": 0 } }] },
+    { "name": "a strip takes tab and no other key", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "sync", "onScreen": true, "strip": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "color" }], "expect": { "strip": true, "selected": -1 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down", "expect": { "key": "pass", "selected": -1 } }, { "op": "key", "key": "enter", "expect": { "key": "pass" } }, { "op": "key", "key": "tab", "expect": { "key": "accept" } },
+      { "op": "accept", "expect": { "text": "color" } }] },
+    { "name": "a list keeps the place it opened in", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "sync", "onScreen": true, "strip": true }, { "op": "key", "key": "down", "expect": { "key": "handled" } }] },
+    { "name": "enter on a word typed in full is a new line and closes the list", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "con" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "con" }], "expect": { "list": ["con", "console"], "selected": 0 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "enter", "expect": { "key": "pass", "list": null } }] },
+    { "name": "enter on a word typed in full adds no import nobody picked", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Button" }, { "op": "answer", "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "b", "extra": [[0, 0, "import b\n"]] }], "expect": { "list": ["Button", "Button"], "selected": 0 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "enter", "expect": { "key": "pass", "text": "Button", "list": null } }] },
+    { "name": "enter on a word typed in full takes the import that was picked", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Button" }, { "op": "answer", "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "b", "extra": [[0, 0, "import b\n"]] }] }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down", "expect": { "selected": 1 } }, { "op": "key", "key": "enter", "expect": { "key": "accept", "list": ["Button", "Button"] } }, { "op": "accept", "expect": { "text": "import b\nButton" } }] },
+    { "name": "a letter typed after a pick makes enter a new line again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "use" }, { "op": "answer", "items": [{ "label": "use", "extra": [[0, 0, "import a\n"]] }, { "label": "user", "extra": [[0, 0, "import b\n"]] }] }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down", "expect": { "selected": 1 } }, { "op": "typed", "text": "r", "expect": { "list": ["user"], "selected": 0 } },
+      { "op": "key", "key": "enter", "expect": { "key": "pass", "text": "user", "list": null } }] },
+    { "name": "a picked row stays picked when an answer joins", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Butto" }, { "op": "answer", "incomplete": true, "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "b", "extra": [[0, 0, "import b\n"]] }] }, { "op": "typed", "text": "n" },
+      { "op": "select", "row": 1, "expect": { "selected": 1 } }, { "op": "answer", "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "b", "extra": [[0, 0, "import b\n"]] }], "expect": { "selected": 1 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "enter", "expect": { "key": "accept" } }] },
+    { "name": "a pick that went away with the next answer is no pick of the first row", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Butto" }, { "op": "answer", "incomplete": true, "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "b", "extra": [[0, 0, "import b\n"]] }] }, { "op": "typed", "text": "n" },
+      { "op": "key", "key": "down", "expect": { "selected": 1 } }, { "op": "answer", "items": [{ "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }], "expect": { "list": ["Button"], "selected": 0 } }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "enter", "expect": { "key": "pass", "list": null } }] },
+    { "name": "enter on a picked row that would change nothing is a new line", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "con" }, { "op": "answer", "items": [{ "label": "con" }, { "label": "console" }] }, { "op": "wait", "ms": 75 },
+      { "op": "key", "key": "down" }, { "op": "key", "key": "up", "expect": { "selected": 0 } }, { "op": "key", "key": "enter", "expect": { "key": "pass", "list": null } }] },
+    { "name": "a list that opens under the finger takes no key for 75 ms", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "wait", "ms": 74 }, { "op": "key", "key": "enter", "expect": { "key": "pass", "list": ["console"] } }, { "op": "key", "key": "tab", "expect": { "key": "pass" } },
+      { "op": "wait", "ms": 1 }, { "op": "key", "key": "enter", "expect": { "key": "accept" } }] },
+    { "name": "a clock set back does not hold the keys", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "wait", "ms": -5000 }, { "op": "key", "key": "enter", "expect": { "key": "accept" } }] },
+    { "name": "an answer that joins takes no key for 75 ms", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "console" }] }, { "op": "wait", "ms": 200 }, { "op": "typed", "text": "n" },
+      { "op": "answer", "items": [{ "label": "console" }, { "label": "conch" }] }, { "op": "wait", "ms": 74 }, { "op": "key", "key": "enter", "expect": { "key": "pass" } },
+      { "op": "wait", "ms": 1 }, { "op": "key", "key": "enter", "expect": { "key": "accept" } }] },
+    { "name": "the highlight wraps by row and not by page", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "ro" },
+      { "op": "answer", "items": [{ "label": "row0" }, { "label": "row1" }, { "label": "row2" }, { "label": "row3" }, { "label": "row4" }, { "label": "row5" }, { "label": "row6" }, { "label": "row7" }, { "label": "row8" }, { "label": "row9" }] },
+      { "op": "key", "key": "up", "expect": { "key": "handled", "selected": 9 } }, { "op": "key", "key": "down", "expect": { "selected": 0 } },
+      { "op": "key", "key": "pageDown", "expect": { "key": "handled", "selected": 8 } }, { "op": "key", "key": "pageDown", "expect": { "selected": 9 } },
+      { "op": "key", "key": "pageUp", "expect": { "selected": 1 } }, { "op": "key", "key": "pageUp", "expect": { "selected": 0 } }] },
+    { "name": "escape closes the list for its word", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "key", "key": "escape", "expect": { "key": "pass" } }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }] },
+      { "op": "key", "key": "escape", "expect": { "key": "handled", "list": null } }, { "op": "key", "key": "tab", "expect": { "key": "pass" } }, { "op": "typed", "text": "n", "expect": { "list": null, "asked": null } }] },
+    { "name": "typing puts the highlight back on the first row", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "const" }] },
+      { "op": "key", "key": "down", "expect": { "selected": 1 } }, { "op": "typed", "text": "n", "expect": { "list": ["console", "const"], "selected": 0 } }] },
+    { "name": "a sync with nothing new keeps the highlight", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console" }, { "label": "const" }] },
+      { "op": "key", "key": "down" }, { "op": "sync", "typed": true, "expect": { "list": ["console", "const"], "selected": 1, "asked": null } }] },
+    { "name": "an incomplete answer is asked for again and its rows stay in place", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "const" }, { "label": "contain" }, { "label": "color" }] },
+      { "op": "typed", "text": "n", "expect": { "list": ["const", "contain"], "loading": true, "asked": { "word": "con", "start": 0, "end": 3, "reason": "typing" } } },
+      { "op": "key", "key": "down", "expect": { "selected": 1 } },
+      { "op": "answer", "items": [{ "label": "consent" }, { "label": "contain" }, { "label": "const" }], "expect": { "list": ["const", "contain", "consent"], "loading": false, "selected": 1 } },
+      { "op": "typed", "text": "s", "expect": { "list": ["consent", "const"], "selected": 0, "asked": null } }] },
+    { "name": "a tap that began before an answer takes the row as the answer has it now", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "console" }, { "label": "const" }] }, { "op": "typed", "text": "n" },
+      { "op": "press", "row": 0 }, { "op": "answer", "items": [{ "label": "const" }, { "label": "console", "insert": "console.log", "extra": [[0, 0, "import x\n"]] }], "expect": { "list": ["console", "const"] } },
+      { "op": "accept", "pressed": true, "expect": { "result": true, "text": "import x\nconsole.log", "list": null } }] },
+    { "name": "a tap holds through a letter that filters its row and an answer", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "color" }, { "label": "console" }] },
+      { "op": "press", "row": 0 }, { "op": "typed", "text": "n", "expect": { "list": ["console"] } }, { "op": "answer", "items": [{ "label": "console" }, { "label": "color" }] },
+      { "op": "accept", "pressed": true, "expect": { "result": true, "text": "color" } }] },
+    { "name": "a tap on a row the new answer does not have takes nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "console" }] }, { "op": "press", "row": 0 }, { "op": "typed", "text": "n" },
+      { "op": "answer", "items": [{ "label": "constant" }], "expect": { "list": ["constant"] } },
+      { "op": "accept", "pressed": true, "expect": { "result": false, "text": "con", "list": ["constant"] } }] },
+    { "name": "the version moves with what is drawn and not with the request", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "(", "expect": { "moved": false } }, { "op": "compose", "start": 1, "end": 1, "text": "co", "expect": { "loading": true, "moved": true } },
+      { "op": "replace", "start": 3, "end": 3, "text": " " }, { "op": "compose", "start": 4, "end": 4, "text": "co", "expect": { "loading": true, "moved": false, "asked": { "word": "co", "start": 4, "end": 6, "reason": "typing" } } },
+      { "op": "answer", "items": [{ "label": "console" }], "expect": { "list": ["console"], "moved": true } }, { "op": "sync", "typed": true, "expect": { "moved": false } },
+      { "op": "typed", "text": "n", "expect": { "list": ["console"], "moved": true } }, { "op": "replace", "start": 8, "end": 8, "text": "x", "expect": { "moved": false } }, { "op": "replace", "start": 0, "end": 0, "text": "x", "expect": { "moved": true } }] },
+    { "name": "an answer with the rows on screen does not move the version when it asks again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "incomplete": true, "items": [{ "label": "console" }] }, { "op": "typed", "text": "ns", "expect": { "list": ["console"], "loading": true } },
+      { "op": "answer", "incomplete": true, "items": [{ "label": "console" }], "expect": { "list": ["console"], "loading": true, "moved": false, "asked": { "word": "cons", "start": 0, "end": 4, "reason": "typing" } } }] },
+    { "name": "a request says where the caret is", "text": "a\n  ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 4, "head": 4 },
+      { "op": "typed", "text": "co", "expect": { "asked": { "word": "co", "start": 4, "end": 6, "reason": "typing", "line": 1, "column": 4, "revision": 2 } } }] },
+    { "name": "an incomplete answer to an older word is asked for again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "typed", "text": "n", "expect": { "asked": null } },
+      { "op": "answer", "incomplete": true, "items": [{ "label": "console" }], "expect": { "list": ["console"], "loading": true, "asked": { "word": "con", "start": 0, "end": 3, "reason": "typing" } } }] },
+    { "name": "the answer to an older request changes nothing", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co ma" },
+      { "op": "answer", "request": 0, "items": [{ "label": "max" }], "expect": { "result": false, "list": null, "loading": true } },
+      { "op": "answer", "request": 1, "items": [{ "label": "map" }], "expect": { "result": true, "list": ["map"] } }] },
+    { "name": "a late answer is filtered by the letters typed since", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "con" },
+      { "op": "answer", "items": [{ "label": "color" }, { "label": "console", "range": [0, 2] }], "expect": { "list": ["console"], "matched": [0, 1, 2] } },
+      { "op": "accept", "expect": { "text": "console" } }] },
+    { "name": "text put in front of the word since the request stays", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "replace", "start": 0, "end": 0, "text": "x " }, { "op": "sync" },
+      { "op": "answer", "items": [{ "label": "console", "range": [0, 2] }], "expect": { "list": ["console"] } },
+      { "op": "accept", "expect": { "text": "x console", "selection": { "anchor": 9, "head": 9 } } }] },
+    { "name": "a range that begins before the word is replaced from there", "text": "a", "ops": [
+      { "op": "completions", "provider": true, "signs": "." }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": ".ma" },
+      { "op": "answer", "items": [{ "label": "map", "insert": "?.map", "range": [1, 2] }] },
+      { "op": "accept", "expect": { "text": "a?.map" } }] },
+    { "name": "a range up to the caret keeps the rest of the word", "text": "cosole", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 }, { "op": "typed", "text": "ns" },
+      { "op": "answer", "items": [{ "label": "const", "range": [0, 3] }] },
+      { "op": "accept", "expect": { "text": "constsole", "selection": { "anchor": 5, "head": 5 } } }] },
+    { "name": "a range up to the caret means the whole word once the rest changed", "text": "cosole", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 }, { "op": "typed", "text": "n" }, { "op": "delete" },
+      { "op": "answer", "items": [{ "label": "const", "range": [0, 3] }] },
+      { "op": "accept", "expect": { "text": "const" } }] },
+    { "name": "a range past the end stops at the end", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console", "range": [0, 99] }] },
+      { "op": "accept", "expect": { "text": "console" } }] },
+    { "name": "a range away from the caret means the typed word", "text": "ab ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console", "range": [0, 2] }] },
+      { "op": "accept", "expect": { "text": "ab console" } }] },
+    { "name": "a reversed range means the typed word", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "answer", "items": [{ "label": "console", "range": [2, 0] }] },
+      { "op": "accept", "expect": { "text": "console" } }] },
+    { "name": "the best match comes first and sort decides inside a group", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" },
+      { "op": "answer", "items": [{ "label": "my_code" }, { "label": "Color" }, { "label": "cob", "sort": "2" }, { "label": "coz", "sort": "1" }], "expect": { "list": ["coz", "cob", "Color", "my_code"] } }] },
+    { "name": "filter is matched in place of the label", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "la" },
+      { "op": "answer", "items": [{ "label": "\u03bb", "filter": "lambda" }, { "label": "last", "filter": "end" }], "expect": { "list": ["\u03bb"], "matched": [] } }] },
+    { "name": "items with one label and another detail both show", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Bu" },
+      { "op": "answer", "items": [{ "label": "Button", "detail": "z", "extra": [[0, 0, "import z\n"]] }, { "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }], "expect": { "list": ["Button", "Button"], "details": ["z", "a"] } },
+      { "op": "accept", "row": 1, "expect": { "text": "import a\nButton" } }] },
+    { "name": "the highlight stays on its detail when an answer is asked for again", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "Bu" },
+      { "op": "answer", "incomplete": true, "items": [{ "label": "Button", "detail": "z" }, { "label": "Button", "detail": "a" }] },
+      { "op": "typed", "text": "t" }, { "op": "key", "key": "down", "expect": { "selected": 1 } },
+      { "op": "answer", "items": [{ "label": "Button", "detail": "m" }, { "label": "Button", "detail": "a", "extra": [[0, 0, "import a\n"]] }, { "label": "Button", "detail": "z" }], "expect": { "list": ["Button", "Button", "Button"], "selected": 1 } },
+      { "op": "accept", "expect": { "text": "import a\nButton" } }] },
+    { "name": "an item sent twice shows once and one without a label is skipped", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "co" },
+      { "op": "answer", "items": [{ "insert": "cobalt" }, { "label": "console" }, { "label": "console" }, { "label": "" }, { "label": "cone" }], "expect": { "list": ["cone", "console"], "indexes": [4, 1] } },
+      { "op": "accept", "row": 1, "expect": { "text": "console" } }] },
+    { "name": "an item shows its kind and one nobody knows is a text", "text": "", "ops": [
+      { "op": "completions", "provider": true, "minLength": 1 }, { "op": "typed", "text": "c" },
+      { "op": "answer", "items": [{ "label": "ca", "kind": 0 }, { "label": "cb", "kind": 1 }, { "label": "cc", "kind": 2 }, { "label": "cd", "kind": 3 }, { "label": "ce", "kind": 4 }, { "label": "cf", "kind": 5 }, { "label": "cg", "kind": 6 }, { "label": "ch", "kind": 7 }, { "label": "ci", "kind": 8 }, { "label": "cj", "kind": 9 }, { "label": "ck", "kind": 10 }, { "label": "cl", "kind": 11 }],
+        "expect": { "kinds": ["function", "method", "variable", "constant", "property", "class", "type", "module", "keyword", "snippet", "text", "text"] } }] },
+    { "name": "a word typed in full closes the list unless its item adds something", "text": "", "ops": [
+      { "op": "completions", "provider": true }, { "op": "typed", "text": "us" }, { "op": "answer", "items": [{ "label": "use" }], "expect": { "list": ["use"] } },
+      { "op": "typed", "text": "e", "expect": { "list": null } }, { "op": "typed", "text": " me" }, { "op": "answer", "items": [{ "label": "memo", "extra": [[0, 0, "import memo\n"]] }] },
+      { "op": "typed", "text": "mo", "expect": { "list": ["memo"] } }] }
+  ]
+}
