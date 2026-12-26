@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureNames } from './captures.ts';
+import { completionLines, nodeTypes } from './completions.ts';
 import { emitPackage, type GrammarQueries } from './emit.ts';
 import { pascal } from './entry.ts';
 import { copyTree, parserAbi, readAbiRange } from './grammar-files.ts';
@@ -127,6 +128,61 @@ function ownTokens(text: string): string[] {
     }
   }
   return lines;
+}
+
+const COMPLETIONS = 'completions.txt';
+
+// null is a part the file does not have.
+type OwnCompletions = { words: string[] | null; names: string[] | null; signs: string | null };
+
+// An author's own file: a word per line, "names" and node types, "signs" and characters, split by tabs.
+function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCompletions {
+  const own: OwnCompletions = { words: null, names: null, signs: null };
+  for (const [at, line] of text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .entries()) {
+    const where = `queries/${COMPLETIONS}: line ${at + 1}, "${line}",`;
+    const [first, ...rest] = line.split('\t');
+    const none = rest.length === 1 && rest[0] === '';
+    if (rest.length === 0) {
+      if (line.trim() !== '') own.words = [...(own.words ?? []), line.trim()];
+    } else if (
+      first === 'names' &&
+      (none || rest.every((type) => /^[\p{ID_Continue}$]+$/u.test(type)))
+    ) {
+      const unknown = none ? undefined : rest.find((type) => types && !types.has(type));
+      if (unknown) fail(`${where} names ${unknown}, which src/grammar.json has no node for.`);
+      own.names = [...(own.names ?? []), ...(none ? [] : rest)];
+    } else if (
+      first === 'signs' &&
+      (none || (rest.length === 1 && /^[^\s\p{ID_Continue}]+$/u.test(rest[0]!)))
+    )
+      own.signs = (own.signs ?? '') + rest[0];
+    else {
+      fail(
+        `${where} is neither a word, "names" and node types, nor "signs" and characters, split by tabs.`,
+      );
+    }
+  }
+  return own;
+}
+
+// The lines for the suggestions, with each part the author lists in place of the one the grammar gives.
+function completionsOf(
+  highlights: string,
+  grammar: GrammarJson | null,
+  own: OwnCompletions,
+): string[] {
+  const given = own.signs == null ? {} : { signs: own.signs };
+  const lines = completionLines(highlights, grammar, given);
+  const setting = (name: string) => lines.filter((line) => line.startsWith(`${name}\t`));
+  const names = own.names?.length ? [['names', ...own.names].join('\t')] : [];
+  return [
+    ...(own.words ? [...new Set(own.words)].sort() : lines.filter((line) => !line.includes('\t'))),
+    ...(own.names ? names : setting('names')),
+    ...setting('signs'),
+  ];
 }
 
 function customQuery(file: string, rel: string, injections: boolean): string {
@@ -289,15 +345,15 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     }
     if (why) warnings.push(`${why}\nThe package is built without indentation rules.`);
   }
+  const grammarFile = path.join(src, 'grammar.json');
+  const json = readJson(grammarFile);
+  const grammarJson = json?.rules ? (json as unknown as GrammarJson) : null;
+  const noGrammar = existsSync(grammarFile)
+    ? 'src/grammar.json is not a tree-sitter grammar'
+    : 'no src/grammar.json';
   if (queries.indents != null) {
-    const file = path.join(src, 'grammar.json');
-    const json = readJson(file);
-    const grammarJson = json?.rules ? (json as unknown as GrammarJson) : null;
     if (!grammarJson) {
-      const why = existsSync(file)
-        ? 'src/grammar.json is not a tree-sitter grammar'
-        : 'no src/grammar.json';
-      warnings.push(`${why}, trigger tokens come from the indents query only`);
+      warnings.push(`${noGrammar}, trigger tokens come from the indents query only`);
     }
     let tokens: string[];
     try {
@@ -318,6 +374,23 @@ export function emitCustomLanguage(opts: CustomOptions): CustomResult {
     }
     queries.indentTriggers = tokens.join('\n');
   }
+  const listed = readIfExists(path.join(grammarDir, 'queries', COMPLETIONS)) ?? '';
+  const suggest = (grammar: GrammarJson | null): string[] => {
+    const own = ownCompletions(listed, grammar && nodeTypes(grammar));
+    if (!grammarJson && queries.indents == null && !own.words) {
+      warnings.push(`${noGrammar}, the words to suggest come from the highlights query only`);
+    }
+    return completionsOf(queries.highlights ?? '', grammar, own);
+  };
+  let completions: string[];
+  try {
+    completions = suggest(grammarJson);
+  } catch (e) {
+    if (e instanceof CustomLanguageError) throw e;
+    completions = suggest(null);
+    warnings.push(`src/grammar.json is left out of the suggestions: ${(e as Error).message}`);
+  }
+  if (completions.length > 0) queries.completions = completions.join('\n');
 
   const npmName = opts.name ?? `codepad-lang-${id}`;
   const outDir = path.resolve(cwd, opts.outDir ?? path.join('modules', `codepad-lang-${id}`));

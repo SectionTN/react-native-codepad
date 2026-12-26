@@ -9,6 +9,7 @@ class YamlLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -209,5 +210,10 @@ class YamlLanguage : LanguageProvider {
 """
     private val INDENT_TRIGGERS: String = """[	o	]
 {	o	}"""
+    private val COMPLETIONS: String = """false
+null
+true
+names	alias_name	anchor_name	string_scalar	tag
+signs	-"""
   }
 }

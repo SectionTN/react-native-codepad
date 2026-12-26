@@ -205,4 +205,11 @@ public final class CPLangYaml: NSObject, CPLanguageProvider {
 [	o	]
 {	o	}
 """#
+  public let completions: String = #"""
+false
+null
+true
+names	alias_name	anchor_name	string_scalar	tag
+signs	-
+"""#
 }

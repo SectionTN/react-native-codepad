@@ -313,4 +313,9 @@ public final class CPLangHtml: NSObject, CPLanguageProvider {
 <!	o	>
 </	o	>
 """#
+  public let completions: String = #"""
+!doctype
+names	attribute_name	tag_name
+signs	-
+"""#
 }

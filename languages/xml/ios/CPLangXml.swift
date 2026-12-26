@@ -271,4 +271,37 @@ public final class CPLangXml: NSObject, CPLanguageProvider {
 <?	o	?>
 [	o	]
 """#
+  public let completions: String = #"""
+#FIXED
+#IMPLIED
+#PCDATA
+#REQUIRED
+ANY
+ATTLIST
+CDATA
+DOCTYPE
+ELEMENT
+EMPTY
+ENTITIES
+ENTITY
+ID
+IDREF
+IDREFS
+NDATA
+NMTOKEN
+NMTOKENS
+NOTATION
+PUBLIC
+SYSTEM
+encoding
+no
+standalone
+version
+xml
+xml-model
+xml-stylesheet
+yes
+names	Name
+signs	-
+"""#
 }

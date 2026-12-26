@@ -9,6 +9,7 @@ class XmlLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -275,5 +276,36 @@ class XmlLanguage : LanguageProvider {
 </	o	>
 <?	o	?>
 [	o	]"""
+    private val COMPLETIONS: String = """#FIXED
+#IMPLIED
+#PCDATA
+#REQUIRED
+ANY
+ATTLIST
+CDATA
+DOCTYPE
+ELEMENT
+EMPTY
+ENTITIES
+ENTITY
+ID
+IDREF
+IDREFS
+NDATA
+NMTOKEN
+NMTOKENS
+NOTATION
+PUBLIC
+SYSTEM
+encoding
+no
+standalone
+version
+xml
+xml-model
+xml-stylesheet
+yes
+names	Name
+signs	-"""
   }
 }

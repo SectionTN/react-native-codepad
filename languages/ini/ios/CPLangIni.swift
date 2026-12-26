@@ -30,4 +30,8 @@ public final class CPLangIni: NSObject, CPLanguageProvider {
   (#set! injection.language "comment"))
 
 """#
+  public let completions: String = #"""
+names	setting_name
+signs	-
+"""#
 }

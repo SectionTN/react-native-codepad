@@ -9,6 +9,7 @@ class JsonLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -77,5 +78,8 @@ class JsonLanguage : LanguageProvider {
 }
 [	o	]
 {	o	}"""
+    private val COMPLETIONS: String = """false
+null
+true"""
   }
 }

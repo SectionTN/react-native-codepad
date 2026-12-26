@@ -26,6 +26,7 @@ function fakeApp(): { app: string; core: string; out: string } {
   write(path.join(mod('lang-a'), 'queries/a/injections.scm'), '(y) @injection.content');
   write(path.join(mod('lang-a'), 'queries/a/indents.scm'), '(z) @indent.begin');
   write(path.join(mod('lang-a'), 'queries/a/indent-triggers.txt'), 'end\n');
+  write(path.join(mod('lang-a'), 'queries/a/completions.txt'), 'if\n');
   write(path.join(mod('lang-b'), 'package.json'), JSON.stringify({ name: 'lang-b', codepad: {} }));
   for (const g of ['b', 'b_inline']) {
     write(path.join(mod('lang-b'), `web/${g}.wasm`), g);
@@ -55,6 +56,7 @@ test('copies the core and each language with its queries', () => {
         injections: 'a.injections.scm',
         indents: 'a.indents.scm',
         indentTriggers: 'a.indent-triggers.txt',
+        completions: 'a.completions.txt',
       },
       {
         id: 'b',
@@ -64,6 +66,7 @@ test('copies the core and each language with its queries', () => {
         injections: null,
         indents: null,
         indentTriggers: null,
+        completions: null,
       },
       {
         id: 'b_inline',
@@ -73,6 +76,7 @@ test('copies the core and each language with its queries', () => {
         injections: null,
         indents: null,
         indentTriggers: null,
+        completions: null,
       },
     ],
   });
@@ -80,6 +84,7 @@ test('copies the core and each language with its queries', () => {
   assert.equal(readFileSync(path.join(dest, 'b_inline.wasm'), 'utf8'), 'b_inline');
   assert.equal(readFileSync(path.join(dest, 'a.injections.scm'), 'utf8'), '(y) @injection.content');
   assert.equal(readFileSync(path.join(dest, 'a.indent-triggers.txt'), 'utf8'), 'end\n');
+  assert.equal(readFileSync(path.join(dest, 'a.completions.txt'), 'utf8'), 'if\n');
 });
 
 test('throws naming a package without its wasm', () => {

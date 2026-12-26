@@ -93,6 +93,26 @@ test('a grammar with indents embeds them and its trigger set, and writes the tri
   assert.ok(!existsSync(path.join(outDir, 'queries/right/indent-triggers.txt')));
 });
 
+test('a grammar with suggestion words embeds them with or without indents, and writes their file', () => {
+  const words = 'if\nnames\tidentifier\nsigns\t$';
+  const out = emitInto({ id: 'kv', grammars: [{ name: 'kv', src: 'src' }] }, IDENTITY, words);
+  const kotlin = read(out, 'android/src/main/java/me/sectiontn/codepad/lang/kv/KvLanguage.kt');
+  assert.match(kotlin, /override val completions: String\? = COMPLETIONS/);
+  assert.ok(kotlin.includes(`COMPLETIONS: String = ${kotlinStringLiteral(words)}`));
+  assert.doesNotMatch(kotlin, /indents/);
+  const swift = read(out, 'ios/CPLangKv.swift');
+  assert.ok(swift.includes(`public let completions: String = ${swiftRawString(words)}`));
+  assert.equal(read(out, 'queries/kv/completions.txt'), `${words}\n`);
+});
+
+test('a grammar without suggestion words has no member and no file for them', () => {
+  const out = emitInto({ id: 'kv', grammars: [{ name: 'kv', src: 'src' }] });
+  const kotlin = read(out, 'android/src/main/java/me/sectiontn/codepad/lang/kv/KvLanguage.kt');
+  assert.doesNotMatch(kotlin, /completions/i);
+  assert.doesNotMatch(read(out, 'ios/CPLangKv.swift'), /completions/);
+  assert.ok(!existsSync(path.join(out, 'queries/kv/completions.txt')));
+});
+
 // The browser loads each grammar from web/<grammar>.wasm, built before publishing.
 test('shipped package files include web', () => {
   const entry = { id: 'ini', repo: 'r', rev: 'x', grammars: [{ name: 'ini', src: 'src' }] };
@@ -155,7 +175,11 @@ const IDENTITY: PackageIdentity = {
 };
 
 // Emits into a temp folder from a grammar folder holding an empty src/parser.c; returns the out dir.
-function emitInto(entry: EmitEntry, identity: PackageIdentity = IDENTITY): string {
+function emitInto(
+  entry: EmitEntry,
+  identity: PackageIdentity = IDENTITY,
+  completions?: string,
+): string {
   const root = mkdtempSync(path.join(tmpdir(), 'codepad-emit-'));
   const grammarDir = path.join(root, 'grammar');
   mkdirSync(path.join(grammarDir, 'src'), { recursive: true });
@@ -164,7 +188,7 @@ function emitInto(entry: EmitEntry, identity: PackageIdentity = IDENTITY): strin
   const queries = Object.fromEntries(
     entry.grammars.map((g) => [
       g.name,
-      { highlights: '(x) @y', injections: null, locals: null, indents: null },
+      { highlights: '(x) @y', injections: null, locals: null, indents: null, completions },
     ]),
   );
   emitPackage({ entry, version: '1.2.3', outDir, grammarDir, queries, identity });

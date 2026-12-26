@@ -73,4 +73,9 @@ public final class CPLangJson: NSObject, CPLanguageProvider {
 [	o	]
 {	o	}
 """#
+  public let completions: String = #"""
+false
+null
+true
+"""#
 }

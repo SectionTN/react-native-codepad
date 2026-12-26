@@ -9,6 +9,7 @@ class SwiftLanguage : LanguageProvider {
   override val injections: String = INJECTIONS
   override val indents: String? = INDENTS
   override val indentTriggers: String? = INDENT_TRIGGERS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -498,5 +499,138 @@ default
 [	o	]
 \(	o	)
 {	o	}"""
+    private val COMPLETIONS: String = """#available
+#colorLiteral
+#column
+#dsohandle
+#else
+#elseif
+#endif
+#error
+#externalMacro
+#file
+#fileID
+#fileLiteral
+#filePath
+#function
+#if
+#imageLiteral
+#keyPath
+#line
+#selector
+#sourceLocation
+#unavailable
+#warning
+@MainActor
+@autoclosure
+@available
+@discardableResult
+@escaping
+@main
+@objc
+Any
+Array
+Bool
+Dictionary
+Double
+Int
+Protocol
+Self
+String
+Type
+actor
+any
+as
+associatedtype
+async
+await
+borrowing
+break
+case
+catch
+class
+consume
+consuming
+continue
+convenience
+copy
+default
+defer
+deinit
+didSet
+discard
+distributed
+do
+dynamic
+each
+else
+enum
+extension
+fallthrough
+false
+fileprivate
+final
+for
+func
+get
+guard
+if
+import
+in
+indirect
+infix
+init
+inout
+internal
+is
+isolated
+lazy
+let
+macro
+mutating
+nil
+nonisolated
+nonmutating
+nonsending
+of
+open
+operator
+optional
+override
+package
+postfix
+precedencegroup
+prefix
+print
+private
+protocol
+public
+repeat
+required
+rethrows
+return
+self
+sending
+set
+some
+static
+struct
+subscript
+super
+switch
+throw
+throws
+true
+try
+typealias
+unowned
+unsafe
+var
+weak
+where
+while
+willSet
+yield
+names	simple_identifier	statement_label	type_identifier"""
   }
 }

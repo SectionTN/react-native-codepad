@@ -7,6 +7,7 @@ class IniLanguage : LanguageProvider {
   override val languagePointer: Long get() = nativeLanguage()
   override val highlights: String = HIGHLIGHTS
   override val injections: String = INJECTIONS
+  override val completions: String? = COMPLETIONS
 
   private external fun nativeLanguage(): Long
 
@@ -36,5 +37,7 @@ class IniLanguage : LanguageProvider {
   (text) @injection.content)
   (#set! injection.language "comment"))
 """
+    private val COMPLETIONS: String = """names	setting_name
+signs	-"""
   }
 }

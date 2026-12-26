@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { completionLines } from './completions.ts';
 import { writeLanguagesPage } from './docs.ts';
 import { emitPackage, type GrammarQueries, shippedIdentity } from './emit.ts';
 import { dirPattern, ensureCheckout } from './git.ts';
@@ -77,6 +78,8 @@ function gen(ids: string[]): void {
           '\n',
         );
       }
+      const completions = completionLines(q.highlights ?? '', grammarJson[g.name] ?? null, g);
+      if (completions.length > 0) q.completions = completions.join('\n');
       queries[g.name] = q;
     }
     emitPackage({
