@@ -16,6 +16,7 @@ final class VectorTest: XCTestCase {
   func testSearch() { runFile("search") }
   func testDecorations() { runFile("decorations") }
   func testLayout() { runFile("layout") }
+  func testCompletion() { runFile("completion") }
 
   private func runFile(_ area: String) {
     let url = URL(fileURLWithPath: #filePath)

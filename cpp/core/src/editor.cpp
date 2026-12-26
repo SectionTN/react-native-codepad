@@ -142,6 +142,7 @@ Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, i
   }
   forward(p);
   decorations.edited(p.change, doc);
+  completion.edited(p.change, origin, before);
   if (layout_) {
     layout_->edited(p.change, doc, decorations.items());
     layout_->set_newline_typed(origin == CP_ORIGIN_INPUT && p.change.inserted.find(u'\n') != std::u16string::npos);
@@ -160,14 +161,17 @@ Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, i
 }
 
 void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, int32_t origin) {
+  Selection before = selection();
   Document::Pending p = doc.prepare(start, end, text);
   {
     std::unique_lock lock(doc.mutex());
     doc.commit(p);
-    store(mapped(selection(), p.change));
+    store(mapped(before, p.change));
   }
   forward(p);
   decorations.edited(p.change, doc);
+  completion.edited(p.change, origin, before);
+  completion.replaced();
   if (layout_) {
     layout_->edited(p.change, doc, decorations.items());
     layout_->set_newline_typed(false);
@@ -184,6 +188,20 @@ void Editor::set_text(std::u16string_view text, bool keep_history) {
   }
   decorations.reset(doc.revision());
   if (layout_) layout_->set_gaps(decorations.items());
+  completion.replaced();
+}
+
+void Editor::apply(const std::vector<TextEdit> &edits) {
+  undo_.begin_group(selection());
+  bool newline = false;
+  for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+    replace(it->start, it->end, it->text, CP_ORIGIN_INPUT, false, it->caret);
+    if (it->caret) newline = it->text.find(u'\n') != std::u16string::npos;
+  }
+  // A line added above the caret is no reason to scroll to the start of its line.
+  if (layout_) layout_->set_newline_typed(newline);
+  undo_.end_group(selection());
+  sync_history();
 }
 
 void Editor::insert(std::u16string_view text, int32_t origin) {
@@ -208,6 +226,8 @@ void Editor::type(std::u16string_view text) {
     }
     i += n;
   }
+  // A space at the end of a longer text was not typed alone.
+  if (text.size() > 1 && unicode::is_white_space(text.back())) completion.forget_typed();
   if (breaks > 0 || doc.revision() == revision || !settings.auto_indent) return;
   uint32_t start = doc.line_start(doc.line_at(caret));
   auto end = static_cast<uint32_t>(selection().head);
@@ -434,6 +454,7 @@ void Editor::tab() {
   } else {
     replace(static_cast<uint32_t>(s.min()), static_cast<uint32_t>(s.max()), indenter::unit(settings),
             CP_ORIGIN_INPUT, false, true);
+    completion.forget_typed();
   }
 }
 

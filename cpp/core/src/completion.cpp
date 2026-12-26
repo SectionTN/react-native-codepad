@@ -1,0 +1,605 @@
+#include "completion.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <functional>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+#include "editor.hpp"
+#include "unicode.hpp"
+
+namespace codepad {
+
+using completion::Answer;
+using completion::Extra;
+using completion::Item;
+using completion::Rank;
+
+namespace {
+
+// Why the provider is asked, as cp_completion_request reports it.
+enum Reason : int32_t { kTyping, kCharacter, kByHand };
+
+constexpr int32_t kTypingDelayMillis = 100;
+// Enter and Tab may have been meant for the text when the list changed this recently.
+constexpr int64_t kKeyGuardMillis = 75;
+constexpr int32_t kPageRows = 8;
+// A longer run of letters on a side of the caret is data, and reading it on every key would cost its length.
+constexpr int32_t kMaxSide = 256;
+
+int32_t as_int(size_t n) { return static_cast<int32_t>(n); }
+
+// Where the start of a word went, -1 when the edit took it. What a keyboard puts right there belongs to the word.
+int32_t start_after(int32_t start, const Change &c, bool typed) {
+  auto from = static_cast<int32_t>(c.start);
+  if (start < from || (start == from && typed)) return start;
+  return start >= static_cast<int32_t>(c.end()) ? start + static_cast<int32_t>(c.delta()) : -1;
+}
+
+// True when typing over a selection took the word at start, whole or from before it. A correction has a caret instead.
+bool typed_over(int32_t start, const Change &c, Selection before, const Document &doc) {
+  auto from = static_cast<int32_t>(c.start);
+  auto to = static_cast<int32_t>(c.end());
+  if (start < before.min() || start >= before.max() || from < before.min() || to > before.max()) return false;
+  if (before.min() < start) return true;
+  // The edit may hold only what differs from the selected text, so the word is looked for in the text before it.
+  auto name_before = [&](int32_t at) {
+    if (at >= from && at < to) return unicode::is_name_unit(c.removed[static_cast<size_t>(at - from)]);
+    return unicode::is_name_unit(doc.unit_at(static_cast<uint32_t>(at < from ? at : at + c.delta())));
+  };
+  int32_t end = start;
+  while (end < before.max() && name_before(end)) end++;
+  return !name_before(end);
+}
+
+// What tells one row from another on screen. An import of the same name from another module has another detail.
+struct RowKey {
+  std::u16string_view label;
+  std::u16string_view detail;
+  bool operator==(const RowKey &) const = default;
+};
+
+struct RowKeyHash {
+  size_t operator()(const RowKey &key) const {
+    std::hash<std::u16string_view> hash;
+    return hash(key.label) * 31 + hash(key.detail);
+  }
+};
+
+RowKey key_of(const Item &item) { return {item.label, item.detail}; }
+
+// Drops the items that look like one before them in the answer, then takes the order they have inside a rank.
+void arrange(std::vector<Item> &items) {
+  std::unordered_set<RowKey, RowKeyHash> keys;
+  keys.reserve(items.size());
+  std::erase_if(items, [&](const Item &item) { return !keys.insert(key_of(item)).second; });
+  for (Item &item : items) item.letters = completion::letters_of(item.filter);
+  std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+    return std::tie(a.near, a.order, a.sort, a.label, a.index) < std::tie(b.near, b.order, b.sort, b.label, b.index);
+  });
+}
+
+// text with the indent of the line that holds at on each line after its first.
+std::u16string indented(std::u16string_view text, const Document &doc, int32_t at) {
+  std::u16string lines = normalize_newlines(text);
+  if (lines.find(u'\n') == std::u16string::npos) return lines;
+  uint32_t start = doc.line_start(doc.line_at(static_cast<uint32_t>(at)));
+  uint32_t end = start;
+  while (end < static_cast<uint32_t>(at) && (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t')) end++;
+  std::u16string indent = doc.text(start, end);
+  std::u16string out;
+  for (char16_t u : lines) {
+    out += u;
+    if (u == u'\n') out += indent;
+  }
+  return out;
+}
+
+}  // namespace
+
+void Completion::configure(const cp_completion_config &config, std::u16string_view triggers) {
+  cp_completion_config next{config.enabled != 0, config.built_in != 0, config.provider != 0,
+                            std::clamp(config.min_length, 1, 20)};
+  if (std::memcmp(&next, &config_, sizeof next) == 0 && triggers == triggers_) return;
+  config_ = next;
+  triggers_ = triggers;
+  hidden_ = -1;
+  replaced();
+}
+
+Completion::Typed Completion::new_text(const Change &c, Selection before) {
+  if (!before.empty() && as_int(c.start) >= before.min() && as_int(c.end()) <= before.max()) {
+    // All that stands in place of a selection was typed, as long as the caret ends up behind its last unit.
+    int32_t end = before.max() + static_cast<int32_t>(c.delta());
+    return {std::max(before.min(), end - 1), end, end - before.min() == 1};
+  }
+  // With a caret, Safari sends a composed or corrected word whole, so only what is new in it counts.
+  size_t shorter = std::min(c.removed.size(), c.inserted.size());
+  size_t head = 0;
+  while (head < shorter && c.removed[head] == c.inserted[head]) head++;
+  size_t tail = 0;
+  while (tail < shorter - head &&
+         c.removed[c.removed.size() - 1 - tail] == c.inserted[c.inserted.size() - 1 - tail]) {
+    tail++;
+  }
+  int32_t start = as_int(c.start + head);
+  int32_t end = as_int(c.new_end() - tail);
+  return {start, end, end - start == 1};
+}
+
+void Completion::edited(const Change &c, int32_t origin, Selection before) {
+  if (config_.enabled == 0) return;
+  bool typed = origin == CP_ORIGIN_INPUT;
+  auto delta = static_cast<int32_t>(c.delta());
+  bool holds = inserted_.start < inserted_.end;
+  if (holds && static_cast<int32_t>(c.end()) <= inserted_.start) {
+    // The line moved back for the letter just typed.
+    inserted_.start += delta;
+    inserted_.end += delta;
+  } else {
+    Typed added = new_text(c, before);
+    if (typed && added.start < added.end) {
+      inserted_ = added;
+    } else if (holds && static_cast<int32_t>(c.start) < inserted_.end) {
+      inserted_ = {};
+    }
+  }
+  // Text typed over a selected word is a new word.
+  auto follow_start = [&](int32_t start) {
+    return typed && typed_over(start, c, before, editor_.doc) ? -1 : start_after(start, c, typed);
+  };
+  if (hidden_ >= 0) hidden_ = follow_start(hidden_);
+  if (!live_) return;
+  int32_t start = follow_start(word_.start);
+  if (start < 0) return close();
+  word_.caret += start - word_.start;
+  word_.start = start;
+}
+
+void Completion::replaced() {
+  inserted_ = {};
+  close();
+}
+
+const cp_completion_state &Completion::sync(int32_t flags) {
+  update(flags);
+  return publish();
+}
+
+const cp_completion_state &Completion::show(int32_t flags) {
+  update(flags & ~CP_COMPLETION_TYPED);
+  Selection s = editor_.selection();
+  if (!open_ && config_.enabled != 0 && s.empty() && (flags & CP_COMPLETION_SUSPENDED) == 0) {
+    if (std::optional<Word> word = word_at(s.head)) {
+      hidden_ = -1;
+      begin(kByHand, *word);
+    }
+  }
+  return publish();
+}
+
+void Completion::hide() {
+  if (!live_) return;
+  hidden_ = word_.start;
+  hidden_had_letters_ = !word_.text.empty();
+  close();
+}
+
+void Completion::select(int32_t index) {
+  if (index >= -1 && index < count()) pick(index);
+}
+
+int32_t Completion::key(int32_t key, int32_t flags) {
+  if (!open_ || language_ != editor_.language()) return CP_COMPLETION_PASS;
+  if (key == CP_KEY_ESCAPE) {
+    hide();
+    return CP_COMPLETION_HANDLED;
+  }
+  if (rows_.empty()) {
+    // The row that says nothing was found goes with the next key.
+    if (request_ == 0) close();
+    return CP_COMPLETION_PASS;
+  }
+  // The clock is the wall's, so it can go back.
+  int64_t since = editor_.now() - changed_at_;
+  int32_t accepts = since >= 0 && since < kKeyGuardMillis ? CP_COMPLETION_PASS : CP_COMPLETION_ACCEPT;
+  if (key == CP_KEY_TAB) return accepts;
+  if (strip_) return CP_COMPLETION_PASS;
+  int32_t last = count() - 1;
+  switch (key) {
+    case CP_KEY_UP:
+      pick(selected_ <= 0 ? last : selected_ - 1);
+      return CP_COMPLETION_HANDLED;
+    case CP_KEY_DOWN:
+      pick(selected_ >= last ? 0 : selected_ + 1);
+      return CP_COMPLETION_HANDLED;
+    case CP_KEY_PAGE_UP:
+      pick(std::max(selected_ - kPageRows, 0));
+      return CP_COMPLETION_HANDLED;
+    case CP_KEY_PAGE_DOWN:
+      pick(std::min(selected_ + kPageRows, last));
+      return CP_COMPLETION_HANDLED;
+    case CP_KEY_ENTER:
+      if ((flags & CP_COMPLETION_ON_SCREEN) != 0 || selected_ < 0) return CP_COMPLETION_PASS;
+      // The word is typed in full, so only the extra edits of a row the user went to are left to add.
+      if (row(selected_).insert == word_.text && (!picked_ || row(selected_).extra_count == 0)) {
+        close();
+        return CP_COMPLETION_PASS;
+      }
+      return accepts;
+    default:
+      return CP_COMPLETION_PASS;
+  }
+}
+
+bool Completion::accept(int32_t id) {
+  const Item *item = open_ ? find(id) : nullptr;
+  if (item == nullptr) return false;
+  std::optional<Word> word = own_word();
+  if (!word) {
+    close();
+    return false;
+  }
+  const Document &doc = editor_.doc;
+  Range main{word->start, word->end()};
+  // Apart and in order, with the item's own text last among those at one offset.
+  std::vector<TextEdit> edits;
+  if (answered_.revision == doc.revision() || editor_.decorations.knows(answered_.revision)) {
+    main = target(*item, *word);
+    for (uint32_t i = 0; i < item->extra_count; i++) {
+      const Extra &extra = answer_->extras[item->first_extra + i];
+      if (extra.start < 0 || extra.end < extra.start) continue;
+      Range then{std::min(extra.start, answered_.length), std::min(extra.end, answered_.length)};
+      // An import at the very start of the word goes above it, whatever was typed there since.
+      bool above = then.end == then.start && then.start == answered_.word.start;
+      std::optional<Range> now = above ? Range{word->start, word->start} : moved(then);
+      if (!now || (now->start < main.end && main.start < now->end)) continue;
+      edits.push_back({static_cast<uint32_t>(now->start), static_cast<uint32_t>(now->end),
+                       normalize_newlines(extra.text)});
+    }
+  }
+  edits.push_back({static_cast<uint32_t>(main.start), static_cast<uint32_t>(main.end),
+                   indented(item->insert, doc, main.start), true});
+  std::stable_sort(edits.begin(), edits.end(), [](const TextEdit &a, const TextEdit &b) {
+    return std::tie(a.start, a.end) < std::tie(b.start, b.end);
+  });
+  uint32_t end = 0;
+  std::erase_if(edits, [&](const TextEdit &edit) {
+    if (edit.start < end) return true;
+    end = edit.end;
+    return false;
+  });
+  // An undo step that changes nothing would swallow one undo.
+  bool changes = std::any_of(edits.begin(), edits.end(),
+                             [&](const TextEdit &edit) { return doc.text(edit.start, edit.end) != edit.text; });
+  // The item goes away here, and the host may call back during the edits.
+  close();
+  if (changes) {
+    editor_.apply(edits);
+  } else {
+    editor_.set_selection(main.end, main.end);
+  }
+  inserted_ = {};
+  return true;
+}
+
+bool Completion::wants(int32_t id) const { return id != 0 && id == request_ && language_ == editor_.language(); }
+
+bool Completion::request(int32_t id, int32_t out[7], const cp_language **language) {
+  std::optional<Word> word = wants(id) ? own_word() : std::nullopt;
+  if (!word) return false;
+  asked_ = asked_now(*word);
+  cp_point caret = editor_.doc.position(static_cast<uint32_t>(word->caret));
+  int32_t values[7] = {word->start, word->end(), caret.line, caret.column, 0, reason_, asked_.revision};
+  std::copy(std::begin(values), std::end(values), out);
+  if (language != nullptr) *language = language_;
+  return true;
+}
+
+bool Completion::answer(int32_t id, std::unique_ptr<Answer> answer, bool incomplete) {
+  if (!wants(id)) return false;
+  arrange(answer->items);
+  request_ = 0;
+  answered_ = asked_;
+  incomplete_ = incomplete;
+  nothing_sent_ = answer->items.empty();
+  join(std::move(answer));
+  if (outdated()) ask(kTyping);
+  settle(true, true);
+  if (open_ && !rows_.empty()) changed_at_ = editor_.now();
+  return true;
+}
+
+std::optional<Completion::Word> Completion::word_at(int32_t caret) const {
+  int32_t from = std::max(caret - kMaxSide - 1, 0);
+  std::u16string near = editor_.doc.text(static_cast<uint32_t>(from), static_cast<uint32_t>(caret + kMaxSide + 1));
+  auto at = static_cast<size_t>(caret - from);
+  size_t start = at;
+  size_t end = at;
+  while (start > 0 && unicode::is_name_unit(near[start - 1])) start--;
+  while (end < near.size() && unicode::is_name_unit(near[end])) end++;
+  if (as_int(at - start) > kMaxSide || as_int(end - at) > kMaxSide) return std::nullopt;
+  return Word{from + as_int(start), caret, near.substr(start, end - start)};
+}
+
+std::optional<Completion::Word> Completion::own_word() const {
+  Selection s = editor_.selection();
+  if (!live_ || !s.empty() || language_ != editor_.language()) return std::nullopt;
+  std::optional<Word> word = word_at(s.head);
+  if (word && word->start != word_.start) return std::nullopt;
+  return word;
+}
+
+bool Completion::long_enough(const Word &word) const {
+  if (word.caret - word.start < config_.min_length) return false;
+  return word.text[0] < u'0' || word.text[0] > u'9';
+}
+
+bool Completion::is_trigger(char16_t unit, bool alone) const {
+  if (unit == u'\n' || (unicode::is_white_space(unit) && !alone)) return false;
+  return triggers_.find(unit) != std::u16string::npos;
+}
+
+void Completion::update(int32_t flags) {
+  flags_ = flags;
+  Typed inserted = std::exchange(inserted_, Typed{});
+  bool by_keyboard = (flags & CP_COMPLETION_TYPED) != 0 && inserted.start < inserted.end;
+  if (live_ && language_ != editor_.language()) close();
+  if (!live_ && hidden_ < 0 && !by_keyboard) return;
+  Selection s = editor_.selection();
+  std::optional<Word> word = word_at(s.head);
+  if (hidden_ >= 0) {
+    bool letters = word && !word->text.empty();
+    if (!word || word->start != hidden_ || (hidden_had_letters_ && !letters)) hidden_ = -1;
+    hidden_had_letters_ = letters;
+  }
+  if (!word || !s.empty() || (flags & CP_COMPLETION_SUSPENDED) != 0) return close();
+  if (live_ && (word->start != word_.start || !(any_length_ || long_enough(*word)))) close();
+  bool typed = by_keyboard && inserted.end == s.head;
+  // A bracket may have come with its closer, so the caret can sit inside what was inserted.
+  bool triggered = by_keyboard && config_.provider != 0 && inserted.start < s.head && s.head <= inserted.end &&
+                   is_trigger(editor_.doc.unit_at(static_cast<uint32_t>(s.head) - 1), inserted.alone);
+  if (live_) {
+    follow(*word, typed, triggered);
+  } else if (hidden_ < 0 && triggered) {
+    begin(kCharacter, *word);
+  } else if (hidden_ < 0 && typed && long_enough(*word)) {
+    begin(kTyping, *word);
+  }
+}
+
+void Completion::begin(int32_t reason, const Word &word) {
+  close();
+  live_ = true;
+  word_ = word;
+  language_ = editor_.language();
+  any_length_ = reason != kTyping;
+  by_hand_ = reason == kByHand;
+  if (config_.provider != 0) ask(reason);
+  settle(true, true);
+}
+
+void Completion::follow(const Word &word, bool typed, bool triggered) {
+  bool same_letters = word.typed() == word_.typed();
+  if (same_letters && word.text == word_.text) return;
+  bool narrow = completion::narrows(word_.typed(), word.typed());
+  word_ = word;
+  if (filter(narrow) || !same_letters) rows_changed_ = true;
+  if (triggered) {
+    any_length_ = true;
+    ask(kCharacter);
+  } else if (request_ == 0 && (open_ || typed) && outdated()) {
+    ask(kTyping);
+  }
+  if (open_) highlight_first();
+  settle(typed || triggered, false);
+}
+
+void Completion::ask(int32_t reason) {
+  request_ = ++last_request_;
+  reason_ = reason;
+  asked_ = asked_now(word_);
+}
+
+bool Completion::outdated() const {
+  if (!answer_) return false;
+  std::u16string_view asked = answered_.word.typed();
+  if (incomplete_) return word_.typed() != asked;
+  // No items for an empty word say nothing about the word typed there next.
+  if (nothing_sent_ && asked.empty()) return long_enough(word_);
+  return !word_.typed().starts_with(asked);
+}
+
+bool Completion::filter(bool narrow) {
+  std::u16string_view typed = word_.typed();
+  uint64_t letters = completion::letters_of(typed);
+  std::vector<Row> found;
+  auto look = [&](int32_t index) {
+    const Item &item = items_[static_cast<size_t>(index)];
+    if ((letters & ~item.letters) != 0) return;
+    Rank rank = completion::match(typed, item.filter);
+    if (rank != Rank::kNone) found.push_back({rank, index});
+  };
+  if (narrow) {
+    for (const Row &row : rows_) look(row.item);
+  } else {
+    for (int32_t i = 0; i < as_int(items_.size()); i++) look(i);
+  }
+  std::sort(found.begin(), found.end());
+  bool changed = found != rows_;
+  rows_ = std::move(found);
+  return changed;
+}
+
+void Completion::join(std::unique_ptr<Answer> answer) {
+  // The texts of the old rows are read below, so what they point into lives until the end.
+  std::unique_ptr<Answer> old = std::exchange(answer_, std::move(answer));
+  std::vector<Item> before = std::exchange(items_, std::move(answer_->items));
+  // An item that comes again keeps its id, so a tap that began on its row takes it as it is now.
+  std::unordered_map<RowKey, int32_t, RowKeyHash> ids;
+  for (const Item &item : before) ids.emplace(key_of(item), item.id);
+  for (Item &item : items_) {
+    auto known = ids.find(key_of(item));
+    if (known != ids.end()) {
+      item.id = known->second;
+    } else {
+      item.id = next_id_;
+      next_id_ = (next_id_ + 1) & INT32_MAX;
+    }
+  }
+  std::vector<Row> shown;
+  if (open_) shown = rows_;
+  auto shown_item = [&](const Row &row) -> const Item & { return before[static_cast<size_t>(row.item)]; };
+  auto item_of = [&](const Row &row) -> const Item & { return items_[static_cast<size_t>(row.item)]; };
+  int32_t highlighted = selected_ >= 0 ? shown_item(shown[static_cast<size_t>(selected_)]).id : -1;
+  filter(false);
+  if (!open_) return;
+  std::unordered_map<int32_t, size_t> places;
+  for (const Row &row : shown) places.emplace(shown_item(row).id, places.size());
+  std::vector<const Row *> kept(shown.size(), nullptr);
+  std::vector<Row> below;
+  for (const Row &row : rows_) {
+    auto place = places.find(item_of(row).id);
+    if (place == places.end()) {
+      below.push_back(row);
+    } else {
+      kept[place->second] = &row;
+    }
+  }
+  std::vector<Row> rows;
+  for (const Row *row : kept) {
+    if (row != nullptr) rows.push_back(*row);
+  }
+  rows.insert(rows.end(), below.begin(), below.end());
+  rows_ = std::move(rows);
+  bool same = std::equal(shown.begin(), shown.end(), rows_.begin(), rows_.end(), [&](const Row &a, const Row &b) {
+    const Item &old_item = shown_item(a);
+    const Item &item = item_of(b);
+    return old_item.id == item.id && old_item.kind == item.kind && old_item.index == item.index;
+  });
+  if (!same) rows_changed_ = true;
+  if (!shown.empty() && selected_ < 0) return;
+  auto found = std::find_if(rows_.begin(), rows_.end(), [&](const Row &row) { return item_of(row).id == highlighted; });
+  if (found == rows_.end()) return highlight_first();
+  selected_ = as_int(static_cast<size_t>(found - rows_.begin()));
+}
+
+void Completion::settle(bool may_open, bool empty_too) {
+  bool shows = rows_.size() > 1 || (rows_.size() == 1 && !is_typed_word(row(0)));
+  if (rows_.empty()) shows = by_hand_ && (empty_too || request_ != 0);
+  if (!shows) {
+    open_ = false;
+    by_hand_ = false;
+    selected_ = -1;
+    return;
+  }
+  if (open_ || !may_open) return;
+  open_ = true;
+  strip_ = (flags_ & CP_COMPLETION_STRIP) != 0;
+  highlight_first();
+  changed_at_ = editor_.now();
+}
+
+void Completion::close() {
+  live_ = false;
+  open_ = false;
+  by_hand_ = false;
+  selected_ = -1;
+  request_ = 0;
+  // Assigned, not cleared, so a long list gives its memory back.
+  rows_ = std::vector<Row>();
+  items_ = std::vector<Item>();
+  answer_.reset();
+}
+
+void Completion::pick(int32_t index) {
+  selected_ = index;
+  picked_ = index >= 0;
+}
+
+void Completion::highlight_first() {
+  selected_ = rows_.empty() || strip_ || (flags_ & CP_COMPLETION_ON_SCREEN) != 0 ? -1 : 0;
+  picked_ = false;
+}
+
+bool Completion::is_typed_word(const Item &item) const { return item.insert == word_.text && item.extra_count == 0; }
+
+const Item *Completion::find(int32_t id) const {
+  if (id == -1) return rows_.empty() ? nullptr : &row(std::max(selected_, 0));
+  auto it = std::find_if(items_.begin(), items_.end(), [&](const Item &item) { return item.id == id; });
+  return it == items_.end() ? nullptr : &*it;
+}
+
+Completion::Asked Completion::asked_now(const Word &word) const {
+  return Asked{word, editor_.doc.revision(), static_cast<int32_t>(editor_.doc.length())};
+}
+
+std::optional<Completion::Range> Completion::moved(Range range) const {
+  for (const EditSpan &edit : editor_.decorations.edits()) {
+    if (edit.revision <= answered_.revision) continue;
+    if (edit.old_end <= range.start) {
+      int32_t delta = edit.new_length - (edit.old_end - edit.start);
+      range.start += delta;
+      range.end += delta;
+    } else if (edit.start < range.end) {
+      return std::nullopt;
+    }
+  }
+  return range;
+}
+
+Completion::Range Completion::target(const Item &item, const Word &word) const {
+  Range whole{word.start, word.end()};
+  const Word &then = answered_.word;
+  if (item.start < 0 || item.start > then.caret || item.end < then.caret) return whole;
+  int32_t end = std::min(item.end, answered_.length);
+  // The parts of the word that the range leaves alone have to be there still.
+  std::u16string_view text = then.text;
+  auto before = static_cast<size_t>(std::max(item.start - then.start, 0));
+  auto after = static_cast<size_t>(std::max(then.end() - end, 0));
+  if (before + after > word.text.size() || !word.text.starts_with(text.substr(0, before)) ||
+      !word.text.ends_with(text.substr(text.size() - after))) {
+    return whole;
+  }
+  Range out{word.start + as_int(before), word.end() - as_int(after)};
+  if (item.start < then.start) {
+    std::optional<Range> left = moved({item.start, then.start});
+    if (!left || left->end != word.start) return whole;
+    out.start = left->start;
+  }
+  if (end > then.end()) {
+    std::optional<Range> right = moved({then.end(), end});
+    if (!right || right->start != word.end()) return whole;
+    out.end = right->end;
+  }
+  return out;
+}
+
+const cp_completion_state &Completion::publish() {
+  cp_completion_state next{};
+  next.open = open_;
+  next.by_hand = by_hand_;
+  next.loading = request_ != 0;
+  next.strip = open_ && strip_;
+  next.count = count();
+  next.selected = selected_;
+  if (open_) {
+    next.start = word_.start;
+    next.end = word_.end();
+  }
+  next.version = state_.version;
+  next.request = request_;
+  next.request_delay = request_ != 0 && reason_ == kTyping ? kTypingDelayMillis : 0;
+  // The request comes after the version, and is nothing to draw.
+  bool moved = std::memcmp(&next, &state_, offsetof(cp_completion_state, version)) != 0;
+  if (moved || (count() > 0 && rows_changed_)) next.version++;
+  rows_changed_ = false;
+  state_ = next;
+  return state_;
+}
+
+}  // namespace codepad

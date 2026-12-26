@@ -32,7 +32,7 @@ final class CompletionMatchTests: XCTestCase {
       // Only the last capital of a run starts a word.
       ("ml", "XMLHttp", .none, []),
       ("v2", "parseV2", .wordStarts, [5, 6]),
-      // A digit after a letter starts a word, and so does a capital after a digit.
+      // A digit after a letter starts a word, and so does a capital after a digit when a lowercase letter follows.
       ("b6e", "base64Encode", .wordStarts, [0, 4, 6]),
       ("cnl", "console", .letters, [0, 2, 5]),
       // The l inside "value" starts no word, the one of "listen" does.
