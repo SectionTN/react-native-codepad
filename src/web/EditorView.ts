@@ -99,6 +99,7 @@ export const DEFAULT_OPTIONS: ViewOptions = {
 
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 const SNAPSHOT_INFO_INTS = 7;
+const CARET_WIDTH = 2;
 // How long an animated scrollToLine runs, as ScrollController.kt.
 const LINE_SCROLL_MS = 250;
 const INT32_MAX = 2147483647;
@@ -301,7 +302,7 @@ export class EditorView {
     'position:absolute;left:0;top:0;z-index:1;pointer-events:none;',
   );
   private readonly caretEl = div(
-    'position:absolute;width:2px;z-index:1;pointer-events:none;display:none;animation:codepad-blink 1s steps(1) infinite;',
+    `position:absolute;width:${CARET_WIDTH}px;z-index:1;pointer-events:none;display:none;animation:codepad-blink 1s steps(1) infinite;`,
   );
   private inputting = false;
   private readonly mover = new CaretMover();
@@ -361,7 +362,8 @@ export class EditorView {
     this.gutter = div(
       'position:sticky;left:0;top:0;z-index:2;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;',
     );
-    this.textLayer = div('position:absolute;left:0;top:0;width:100%;height:100%;');
+    // Clipped sideways, so only a line too wide brings a scrollbar and never a placeholder or the caret at the edge.
+    this.textLayer = div('position:absolute;left:0;top:0;width:100%;height:100%;overflow-x:clip;');
     this.activeLine = div('position:absolute;left:0;right:0;display:none;');
     this.placeholderEl = div('position:absolute;white-space:pre;display:none;pointer-events:none;');
     this.textLayer.append(
@@ -1085,7 +1087,11 @@ export class EditorView {
     );
     if (caret && this.input.focused) {
       put(this.caretEl, 'display', 'block');
-      put(this.caretEl, 'left', `${caret.x + rootBox.left - box.left}px`);
+      put(
+        this.caretEl,
+        'left',
+        `${Math.min(caret.x + rootBox.left - box.left, this.contentWidth - CARET_WIDTH)}px`,
+      );
       put(this.caretEl, 'top', `${caret.y + rootBox.top - box.top}px`);
       put(this.caretEl, 'height', `${caret.height}px`);
       put(this.caretEl, 'background', this.css.cursor);
@@ -2047,7 +2053,6 @@ export class EditorView {
     // With scrolling off the text gives the height, plus the room of a sideways scrollbar that takes space.
     this.scroller.style.position = o.scrollEnabled ? 'absolute' : 'relative';
     this.scroller.style.overflowY = o.scrollEnabled ? 'auto' : 'hidden';
-    this.scroller.style.overflowX = o.softWrap ? 'hidden' : 'auto';
     Object.assign(this.gutter.style, {
       background: this.css.gutterBackground,
       color: this.css.gutterForeground,
@@ -2316,6 +2321,9 @@ export class EditorView {
     this.contentHeight = height;
     // Relative while every line fits, so an editor that gets narrower shows no scrollbar before its next draw.
     put(this.content, 'width', layout.maxScrollX > 0 ? `${width}px` : '100%');
+    // WebKit leaves a scrollbar that auto brings out of the height the text gives, so a line too wide asks for it.
+    const sideways = !this.o.scrollEnabled && layout.maxScrollX > 0 ? 'scroll' : 'auto';
+    put(this.scroller, 'overflow-x', this.o.softWrap ? 'hidden' : sideways);
     put(this.content, 'height', `${height}px`);
     put(this.gutter, 'width', `${layout.insetLeft + layout.gutterWidth}px`);
     put(this.gutter, 'height', `${height}px`);
