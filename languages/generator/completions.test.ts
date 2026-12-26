@@ -283,6 +283,33 @@ test('a name is found through the nodes that wrap it, also when they hold each o
   assert.deepEqual(completionLines('(name) @variable', g), ['names\tentity\tidentifier\tpart']);
 });
 
+test('the order of the captures in the query changes nothing', () => {
+  const g = grammar({
+    outer: sym('sum'),
+    sum: seq(sym('_expr'), sym('size')),
+    size: pat('[0-9]+'),
+    group: sym('wrapper'),
+    wrapper: sym('_paren'),
+    _expr: choice(sym('identifier'), seq(sym('_expr'), str('+'), sym('_expr')), sym('_paren')),
+    _paren: seq(str('('), sym('_expr'), str(')')),
+    identifier: pat('[a-z]+'),
+    first: seq(str('<'), sym('word'), str('>')),
+    second: seq(str('<'), sym('other'), str('>')),
+    word: sym('_word'),
+    other: sym('_other'),
+    _word: choice(pat('[a-z$]+'), sym('_other')),
+    _other: choice(pat('[0-9]+'), sym('_word')),
+  });
+  const both = (a: string, b: string, lines: string[]) => {
+    assert.deepEqual(completionLines(`(${a}) @variable (${b}) @variable`, g), lines);
+    assert.deepEqual(completionLines(`(${b}) @variable (${a}) @variable`, g), lines);
+  };
+  assert.deepEqual(completionLines('(group) @variable', g), ['names\tidentifier']);
+  both('outer', 'group', ['names\tidentifier']);
+  assert.deepEqual(completionLines('(second) @variable', g), ['names\tother', 'signs\t$']);
+  both('first', 'second', ['names\tother\tword', 'signs\t$']);
+});
+
 // Otherwise a call would list the names of everything its arguments can hold.
 test('a node with several nodes inside is no wrapper', () => {
   const g = grammar({

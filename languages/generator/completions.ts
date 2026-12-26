@@ -130,9 +130,9 @@ class Reading {
   // The rules whose node can have no child.
   private readonly childless = new Set<string>();
   private readonly patterns = new Map<string, RegExp[]>();
-  // What hidden rules wrap, null while one is being read.
+  // What hidden rules wrap, null while one is being read. A rule read inside another may miss a part, so each reading starts empty.
   private readonly wraps = new Map<string, string[] | null>();
-  // The expressions of hidden rules, null while one is being read.
+  // The expressions of hidden rules, in the same way.
   private readonly sources = new Map<string, string | null>();
   // The tokens only the scanner reads.
   private readonly scanned = new Set<string>();
@@ -240,7 +240,7 @@ class Reading {
       seen.add(name);
       if (!name.startsWith('keyword_') && this.readsNames(name)) found.add(name);
       for (const body of this.bodies(name))
-        for (const inner of (body && this.wrapped(body)) ?? []) enter(inner);
+        for (const inner of body ? this.wrappedBy(body) : []) enter(inner);
     };
     const visit = (rule: Rule | null | undefined): void => {
       if (!rule) return;
@@ -258,6 +258,11 @@ class Reading {
     };
     for (const body of this.bodies(type)) visit(body);
     return [...found];
+  }
+
+  private wrappedBy(body: Rule): string[] {
+    this.wraps.clear();
+    return this.wrapped(body) ?? [];
   }
 
   // The types the node inside a rule can have, none when it holds text only, or null when it holds nodes of several types.
@@ -302,7 +307,7 @@ class Reading {
     if (known) return known;
     const found = this.bodies(type)
       .filter((body) => this.isLeaf(body))
-      .map((body) => compile(body && this.source(body)))
+      .map((body) => body && this.pattern(body))
       .filter((pattern) => pattern?.test('ab')) as RegExp[];
     this.patterns.set(type, found);
     return found;
@@ -319,6 +324,11 @@ class Reading {
     return (
       this.readsNames(type) && this.namePatterns(type).every((pattern) => pattern.test(`a${sign}b`))
     );
+  }
+
+  private pattern(rule: Rule): RegExp | null {
+    this.sources.clear();
+    return compile(this.source(rule));
   }
 
   // The regular expression of a rule, or null when a part of it is a node, a token of the scanner or the rule itself.
@@ -394,7 +404,7 @@ class Reading {
 
   // True when a rule spells this text and not any other word in its place, as [a-z]+ does.
   private reads(rule: Rule, text: string): boolean {
-    const pattern = compile(this.source(rule));
+    const pattern = this.pattern(rule);
     const other = text.replace(/\p{ID_Continue}.*\p{ID_Continue}/su, 'ab');
     return !!pattern?.test(text) && !pattern.test(other);
   }

@@ -175,10 +175,12 @@ function completionsOf(
   own: OwnCompletions,
 ): string[] {
   const lines = completionLines(highlights, grammar);
+  // The signs an author gives can make a built-in a word, and never take one away.
+  const more = own.signs ? completionLines(highlights, grammar, { signs: own.signs }) : [];
   const found = (name: string) => lines.filter((line) => line.startsWith(`${name}\t`));
   const words = own.words
     ? [...new Set(own.words)].sort()
-    : lines.filter((line) => !line.includes('\t'));
+    : [...new Set([...lines, ...more])].filter((line) => !line.includes('\t')).sort();
   const names = own.names?.length ? [['names', ...own.names].join('\t')] : [];
   const signs = own.signs ? [`signs\t${own.signs}`] : [];
   return [

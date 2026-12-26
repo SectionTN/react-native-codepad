@@ -425,6 +425,23 @@ test('the signs of an author leave the generated words alone', () => {
   assert.equal(completions('signs\t$\n', dashed), `${words}signs\t$\n`);
 });
 
+// With key read by the scanner, only the author can say that a word holds a dash.
+test('the signs of an author bring the built-ins that need them', () => {
+  const scanned = (dir: string) => {
+    const file = path.join(dir, 'src/grammar.json');
+    const { key: _, ...rules } = json(dir, 'src/grammar.json').rules;
+    writeFileSync(file, JSON.stringify({ rules }));
+    const query = '\n((key) @function.builtin (#eq? @function.builtin "my-word"))\n';
+    const highlights = path.join(dir, 'queries/highlights.scm');
+    writeFileSync(highlights, readFileSync(highlights, 'utf8') + query);
+  };
+  assert.equal(completions(undefined, scanned), 'begin\nend\nfalse\ntrue\nnames\tkey\n');
+  assert.equal(
+    completions('signs\t-\n', scanned),
+    'begin\nend\nfalse\nmy-word\ntrue\nnames\tkey\nsigns\t-\n',
+  );
+});
+
 test('names or signs with nothing after the tab means none', () => {
   assert.equal(completions('names\t\nsigns\t\n'), 'begin\nend\nfalse\ntrue\n');
 });
