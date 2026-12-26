@@ -224,8 +224,9 @@ export class Completions {
     };
   }
 
-  // items and text as cp_completion_answer lays them out. False when nobody waits for id or they are malformed.
+  // As cp_completion_answer takes them. False when nobody waits for id, they are malformed or the editor is closed.
   answer(id: number, items: number[], text: string, incomplete: boolean): boolean {
+    if (!this.core.isOpen) return false;
     const ptr = this.heap.ints32(items.length);
     const units = this.heap.units(text);
     this.m.HEAP32.set(items, ptr >> 2);

@@ -29,6 +29,12 @@ struct EditSpan {
   std::optional<cp_decoration> map(const cp_decoration &d) const;
 };
 
+// The units [start, end) of a text.
+struct OffsetRange {
+  int32_t start;
+  int32_t end;
+};
+
 // The app's decorations in current document coordinates, kept through every edit. version moves on every change.
 class Decorations {
  public:
@@ -43,12 +49,12 @@ class Decorations {
   // False when the edits since then are no longer known, which keeps the current set.
   bool set(const cp_decoration *items, uint32_t count, int32_t revision, const Document &doc);
 
-  // The latest edits, oldest first.
-  const std::deque<EditSpan> &edits() const { return edits_; }
-  // True when edits holds every edit since an older revision.
+  // True when the log still holds every edit since an older revision.
   bool knows(int32_t revision) const {
     return revision >= floor_ && !edits_.empty() && edits_.front().revision <= revision + 1;
   }
+  // The range after the edits since a revision that knows holds for, or none when one of them changed its text.
+  std::optional<OffsetRange> moved(OffsetRange range, int32_t revision) const;
 
  private:
   void replace(std::vector<cp_decoration> items);

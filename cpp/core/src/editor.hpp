@@ -51,7 +51,7 @@ class Editor {
   void set_text(std::u16string_view text, bool keep_history);
   void insert(std::u16string_view text, int32_t origin);
   // Input edits as one undo step. They are in order, do not overlap, and count offsets in the text before all of them.
-  void apply(const std::vector<TextEdit> &edits);
+  void apply(std::vector<TextEdit> edits);
   // One code point at a time, through auto close and auto indent. A text with one line break indents the new line from
   // the grammar, one with several keeps the indents it comes with.
   void type(std::u16string_view text);
@@ -146,6 +146,8 @@ class Editor {
   std::optional<SearchSession> search_;
   std::shared_ptr<Engine> engine_;
   uint64_t epoch_ = 0;
+  // Counts the times setText, undo or redo put another text in place.
+  uint32_t replaced_ = 0;
   // The next change belongs to the undo group of the one before it.
   bool joins_last_ = false;
   cp_indent_stats indent_stats_{};

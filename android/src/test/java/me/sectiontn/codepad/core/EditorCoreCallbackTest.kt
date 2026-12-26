@@ -55,6 +55,67 @@ class EditorCoreCallbackTest {
     core.close()
   }
 
+  // "x\nco" with a suggestion that puts console over co and A over the x, and what the listener does to the first change.
+  private fun accept(listen: (EditorCore) -> Unit): EditorCore {
+    val core = EditorCore("x\nc")
+    core.completions.configure(CompletionConfig(enabled = true, provider = true))
+    core.setSelection(3, 3)
+    core.typeText("o")
+    val request = core.completions.sync(0L, CompletionFlags.TYPED).request
+    core.completions.answer(request, intArrayOf(7, -1, -1, -1, -1, 0, 0, -1, -1, 1, 0, 1, 1), "consoleA", incomplete = false)
+    // Something of its own to undo for a listener that does.
+    core.replace(1, 1, "y")
+    var first = true
+    core.onChange = { _, _ ->
+      if (first) {
+        first = false
+        listen(core)
+      }
+    }
+    assertEquals(true, core.completions.accept())
+    return core
+  }
+
+  // The edits of one accept that were still to do kept offsets from before the listener's edit.
+  @Test
+  fun anEditFromAChangeListenerMovesTheRestOfAnAccept() {
+    val core = accept { it.replace(0, 0, "Q\n") }
+    assertEquals("Q\nAy\nconsole", core.document.text())
+    assertEquals(Selection(12, 12), core.selection)
+    core.undo()
+    assertEquals("xy\nco", core.document.text())
+    core.close()
+  }
+
+  @Test
+  fun anExtraEditGoesWhenAChangeListenerTookItsText() {
+    val core = accept { it.replace(0, 1, "zz") }
+    assertEquals("zzy\nconsole", core.document.text())
+    core.close()
+  }
+
+  @Test
+  fun theRestOfAnAcceptGoesWhenAChangeListenerReplacesTheText() {
+    val core = accept { it.setText("new") }
+    assertEquals("new", core.document.text())
+    core.close()
+  }
+
+  @Test
+  fun theRestOfAnAcceptGoesWhenAChangeListenerUndoes() {
+    val core = accept { it.undo() }
+    assertEquals("x\nconsole", core.document.text())
+    core.close()
+  }
+
+  // A provider can reply once the editor is gone.
+  @Test
+  fun anAnswerAfterCloseIsRefused() {
+    val core = EditorCore("")
+    core.close()
+    assertEquals(false, core.completions.answer(1, IntArray(0), "", incomplete = false))
+  }
+
   // A listener that edits again must not change what the outer edit returns.
   @Test
   fun aNestedEditInAListenerLeavesTheOuterChange() {

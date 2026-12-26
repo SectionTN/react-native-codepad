@@ -124,6 +124,20 @@ void Decorations::edited(const Change &change, const Document &doc) {
   replace(std::move(mapped));
 }
 
+std::optional<OffsetRange> Decorations::moved(OffsetRange range, int32_t revision) const {
+  for (const EditSpan &edit : edits_) {
+    if (edit.revision <= revision) continue;
+    if (edit.old_end <= range.start) {
+      int32_t delta = edit.new_length - (edit.old_end - edit.start);
+      range.start += delta;
+      range.end += delta;
+    } else if (edit.start < range.end) {
+      return std::nullopt;
+    }
+  }
+  return range;
+}
+
 void Decorations::reset(int32_t floor) {
   if (!items_.empty()) replace({});
   edits_.clear();

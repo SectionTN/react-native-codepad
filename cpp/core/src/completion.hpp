@@ -11,6 +11,7 @@
 
 #include "codepad.h"
 #include "completion_match.hpp"
+#include "decorations.hpp"
 #include "document.hpp"
 #include "undo.hpp"
 
@@ -120,10 +121,7 @@ class Completion {
     int32_t revision = 0;
     int32_t length = 0;
   };
-  struct Range {
-    int32_t start;
-    int32_t end;
-  };
+  using Range = OffsetRange;
 
   // What a keyboard typed. Over a selection only its last unit, since only a caret behind that one counts.
   struct Typed {
