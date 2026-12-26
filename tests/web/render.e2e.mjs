@@ -4043,13 +4043,16 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
-    test('with scrollEnabled false a sideways scrollbar that takes space covers no line', async () => {
-      const { page, errors } = await open();
-      // Scrollbars that take space, as in Chrome on Windows and Linux.
-      await page.addStyleTag({
+    // Scrollbars that take 15 px, as in Chrome on Windows and Linux.
+    const wideScrollbars = (page) =>
+      page.addStyleTag({
         content:
           '::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }',
       });
+
+    test('with scrollEnabled false a sideways scrollbar that takes space covers no line', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
       await narrowEditor(page, `short\n${'a'.repeat(88)}`, { scrollEnabled: false });
       const sizes = () =>
         page.evaluate(async () => {
@@ -4070,6 +4073,177 @@ for (const engine of [chromium, webkit]) {
         v.apply(() => v.core.setText('short\nshort'));
       });
       assert.deepEqual(await sizes(), { shown: 0, bar: 0 });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    // The box react-native-web gives a View, for host c.
+    const VIEW =
+      'display:flex;flex-direction:column;box-sizing:border-box;position:relative;flex-shrink:0;min-height:0;min-width:0;width:346px;';
+
+    test('an app that gives the editor its reported height can click the last line over a sideways scrollbar', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
+      const long = 'a'.repeat(88);
+      for (const text of [long, `one\n${long}`]) {
+        const at = await page.evaluate(
+          async ([css, text]) => {
+            const { EditorView, frames, loadCore } = window.codepad;
+            const host = document.getElementById('c');
+            host.style.cssText = `${css}height:120px`;
+            const v = new EditorView(host, await loadCore(), text);
+            window.views = { c: v };
+            window.heights = [];
+            v.setOptions({
+              scrollEnabled: false,
+              onContentSize: (_w, h) => {
+                window.heights.push(h);
+                host.style.height = `${Math.ceil(h)}px`;
+              },
+            });
+            await frames(10);
+            const r = [...host.querySelectorAll('[data-line]')].at(-1).getBoundingClientRect();
+            return { x: r.left + 40, y: r.top + r.height / 2 };
+          },
+          [VIEW, text],
+        );
+        await page.mouse.click(at.x, at.y);
+        const out = await page.evaluate(async () => {
+          const v = window.views.c;
+          const { frames } = window.codepad;
+          const host = document.getElementById('c');
+          await frames(3);
+          const wide = { focused: v.focused, height: host.offsetHeight - v.layout.contentHeight };
+          v.apply(() => v.core.setText('one\ntwo'));
+          await frames(20);
+          const short = host.offsetHeight - v.layout.contentHeight;
+          v.destroy();
+          return { ...wide, short, reports: window.heights.length };
+        });
+        assert.deepEqual(
+          out,
+          { focused: true, height: 15, short: 0, reports: 2 },
+          text.slice(0, 5),
+        );
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('an editor that gets narrower with room for its lines shows no scrollbar in any frame', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
+      const out = await page.evaluate(async () => {
+        const { EditorView, frames, loadCore } = window.codepad;
+        const core = await loadCore();
+        const painted = () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => {
+              const c = new MessageChannel();
+              c.port1.onmessage = r;
+              c.port2.postMessage(0);
+            }),
+          );
+        const extras = {
+          'the caret line': () => {},
+          'a line background': (v) =>
+            v.setDecorations([{ kind: 'lineBackground', line: 1, color: 'red' }], -1),
+          'a touch handle': (v) => {
+            v.focus();
+            v.touchMode = true;
+            v.showInsertion();
+          },
+        };
+        const out = {};
+        for (const [name, add] of Object.entries(extras)) {
+          const host = document.createElement('div');
+          host.style.width = '500px';
+          const below = document.createElement('div');
+          below.textContent = 'below';
+          document.body.append(host, below);
+          const v = new EditorView(host, core, 'short\nlines\nonly');
+          v.setOptions({ scrollEnabled: false });
+          add(v);
+          await frames(4);
+          const top = below.getBoundingClientRect().top;
+          await painted();
+          host.style.width = '460px';
+          const seen = [];
+          for (let i = 0; i < 3; i++) {
+            await painted();
+            const s = v.scroller;
+            seen.push(below.getBoundingClientRect().top - top, s.offsetHeight - s.clientHeight);
+          }
+          const wide = (query) => host.querySelector(query)?.offsetWidth ?? 0;
+          const background = wide('[data-line-background]');
+          out[name] = [
+            seen.join(),
+            wide('[data-active-line]'),
+            background && background + v.layout.textAreaLeft,
+            wide('[data-handle="insertion"]'),
+          ];
+          v.destroy();
+          host.remove();
+          below.remove();
+        }
+        return out;
+      });
+      const still = '0,0,0,0,0,0';
+      assert.deepEqual(out, {
+        'the caret line': [still, 460, 0, 0],
+        'a line background': [still, 460, 460, 0],
+        'a touch handle': [still, 460, 0, 44],
+      });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a height limit on the host keeps the sideways scrollbar in view with scrolling off', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
+      const text = ['a'.repeat(88), ...Array.from({ length: 9 }, () => 'b')].join('\n');
+      await editor(page, 'c', text, { scrollEnabled: false });
+      const out = await page.evaluate(
+        async ([css]) => {
+          const v = window.views.c;
+          document.getElementById('c').style.cssText = `${css}max-height:100px`;
+          await window.codepad.frames(4);
+          const s = v.scroller;
+          return [
+            v.root.offsetHeight,
+            s.getBoundingClientRect().bottom - v.root.getBoundingClientRect().bottom,
+            s.offsetHeight - s.clientHeight,
+          ];
+        },
+        [VIEW],
+      );
+      assert.deepEqual(out, [100, 0, 15]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a line height set while the editor is hidden keeps the width of a longer line out of view', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, {});
+      const [before, after, wanted] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        const host = document.getElementById('c');
+        v.scroller.scrollTop = 60 * v.rowHeight;
+        await frames(3);
+        const before = v.layout.contentWidth;
+        host.style.display = 'none';
+        await frames(3);
+        v.setOptions({ lineHeight: 2 });
+        await frames(3);
+        host.style.display = '';
+        await frames(5);
+        const after = [v.layout.contentWidth, v.baseline];
+        v.measureFont();
+        return [before, after, v.baseline];
+      });
+      assert.deepEqual(after, [before, wanted]);
       assert.deepEqual(errors, []);
       await page.close();
     });
