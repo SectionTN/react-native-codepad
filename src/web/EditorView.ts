@@ -350,7 +350,7 @@ export class EditorView {
     this.search = new SearchController(this.core, () => this.invalidate());
     this.layout = new Layout(this.core);
     this.root = div('position:relative;overflow:hidden;width:100%;height:100%;direction:ltr;');
-    this.scroller = div('position:absolute;inset:0;overflow:auto;');
+    this.scroller = div('position:absolute;inset:0;max-height:100%;overflow:auto;');
     this.scroller.dataset.scroller = '';
     this.content = div('position:relative;');
     // Safari selects a line number and opens its own callout on a long press without these.
@@ -476,12 +476,12 @@ export class EditorView {
     if (this.destroyed) return;
     const before = this.o;
     this.o = { ...this.o, ...next };
-    const metrics =
+    const sizes =
       before.fontFamily !== this.o.fontFamily ||
       before.fontSize !== this.o.fontSize ||
-      before.lineHeight !== this.o.lineHeight ||
       before.tabSize !== this.o.tabSize ||
       before.softWrap !== this.o.softWrap;
+    const metrics = sizes || before.lineHeight !== this.o.lineHeight;
     const looks =
       metrics ||
       before.theme !== this.o.theme ||
@@ -518,8 +518,9 @@ export class EditorView {
       };
     }
     if (looks) this.applyOptions(metrics);
-    // Bold or italic tokens change widths and wrapped rows in a font that is not monospace.
-    if (!metrics && before.theme !== this.o.theme) this.dropLines();
+    // A line height alone changes no width and no wrapped row. Bold or italic tokens can, in a font that is not monospace.
+    if (sizes) this.relayout();
+    else if (metrics || before.theme !== this.o.theme) this.dropLines();
     this.invalidate();
   }
 
@@ -2045,8 +2046,10 @@ export class EditorView {
       fontSize: `${o.fontSize}px`,
       lineHeight: `${this.rowHeight}px`,
       tabSize: String(o.tabSize),
-      height: o.scrollEnabled ? '100%' : this.root.style.height,
+      height: o.scrollEnabled ? '100%' : 'auto',
     });
+    // With scrolling off the text gives the height, plus the room of a sideways scrollbar that takes space.
+    this.scroller.style.position = o.scrollEnabled ? 'absolute' : 'relative';
     this.scroller.style.overflowY = o.scrollEnabled ? 'auto' : 'hidden';
     this.scroller.style.overflowX = o.softWrap ? 'hidden' : 'auto';
     Object.assign(this.gutter.style, {
@@ -2060,7 +2063,6 @@ export class EditorView {
       this.measureFont();
       this.layout.rowHeight = this.rowHeight;
       this.layout.wrap = o.softWrap;
-      this.relayout();
     }
   }
 
@@ -2320,7 +2322,6 @@ export class EditorView {
     put(this.content, 'height', `${height}px`);
     put(this.gutter, 'width', `${layout.insetLeft + layout.gutterWidth}px`);
     put(this.gutter, 'height', `${height}px`);
-    if (!this.o.scrollEnabled) this.root.style.height = `${height}px`;
     const visible = new Set<number>();
     for (let line = frame.first; line <= frame.last; line++) {
       const entry = this.cache.get(line);

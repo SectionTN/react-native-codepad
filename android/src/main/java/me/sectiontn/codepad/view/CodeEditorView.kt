@@ -327,8 +327,11 @@ class CodeEditorView(context: Context) : View(context) {
     lineHeight = lineHeightMultiplier
     // React Native's font manager answers a name it does not know with the system default.
     val typeface = family?.let { typefaceResolver?.invoke(it) }?.takeUnless { it === Typeface.DEFAULT }
+    val oldTypeface = paint.typeface
+    val oldSize = paint.textSize
     applyFont(typeface ?: Typeface.MONOSPACE, sizeDp)
-    relayout()
+    // A line height alone changes no width and no wrapped row.
+    relayout(keepsSizes = paint.typeface == oldTypeface && paint.textSize == oldSize)
   }
 
   fun setLineNumbers(enabled: Boolean) {
@@ -811,12 +814,12 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   /** Width, wrap, font, gutter or inset changes drop every layout and keep the top visible line in place. */
-  private fun relayout() {
+  private fun relayout(keepsSizes: Boolean = false) {
     anchorDirty = true
     val anchor = viewport.anchor()
     viewport.rowHeight = rowMetrics().rowHeight
     cache.clear()
-    viewport.resetRows()
+    if (!keepsSizes) viewport.resetRows()
     updateGutter()
     viewport.restore(anchor)
     // The visible lines take their rows again right away, so the scroll range is right before the draw.
@@ -1506,8 +1509,11 @@ class CodeEditorView(context: Context) : View(context) {
       drawFrame = f
       if (prepare(f, m)) moved = true
     }
-    // A move the measure call made reaches the scroll listener at the end of this draw.
-    if (moved) scrollDirty = true
+    // A move the measure call made reaches the scroll listener and the keyboard at the end of this draw.
+    if (moved) {
+      scrollDirty = true
+      anchorDirty = true
+    }
     val firstLine = f.first
     val lastBound = f.last
     val caretLine = f.caretLine
