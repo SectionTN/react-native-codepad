@@ -50,7 +50,7 @@ These methods behave like the keyboard, for a key row built in JavaScript. Their
 | Method | Returns | Notes |
 | --- | --- | --- |
 | `moveCaret(direction, opts?)` | `Promise<void>` | Moves the caret in a `CaretDirection` from the [key table](/guides/hardware-keyboard/#the-same-table-from-javascript). `opts.select` extends the selection. It also works when `readOnly` is on. |
-| `typeText(text)` | `Promise<void>` | Types the text as the keyboard would. Brackets close on their own, and a newline keeps the indentation. |
+| `typeText(text)` | `Promise<void>` | Types the text as the keyboard would. Brackets close on their own, and a newline indents like Enter. Text with more than one newline copies the indentation of the line before each one. |
 | `deleteBackward()` | `Promise<void>` | Works like Backspace. It deletes the selection when there is one. Otherwise it deletes one character, or an empty pair of brackets at once. An emoji or an accented letter counts as one character. |
 | `deleteForward()` | `Promise<void>` | Works like the Delete key. |
 

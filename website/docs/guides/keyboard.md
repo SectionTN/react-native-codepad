@@ -149,7 +149,7 @@ If you build the key row with a React Native `ScrollView`, set `keyboardShouldPe
 
 Read `canUndo()` and `canRedo()` in `onChange` to turn the Undo and Redo keys on and off.
 
-`typeText()` and `deleteBackward()` behave like the keyboard. Brackets close on their own, Enter keeps the indentation, typing groups into one undo step, and `onChange` reports the origin `input`. They do nothing when `readOnly` is on. `insertText()` inserts the text exactly as given. The example's key row is in the repository under `example/src/chrome/KeyRow.ios.tsx` and `KeyRow.android.tsx`, and `BottomBar.tsx` next to them pins it to the keyboard.
+`typeText()` and `deleteBackward()` behave like the keyboard. Brackets close on their own, Enter indents the new line, typing groups into one undo step, and `onChange` reports the origin `input`. They do nothing when `readOnly` is on. `insertText()` inserts the text exactly as given. The example's key row is in the repository under `example/src/chrome/KeyRow.ios.tsx` and `KeyRow.android.tsx`, and `BottomBar.tsx` next to them pins it to the keyboard.
 
 ## Suggestions and focus
 

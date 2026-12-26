@@ -22,6 +22,8 @@ my-grammar/
   queries/
     highlights.scm
     injections.scm      optional
+    indents.scm         optional
+    indent-triggers.txt optional
 ```
 
 A scanner must be written in C, and every file it includes, directly or through a header, must be inside `src/`.
@@ -49,7 +51,8 @@ The command stops with a message, and doesn't write anything, when:
 - the id doesn't start with a lowercase letter, or holds anything other than lowercase letters, digits and underscores
 - the id is a Kotlin or Java keyword, or the id of a language CodePad ships
 - the grammar has the name of a language CodePad ships, as a fork of one does (rename it in `grammar.js` and generate again)
-- a query uses a predicate the editor can't run, or starts with an `; inherits:` line
+- the highlights or injections query uses a predicate the editor can't run, or starts with an `; inherits:` line
+- a line of `indent-triggers.txt` isn't in the format it needs
 - the parser comes from a tree-sitter version the editor can't load (generate it again with tree-sitter 0.26)
 - the scanner is C++ (`scanner.cc`), or a file in `src/` includes one from outside it
 - the output folder exists and the command didn't write it
@@ -84,8 +87,38 @@ Pass the id to the editor:
 
 Each capture in `highlights.scm` takes the theme style of the same name, so `@keyword` paints in `keyword` and `@string.special` falls back to `string`. The [themes guide](/guides/themes/) lists the keys.
 
-The editor runs `eq?`, `match?` and `contains?` with their `not-` and `any-` forms. It also runs `any-of?`, `has-parent?` and `has-ancestor?` with their `not-` forms. `lua-match?` and `vim-match?` patterns are converted to `match?`.
+The editor runs `eq?`, `match?` and `contains?` with their `not-` and `any-` forms. It also runs `any-of?`, `kind-eq?`, `has-parent?` and `has-ancestor?` with their `not-` forms. `lua-match?` and `vim-match?` patterns are converted to `match?`.
 
 A highlights query that references a node the grammar doesn't have makes the whole language fall back to plain text. Check each query against a sample file with `tree-sitter query queries/highlights.scm sample.mylang` before you build.
 
 `injections.scm` can mark code inside your language as another installed language. Your language also shows up inside other languages: with the id `bash`, `graphql` or `cpp`, for example, it highlights the matching code blocks in Markdown.
+
+## Indentation
+
+With an `indents.scm`, Enter indents a new line by the blocks around it, and a line moves back when you type the word that closes its block. The file uses the captures of [nvim-treesitter's indent queries](https://github.com/nvim-treesitter/nvim-treesitter/blob/main/CONTRIBUTING.md#indents). For a language whose blocks start with `begin` and stop with `end`:
+
+```scheme title="queries/indents.scm"
+(block) @indent.begin
+
+(block
+  "end" @indent.branch @indent.end)
+```
+
+`@indent.branch` moves the line that starts with that word back one level. `@indent.end` marks where the block stops. A word with `@indent.end` alone stays where it is.
+
+The grammar needs one node for each block, from the word that opens it to the word that closes it. Without block nodes, the editor can't tell how deep a line is.
+
+The command reads the closing words from `src/grammar.json`, so generate the parser first. It also reads which word closes which, because a block you're still typing has no end yet.
+
+If your scanner reads the keywords, `src/grammar.json` doesn't contain them, and you list them yourself. Each line holds columns split by a tab:
+
+```text title="queries/indent-triggers.txt"
+end	i
+else	i
+block_open	oi	end
+```
+
+- A word that closes or continues a block, then `i` if the language ignores its case.
+- The node type of the word that opens a block, then `o` (or `oi` to ignore case), then the text that closes the block.
+
+If the command can't use your `indents.scm`, it prints a warning and builds the package without indentation. Enter then keeps the indentation of the line before.

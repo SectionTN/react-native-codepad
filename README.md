@@ -16,7 +16,7 @@ A native code editor for React Native. It runs one C++ core on Android, iOS and 
 ## Features
 
 - Tree-sitter highlighting with one npm package per language, nineteen to pick from
-- Selection handles, the edit menu, undo and redo, auto indent and auto closing brackets
+- Selection handles, the edit menu, undo and redo, indentation from each language's grammar and auto closing brackets
 - Find and replace with literal or regular expression queries and every match painted
 - Hardware keyboards, a toolbar API and three themes that set a color for each kind of code, such as `keyword` or `string`
 - An editor that follows the keyboard animation frame by frame
@@ -84,7 +84,7 @@ export function Screen() {
 | `placeholder` | `string` | undefined | Text drawn while the document is empty. |
 | `readOnly` | `boolean` | `false` | Hides the keyboard and refuses edits. Selection and copy keep working. |
 | `autoCloseBrackets` | `boolean` | `true` | Closes pairs as you type and skips over a closer you type yourself. |
-| `autoIndent` | `boolean` | `true` | A newline keeps the line's indentation and adds a level inside an open bracket. |
+| `autoIndent` | `boolean` | `true` | Indents a new line the way its language does, and moves a line back when you type what closes its block, such as `}`, `end` or `else:`. |
 | `insertSpaces` | `boolean` | `true` | Indents with spaces. Off indents with tabs. |
 | `tabSize` | `number` | `4` | The width of one indentation level. |
 | `suggestions` | `Suggestions` | `'off'` | `'on'` allows autocorrect. `'forceOff'` also makes most Android keyboards type each letter straight in, without an underlined word in progress. |
