@@ -78,6 +78,21 @@ internal object CoreNative {
     out: IntArray, text: CharArray, textLength: IntArray,
   ): Int
 
+  @JvmStatic external fun completionConfigure(
+    editor: Long, enabled: Boolean, builtIn: Boolean, provider: Boolean, minLength: Int, signs: String,
+  )
+  @JvmStatic external fun completionSync(editor: Long, snapshot: Long, flags: Int, out: IntArray)
+  @JvmStatic external fun completionShow(editor: Long, snapshot: Long, flags: Int, out: IntArray)
+  @JvmStatic external fun completionHide(editor: Long)
+  @JvmStatic external fun completionSelect(editor: Long, index: Int)
+  @JvmStatic external fun completionKey(editor: Long, key: Int, flags: Int): Int
+  @JvmStatic external fun completionAccept(editor: Long, id: Int): Boolean
+  @JvmStatic external fun completionRows(
+    editor: Long, first: Int, count: Int, out: IntArray, text: CharArray, textLength: IntArray,
+  ): Int
+  @JvmStatic external fun completionRequest(editor: Long, id: Int, out: IntArray, language: LongArray): Boolean
+  @JvmStatic external fun completionAnswer(editor: Long, id: Int, items: IntArray, text: String, incomplete: Boolean): Boolean
+
   @JvmStatic external fun layoutNew(): Long
   @JvmStatic external fun layoutFree(layout: Long)
   @JvmStatic external fun editorAttachLayout(editor: Long, layout: Long)

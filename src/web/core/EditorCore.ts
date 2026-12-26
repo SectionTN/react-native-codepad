@@ -1,6 +1,7 @@
 import type { Decoration } from '../../types';
 import type { Span } from '../input/units';
-import { type CoreModule, type Heap, heapOf, withCString } from './module';
+import { Completions } from './Completions';
+import { type CoreModule, clampInt, type Heap, heapOf, withCString } from './module';
 
 export type Selection = { anchor: number; head: number };
 export type Position = { line: number; column: number };
@@ -66,6 +67,7 @@ const SEARCH_WORD = 4;
 export class EditorCore {
   readonly index: number;
   readonly handle: number;
+  readonly completions: Completions;
   private readonly heap: Heap;
   private payloads: Decoration[] = [];
   private cachedVersion = -1;
@@ -86,6 +88,7 @@ export class EditorCore {
     this.heap = heapOf(m);
     this.index = m._cpw_open(this.heap.units(text), text.length, BigInt(budgetMicros));
     this.handle = m._cpw_editor(this.index);
+    this.completions = new Completions(this);
     this.pushSettings();
   }
 
@@ -564,8 +567,4 @@ export class EditorCore {
 
 function clampUnsigned(n: number): number {
   return Math.min(Math.max(0, Math.trunc(n)), 0xffffffff);
-}
-
-function clampInt(n: number): number {
-  return Math.min(Math.max(Math.trunc(n), -0x80000000), 0x7fffffff);
 }

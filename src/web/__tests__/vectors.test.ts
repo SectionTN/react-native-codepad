@@ -10,11 +10,22 @@ import {
   webGrammars,
 } from '../../../tests/web/core';
 import type { Decoration } from '../../types';
+import {
+  CompletionFlags,
+  type CompletionKey,
+  type CompletionKeyResult,
+  type CompletionRequest,
+  type CompletionRow,
+  type CompletionState,
+} from '../core/Completions';
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
 
 type Json = Record<string, unknown>;
+
+// CP_COMPLETION_TEXT.
+const COMPLETION_TEXT = 10;
 
 const dir = builtCore('build/web-test', 'cpp/web/build.sh --test');
 const files = readdirSync(join(ROOT, 'tests/vectors'))
@@ -35,7 +46,8 @@ afterAll(() => {
 
 // Line for line port of tests/swift/VectorRunner.swift: the same ops, the same expect keys, the same messages.
 class VectorRunner {
-  private clock = 0;
+  // The module takes a clock below zero for no clock, so this one has room to be set back.
+  private clock = 1_000_000;
   private readonly core: EditorCore;
   private changes: WebChange[] = [];
   private lastResult: unknown = null;
@@ -43,10 +55,20 @@ class VectorRunner {
   private layoutView: Layout | null = null;
   private anchor: Anchor | null = null;
   private widthChanged = false;
+  // The flags the ops keep, the last state, the request the last op made and every id asked for so far.
+  private completionFlags = 0;
+  private completionState: CompletionState | null = null;
+  private asked: CompletionRequest | null = null;
+  private askedDelay = 0;
+  private askedIds: number[] = [];
+  private keyResult: CompletionKeyResult | null = null;
+  // The id of the row the press op put a finger on, and the version of the list before the op.
+  private pressedId = -1;
+  private versionBefore = 0;
 
   constructor(private readonly testCase: Json) {
     this.core = new EditorCore(m, (testCase.text as string | undefined) ?? '');
-    this.core.setClock(0);
+    this.core.setClock(this.clock);
   }
 
   private layout(op: Json): void {
@@ -77,6 +99,9 @@ class VectorRunner {
     ops.forEach((op, i) => {
       this.lastResult = null;
       this.lastError = null;
+      this.asked = null;
+      this.keyResult = null;
+      this.versionBefore = this.completionState?.version ?? 0;
       this.apply(op);
       this.changes.push(...this.core.takeChanges());
       if (op.expect) this.check(op.expect as Json, `after op ${i + 1} (${string(op, 'op')})`);
@@ -276,9 +301,116 @@ class VectorRunner {
       case 'resetRows':
         vp?.resetRows();
         break;
+      case 'completions':
+        core.completions.configure({
+          enabled: bool(op, 'enabled', true),
+          builtIn: bool(op, 'builtIn', false),
+          provider: bool(op, 'provider', false),
+          triggerCharacters: (op.signs as string | undefined) ?? '',
+          minLength: (op.minLength as number | undefined) ?? 2,
+        });
+        this.syncCompletions();
+        break;
+      case 'typed':
+        for (const c of string(op, 'text')) {
+          core.typeText(c);
+          this.syncCompletions(CompletionFlags.Typed);
+        }
+        break;
+      case 'compose':
+        this.compose(
+          int(op, 'start'),
+          int(op, 'end'),
+          string(op, 'text'),
+          bool(op, 'whole', false),
+        );
+        this.syncCompletions(CompletionFlags.Typed);
+        break;
+      case 'sync': {
+        this.keepCompletionFlags(op);
+        let flags = bool(op, 'typed', false) ? CompletionFlags.Typed : 0;
+        if (bool(op, 'suspended', false)) flags |= CompletionFlags.Suspended;
+        this.syncCompletions(flags);
+        break;
+      }
+      case 'show':
+        this.took(core.completions.show(0, this.completionFlags));
+        break;
+      case 'hide':
+        core.completions.hide();
+        this.syncCompletions();
+        break;
+      case 'select':
+        core.completions.select(int(op, 'row'));
+        this.syncCompletions();
+        break;
+      case 'key':
+        this.keyResult = core.completions.key(
+          string(op, 'key') as CompletionKey,
+          bool(op, 'onScreen', false) ? CompletionFlags.OnScreen : 0,
+        );
+        this.syncCompletions();
+        break;
+      // A finger goes down on a row. An accept with pressed is the same finger going up.
+      case 'press':
+        this.pressedId = this.rowId(int(op, 'row'));
+        break;
+      case 'accept': {
+        const id = op.row === undefined ? -1 : this.rowId(int(op, 'row'));
+        this.lastResult = core.completions.accept(bool(op, 'pressed', false) ? this.pressedId : id);
+        // The views accept as input.
+        this.syncCompletions(CompletionFlags.Typed);
+        break;
+      }
+      case 'answer': {
+        const { items, text } = packAnswer((op.items as Json[] | undefined) ?? []);
+        const id = this.askedIds.at((op.request as number | undefined) ?? -1) ?? 0;
+        this.lastResult = core.completions.answer(id, items, text, bool(op, 'incomplete', false));
+        this.syncCompletions();
+        break;
+      }
       default:
         throw new Error(`op not implemented: ${name}`);
     }
+  }
+
+  private rowId(row: number): number {
+    const [found] = this.core.completions.rows(row, 1);
+    if (!found) throw new Error(`no row ${row}`);
+    return found.id;
+  }
+
+  // The on-screen keyboard and the strip stay as the last sync op set them.
+  private keepCompletionFlags(op: Json): void {
+    this.completionFlags = bool(op, 'onScreen', false) ? CompletionFlags.OnScreen : 0;
+    if (bool(op, 'strip', false)) this.completionFlags |= CompletionFlags.Strip;
+  }
+
+  private syncCompletions(flags = 0): void {
+    this.took(this.core.completions.sync(0, this.completionFlags | flags));
+  }
+
+  // A request is made as soon as the state names it, with no delay.
+  private took(state: CompletionState): void {
+    this.completionState = state;
+    if (state.request === 0 || state.request === this.askedIds.at(-1)) return;
+    this.askedIds.push(state.request);
+    this.asked = this.core.completions.request(state.request);
+    this.askedDelay = state.requestDelay;
+  }
+
+  // What the keyboard sessions send for a composed word: only the part that differs, or the whole word as from Safari.
+  private compose(start: number, end: number, text: string, whole: boolean): void {
+    const old = this.core.text(start, end);
+    const shorter = whole ? 0 : Math.min(old.length, text.length);
+    let head = 0;
+    while (head < shorter && old[head] === text[head]) head++;
+    let tail = 0;
+    while (tail < shorter - head && old.at(-1 - tail) === text.at(-1 - tail)) tail++;
+    if (old !== text) {
+      this.core.inputReplace(start + head, end - tail, text.slice(head, text.length - tail));
+    }
+    this.core.setSelection(start + text.length, start + text.length);
   }
 
   private check(expect: Json, at: string): void {
@@ -341,6 +473,45 @@ class VectorRunner {
       );
     }
     this.checkLayout(expect, at);
+    this.checkCompletions(expect, at);
+  }
+
+  private checkCompletions(expect: Json, at: string): void {
+    if (!this.completionState) return;
+    // Ops that are not about the list, such as undo, leave the state to this sync.
+    this.syncCompletions();
+    const state = this.completionState;
+    const rows = this.core.completions.rows(0, state.count);
+    const pluck = (key: keyof CompletionRow) => rows.map((r) => r[key]);
+    const same = (key: string, actual: unknown, expected: unknown) =>
+      expectEqual(`${key} ${at}`, actual, expected);
+    if ('list' in expect) same('list', state.open ? pluck('label') : null, expect.list);
+    if (typeof expect.selected === 'number') same('selected', state.selected, expect.selected);
+    if (typeof expect.loading === 'boolean') same('loading', state.loading, expect.loading);
+    if (expect.range) same('range', [state.start, state.end], expect.range);
+    if (typeof expect.byHand === 'boolean') same('byHand', state.byHand, expect.byHand);
+    if (typeof expect.strip === 'boolean') same('strip', state.strip, expect.strip);
+    if (expect.details) same('details', pluck('detail'), expect.details);
+    if (expect.kinds) same('kinds', pluck('kind'), expect.kinds);
+    if (expect.matched) same('matched', rows[0]?.matched, expect.matched);
+    if (expect.indexes) same('indexes', pluck('index'), expect.indexes);
+    if (typeof expect.moved === 'boolean') {
+      same('moved', state.version !== this.versionBefore, expect.moved);
+    }
+    if (typeof expect.key === 'string') same('key', this.keyResult, expect.key);
+    if ('asked' in expect) {
+      const e = expect.asked as Json | null;
+      const asked = this.asked;
+      same('asked word', asked?.word, e?.word);
+      same('asked start', asked?.range.start, e?.start);
+      same('asked end', asked?.range.end, e?.end);
+      same('asked reason', asked?.reason, e?.reason);
+      if (e?.delay !== undefined) same('asked delay', this.askedDelay, e.delay);
+      if (e?.line !== undefined) same('asked line', asked?.position.line, e.line);
+      if (e?.column !== undefined) same('asked column', asked?.position.column, e.column);
+      if (e?.revision !== undefined) same('asked revision', asked?.revision, e.revision);
+      if (e?.language !== undefined) same('asked language', asked?.languageId, e.language);
+    }
   }
 
   private checkLayout(expect: Json, at: string): void {
@@ -381,6 +552,25 @@ class VectorRunner {
 
 function expectEqual(what: string, actual: unknown, expected: unknown): void {
   expect({ what, value: actual }).toEqual({ what, value: expected });
+}
+
+// The buffer cp_completion_answer reads.
+function packAnswer(list: Json[]): { items: number[]; text: string } {
+  const items: number[] = [];
+  let text = '';
+  const add = (value: unknown): number => {
+    if (typeof value !== 'string') return -1;
+    text += value;
+    return value.length;
+  };
+  for (const o of list) {
+    for (const key of ['label', 'insert', 'detail', 'filter', 'sort']) items.push(add(o[key]));
+    const [start, end] = (o.range as [number, number] | undefined) ?? [-1, -1];
+    const extra = (o.extra as [number, number, string][] | undefined) ?? [];
+    items.push((o.kind as number | undefined) ?? COMPLETION_TEXT, 0, start, end, extra.length);
+    for (const e of extra) items.push(e[0], e[1], add(e[2]));
+  }
+  return { items, text };
 }
 
 function decorationOf(o: Json): Decoration {
