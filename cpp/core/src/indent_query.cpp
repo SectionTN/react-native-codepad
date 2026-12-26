@@ -131,7 +131,7 @@ int32_t measure(const Document &doc, int32_t line, int32_t tab_size) {
 }
 
 std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
-                                   const Settings &settings) {
+                                   const Settings &settings, std::optional<int32_t> above_indent) {
   int32_t tab = settings.tab_size;
   Result target = compute(language, tree, doc, line, tab, tab);
   if (target.kind == Result::Kind::Keep) return std::nullopt;
@@ -148,7 +148,7 @@ std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tr
     int32_t closed = closed_on(Context{doc, ts_tree_root_node(tree)}, above);
     target.levels = std::max(target.levels, reference.levels - 1 - closed);
   }
-  int32_t indent = measure(doc, above, tab);
+  int32_t indent = above_indent ? *above_indent : measure(doc, above, tab);
   int32_t inside = indent - (reference.columns - reference.levels * tab);
   int32_t unit = reference.levels > 0 && inside > 0 && inside % reference.levels == 0 ? inside / reference.levels : tab;
   return std::max(indent + (target.levels - reference.levels) * unit, 0);

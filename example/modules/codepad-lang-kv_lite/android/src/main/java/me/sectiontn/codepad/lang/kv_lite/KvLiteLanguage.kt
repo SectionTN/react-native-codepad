@@ -35,8 +35,9 @@ class KvLiteLanguage : LanguageProvider {
     private val INDENTS: String = """(group) @indent.begin
 
 (group
-  "end" @indent.branch)
+  "end" @indent.branch @indent.end)
 """
-    private val INDENT_TRIGGERS: String = """end"""
+    private val INDENT_TRIGGERS: String = """end
+begin	o	end"""
   }
 }

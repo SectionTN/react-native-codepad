@@ -28,10 +28,11 @@ public final class CPLangKvLite: NSObject, CPLanguageProvider {
 (group) @indent.begin
 
 (group
-  "end" @indent.branch)
+  "end" @indent.branch @indent.end)
 
 """#
   public let indentTriggers: String = #"""
 end
+begin	o	end
 """#
 }

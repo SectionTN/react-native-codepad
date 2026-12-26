@@ -154,6 +154,8 @@ final class VectorRunner {
       engine = TestEngine(core, string(op, "grammar"))
       engine?.settle()
     case "settle": engine?.settle()
+    // One call per character, as a keyboard sends them.
+    case "keys": for c in string(op, "text") { core.typeText(String(c)) }
     case "indentCap": cp_test_set_indent_cap(Int64(int(op, "micros")))
     case "indentParses":
       var stats = cp_indent_stats()

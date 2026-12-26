@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
+#include <vector>
 
 #include "codepad.h"
 #include "document.hpp"
@@ -29,13 +31,21 @@ struct IndentTree {
   std::unique_ptr<Document> finished;
   // The code around the line is broken, and finishing it did not help.
   bool broken = false;
+  // The parts of the text it was parsed from, six ints each, empty for all of it.
+  std::vector<int32_t> ranges;
   // A parse ran, for that long, and went over its cap.
   bool parsed = false;
   bool over = false;
   int64_t micros = 0;
 };
+// Main thread. True when typing into columns [from, to) of line may close or continue a block in one of the languages
+// of the latest snapshot. Costs no parse.
+bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to);
 // Main thread. The smallest of the latest snapshot's trees that contains offset, brought up to the current text
 // by replaying the edits since and one parse capped at cap_micros (0: no cap, -1: always over the cap).
 IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros);
+// Main thread. The tree from would be with line indented by indent. finished holds that text.
+IndentTree engine_reindented_tree(Engine &engine, const IndentTree &from, const Document &doc, int32_t line,
+                                  std::u16string_view indent, int64_t cap_micros);
 
 }  // namespace codepad

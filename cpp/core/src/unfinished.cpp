@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "tree.hpp"
+#include "unicode.hpp"
 
 namespace codepad {
 namespace {
@@ -135,6 +136,17 @@ bool unfinished(TSNode root, const Document &doc, int32_t line) {
   uint32_t end = bytes(doc.line_end(line));
   std::vector<TSNode> path = last_token(root, end);
   return std::any_of(path.begin(), path.end(), [end](TSNode n) { return open_ended(n, end); });
+}
+
+bool ends_at_head(const cp_language &language, TSNode root, const Document &doc, int32_t line) {
+  const triggers::Set &set = language.indent_tokens;
+  if (std::none_of(set.pairs.begin(), set.pairs.end(), [](const triggers::Pair &p) { return p.open == "{"; })) return false;
+  TSNode token = last_token(root, bytes(doc.line_end(line))).back();
+  if (ts_node_child_count(token) > 0) return false;
+  std::u16string text = text_of(token, doc);
+  if (text == u")") return true;
+  return unicode::is_word_unit(text.back()) &&
+         std::any_of(set.triggers.begin(), set.triggers.end(), [&](const triggers::Trigger &t) { return t.text == text; });
 }
 
 std::u16string closers(const cp_language &language, TSNode root, const Document &doc, int32_t line) {

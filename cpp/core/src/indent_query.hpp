@@ -29,9 +29,10 @@ Result compute(const cp_language &language, const TSTree *tree, const Document &
 // The leading whitespace of a line in columns, a tab reaching the next multiple of tab_size.
 int32_t measure(const Document &doc, int32_t line, int32_t tab_size);
 // The new indent of line in columns, relative to the last line above it that is not blank, or nullopt when the grammar
-// has no answer. A file indented by another unit than tab_size keeps its own.
+// has no answer. A file indented by another unit than tab_size keeps its own. above_indent stands for that line's indent
+// when it is about to change.
 std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,
-                                   const Settings &settings);
+                                   const Settings &settings, std::optional<int32_t> above_indent = std::nullopt);
 // True when a node smaller than the whole text holds the start of line.
 bool enclosed(const TSTree *tree, const Document &doc, int32_t line);
 // Leading whitespace that wide: spaces, or tabs and the spaces left over.

@@ -167,6 +167,8 @@ struct MainTrees {
   const cp_language *language = nullptr;
   Tree tree;
   std::shared_ptr<const std::vector<InjectedTree>> injected;
+  // The host language and every injected one, each once.
+  std::vector<const cp_language *> languages;
 };
 
 // An edit made since the latest snapshot, with the revision it produced.
@@ -818,6 +820,12 @@ struct Engine : std::enable_shared_from_this<Engine> {
     trees->language = lang;
     trees->tree = Tree(ts_tree_copy(live));
     trees->injected = snapshot->injected;
+    trees->languages = {lang};
+    for (const InjectedTree &inj : *snapshot->injected) {
+      if (std::find(trees->languages.begin(), trees->languages.end(), inj.language) == trees->languages.end()) {
+        trees->languages.push_back(inj.language);
+      }
+    }
     post(snapshot, std::move(trees));
     warm(lang);
     for (const auto &k : kept) warm(k->language);
@@ -845,34 +853,75 @@ struct Engine : std::enable_shared_from_this<Engine> {
                    main_log.end());
   }
 
-  // Closes the blocks open at the end of line in a private copy of the text and parses that. out stays as it is when the
-  // code around the line still reads with an error.
-  void finish(IndentTree &out, const Document &doc, int32_t line, std::vector<int32_t> ranges, int64_t cap) {
+  // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
+  Tree reparse_copy(const Tree &tree, const Document &text, const Document::Pending &p, std::vector<int32_t> ranges,
+                    int64_t cap) {
+    auto from = static_cast<int32_t>(p.change.start);
+    auto old_end = static_cast<int32_t>(p.change.end());
+    auto to = static_cast<int32_t>(p.change.new_end());
+    TSInputEdit edit = input_edit(from, old_end, to, p.start_point, p.old_end_point, p.new_end_point);
+    Tree old = copy(tree);
+    ts_tree_edit(old.get(), &edit);
+    shift_ranges(ranges, old_end, to, p.old_end_point, p.new_end_point);
+    set_included_ranges(main_parser.get(), ranges);
+    Tree next(parse(main_parser.get(), old.get(), *text.view(), nullptr, cap, host));
+    if (!next) ts_parser_reset(main_parser.get());
+    return next;
+  }
+
+  // Finishes the code at the end of line in a private copy of the text: a body for a statement that stops at its head,
+  // then what closes the open blocks. out stays as it is when the code around the line still reads with an error.
+  void finish(IndentTree &out, const Document &doc, int32_t line, const std::vector<int32_t> &ranges, int64_t deadline) {
     TSNode root = ts_tree_root_node(out.tree.get());
-    if (cap < 0 || !unfinished(root, doc, line)) return;
+    if (!unfinished(root, doc, line)) return;
     out.broken = true;
     std::u16string closing = closers(*out.language, root, doc, line);
-    if (closing.empty()) return;
-    auto text = std::make_unique<Document>(doc);
-    uint32_t at = doc.line_end(line);
-    Document::Pending p = text->prepare(at, at, closing);
-    text->commit(p);
-    auto from = static_cast<int32_t>(at);
-    auto to = static_cast<int32_t>(p.change.new_end());
-    TSInputEdit edit = input_edit(from, from, to, p.start_point, p.old_end_point, p.new_end_point);
-    Tree tree = copy(out.tree);
-    ts_tree_edit(tree.get(), &edit);
-    shift_ranges(ranges, from, to, p.start_point, p.new_end_point);
-    set_included_ranges(main_parser.get(), ranges);
-    Tree next(parse(main_parser.get(), tree.get(), *text->view(), nullptr, cap, host));
-    if (!next) {
-      ts_parser_reset(main_parser.get());
+    bool head = ends_at_head(*out.language, root, doc, line);
+    for (const char16_t *body : {u"", u"\n;", u"\n{\n}"}) {
+      std::u16string end = body + closing;
+      if (*body && !head) return;
+      if (end.empty()) continue;
+      int64_t cap = deadline > 0 ? deadline - now() : 0;
+      if (cap < 0) return;
+      auto text = std::make_unique<Document>(doc);
+      uint32_t at = doc.line_end(line);
+      Document::Pending p = text->prepare(at, at, end);
+      text->commit(p);
+      Tree next = reparse_copy(out.tree, *text, p, ranges, cap);
+      if (!next) return;
+      if (unfinished(ts_tree_root_node(next.get()), *text, line)) continue;
+      out.tree = std::move(next);
+      out.finished = std::move(text);
+      out.broken = false;
       return;
     }
-    if (unfinished(ts_tree_root_node(next.get()), *text, line)) return;
-    out.tree = std::move(next);
-    out.finished = std::move(text);
-    out.broken = false;
+  }
+
+  // Main thread. See engine_reindented_tree.
+  IndentTree reindented_tree(const IndentTree &from, const Document &doc, int32_t line, std::u16string_view indent,
+                             int64_t cap) {
+    IndentTree out;
+    if (!from.language || !from.tree || from.finished || cap < 0) return out;
+    int64_t start = now();
+    uint32_t begin = doc.line_start(line);
+    uint32_t end = begin;
+    while (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t') end++;
+    auto text = std::make_unique<Document>(doc);
+    Document::Pending p = text->prepare(begin, end, indent);
+    text->commit(p);
+    out.parsed = true;
+    out.tree = reparse_copy(from.tree, *text, p, from.ranges, cap);
+    out.over = !out.tree;
+    if (out.tree) {
+      out.language = from.language;
+      std::vector<int32_t> ranges = from.ranges;
+      shift_ranges(ranges, static_cast<int32_t>(end), static_cast<int32_t>(p.change.new_end()), p.old_end_point,
+                   p.new_end_point);
+      finish(out, *text, line, ranges, cap > 0 ? start + cap : 0);
+      if (!out.finished) out.finished = std::move(text);
+    }
+    out.micros = now() - start;
+    return out;
   }
 
   // Main thread. See engine_indent_tree.
@@ -955,14 +1004,18 @@ struct Engine : std::enable_shared_from_this<Engine> {
     int64_t start = now();
     Tree parsed(parse(parser, old.get(), *text, nullptr, cap, host));
     int64_t micros = now() - start;
+    IndentTree out;
+    out.parsed = true;
+    out.micros = micros;
     if (!parsed) {
       ts_parser_reset(parser);
-      return {nullptr, nullptr, nullptr, false, true, true, micros};
+      out.over = true;
+      return out;
     }
-    IndentTree out{lang, std::move(parsed), nullptr, false, true, false, micros};
-    // What is left of the cap. A parse with no cap has none here either.
-    int64_t left = cap > 0 ? std::max<int64_t>(cap - micros, 0) : 0;
-    finish(out, doc, doc.line_at(offset), without_lines(ranges, far, doc), cap > 0 && left == 0 ? -1 : left);
+    out.language = lang;
+    out.tree = std::move(parsed);
+    out.ranges = without_lines(ranges, far, doc);
+    finish(out, doc, doc.line_at(offset), out.ranges, cap > 0 ? start + cap : 0);
     out.micros = now() - start;
     return out;
   }
@@ -977,6 +1030,23 @@ struct cp_engine {
 namespace codepad {
 
 std::shared_ptr<Engine> engine_of(cp_engine *engine) { return engine->engine; }
+
+bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to) {
+  std::shared_ptr<const MainTrees> trees;
+  {
+    std::lock_guard lock(engine.main_mutex);
+    trees = engine.main_trees;
+  }
+  if (!trees) return false;
+  return std::any_of(trees->languages.begin(), trees->languages.end(), [&](const cp_language *language) {
+    return triggers::should_check(language->indent_tokens, line, from, to);
+  });
+}
+
+IndentTree engine_reindented_tree(Engine &engine, const IndentTree &from, const Document &doc, int32_t line,
+                                  std::u16string_view indent, int64_t cap_micros) {
+  return engine.reindented_tree(from, doc, line, indent, cap_micros);
+}
 
 IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros) {
   return engine.indent_tree(doc, offset, cap_micros);

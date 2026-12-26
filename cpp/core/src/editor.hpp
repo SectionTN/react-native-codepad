@@ -84,8 +84,15 @@ class Editor {
 
   void type_unit(std::u16string_view unit);
   void newline(bool grammar);
+  // The tree around line, its parse counted.
+  IndentTree indent_tree(int32_t line);
   // Gives lines [first, last] the indent the grammar computes for them, in one parse. The caret follows the first one.
+  // The line above them moves back first when it is a closer or a branch word the line break ended.
   void indent_from_grammar(int32_t first, int32_t last);
+  // The depth of a line above, below now, at which line reads without an error and the grammar puts it.
+  std::optional<int32_t> indent_that_parses(const IndentTree &tree, int32_t line, int32_t now);
+  // Moves the caret's line back when the text typed into its columns [from, to) closed or continued a block.
+  void dedent_typed(uint32_t from, uint32_t to);
   void set_line_indent(int32_t line, int32_t columns);
   void tab();
   void indent();
@@ -114,6 +121,8 @@ class Editor {
   std::optional<SearchSession> search_;
   std::shared_ptr<Engine> engine_;
   uint64_t epoch_ = 0;
+  // The next change belongs to the undo group of the one before it.
+  bool joins_last_ = false;
   cp_indent_stats indent_stats_{};
   std::shared_ptr<Layout> layout_;
 };

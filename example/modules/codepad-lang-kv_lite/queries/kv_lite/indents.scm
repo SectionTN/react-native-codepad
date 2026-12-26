@@ -1,4 +1,4 @@
 (group) @indent.begin
 
 (group
-  "end" @indent.branch)
+  "end" @indent.branch @indent.end)
