@@ -44,6 +44,8 @@ struct IndentTree {
   bool over = false;
   int64_t micros = 0;
 };
+// Main thread. The language last set, nullptr for none.
+const cp_language *engine_language(Engine &engine);
 // Main thread. True when typing into columns [from, to) of line may close or continue a block in one of the languages
 // of the latest snapshot. Costs no parse.
 bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to);

@@ -1,7 +1,6 @@
 #include "decorations.hpp"
 
 #include <algorithm>
-#include <limits>
 
 namespace codepad {
 namespace {
@@ -133,11 +132,7 @@ void Decorations::reset(int32_t floor) {
 
 bool Decorations::set(const cp_decoration *items, uint32_t count, int32_t revision, const Document &doc) {
   bool past = revision >= 0 && revision < doc.revision();
-  if (past) {
-    if (revision < floor_) return false;
-    int32_t oldest = edits_.empty() ? std::numeric_limits<int32_t>::max() : edits_.front().revision;
-    if (oldest > revision + 1) return false;
-  }
+  if (past && !knows(revision)) return false;
   auto length = static_cast<int32_t>(doc.length());
   std::vector<cp_decoration> list;
   list.reserve(count);

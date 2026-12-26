@@ -39,6 +39,22 @@ class EditorCoreCallbackTest {
     core.close()
   }
 
+  // An accept outside the wrapper of the edits would keep the throw for the next edit to throw.
+  @Test
+  fun aThrowingChangeListenerSurfacesFromAnAcceptedSuggestion() {
+    val core = EditorCore()
+    core.completions.configure(CompletionConfig(enabled = true, provider = true))
+    core.typeText("co")
+    val request = core.completions.sync(0L, CompletionFlags.TYPED).request
+    // One item with a label of 7 units and nothing else.
+    core.completions.answer(request, intArrayOf(7, -1, -1, -1, -1, 0, 0, -1, -1, 0), "console", incomplete = false)
+    core.onChange = { _, _ -> throw IllegalStateException("change") }
+    val thrown = assertThrows(IllegalStateException::class.java) { core.completions.accept() }
+    assertEquals("change", thrown.message)
+    assertEquals("console", core.document.text())
+    core.close()
+  }
+
   // A listener that edits again must not change what the outer edit returns.
   @Test
   fun aNestedEditInAListenerLeavesTheOuterChange() {

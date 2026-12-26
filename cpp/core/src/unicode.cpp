@@ -3,7 +3,7 @@
 namespace codepad::unicode {
 namespace {
 
-uint8_t lookup(const Range *ranges, uint32_t count, uint32_t cp) {
+uint16_t lookup(const Range *ranges, uint32_t count, uint32_t cp) {
   uint32_t lo = 0;
   uint32_t hi = count;
   while (lo < hi) {
@@ -119,6 +119,19 @@ bool is_white_space(uint32_t cp) { return lookup(kWhiteSpace, kWhiteSpaceCount, 
 
 bool is_word_unit(cp_unit u) {
   return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '_';
+}
+
+bool is_name_unit(char16_t u) {
+  return u < 0x80 ? is_word_unit(u) : lookup(kNameUnit, kNameUnitCount, u) != 0;
+}
+
+char16_t fold(char16_t u) {
+  if (u < 0x80) return u >= 'A' && u <= 'Z' ? u + 0x20 : u;
+  return static_cast<char16_t>(u + lookup(kFold, kFoldCount, u));
+}
+
+bool is_uppercase(char16_t u) {
+  return u < 0x80 ? u >= 'A' && u <= 'Z' : lookup(kUppercase, kUppercaseCount, u) != 0;
 }
 
 uint32_t next_grapheme(const cp_unit *text, uint32_t length, uint32_t offset) {

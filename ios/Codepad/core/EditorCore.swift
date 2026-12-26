@@ -20,6 +20,7 @@ final class EditorCore: @unchecked Sendable {
   let document: Document
   let history: UndoManager
   let decorations: DecorationSet
+  let completions: Completions
 
   var settings = EditorSettings() {
     didSet { pushSettings() }
@@ -48,6 +49,7 @@ final class EditorCore: @unchecked Sendable {
     document = Document(initialText, host: callbacks, context: host)
     history = UndoManager(document)
     decorations = DecorationSet(document)
+    completions = Completions(document)
     host.core = self
     pushSettings()
   }

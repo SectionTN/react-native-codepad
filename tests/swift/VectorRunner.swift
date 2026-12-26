@@ -22,6 +22,17 @@ final class VectorRunner {
   private var anchor: Viewport.Anchor? = nil
   private var widthChanged = false
 
+  // The flags the ops keep, the last state, the request the last op made and every id asked for so far.
+  private var completionFlags: CompletionFlags = []
+  private var completionState: CompletionState? = nil
+  private var asked: CompletionRequest? = nil
+  private var askedDelay = 0
+  private var askedIds: [Int] = []
+  private var keyResult: CompletionKeyResult? = nil
+  // The id of the row the press op put a finger on, and the version of the list before the op.
+  private var pressedId = -1
+  private var versionBefore = 0
+
   // Attached by the language op.
   private var engine: TestEngine? = nil
 
@@ -69,6 +80,9 @@ final class VectorRunner {
     for (i, op) in ops.enumerated() {
       lastResult = nil
       lastError = nil
+      asked = nil
+      keyResult = nil
+      versionBefore = completionState?.version ?? 0
       apply(op)
       if let expect = op["expect"] as? [String: Any] {
         check(expect, "after op \(i + 1) (\(string(op, "op")))")
@@ -163,7 +177,113 @@ final class VectorRunner {
       var stats = cp_indent_stats()
       cp_editor_indent_stats(core.document.handle, &stats)
       lastResult = Int(stats.parses)
+    case "completions":
+      core.completions.configure(
+        CompletionConfig(
+          enabled: bool(op, "enabled", true), builtIn: bool(op, "builtIn", false), provider: bool(op, "provider", false),
+          triggerCharacters: op["signs"] as? String ?? "", minLength: op["minLength"] as? Int ?? 2))
+      syncCompletions()
+    case "typed":
+      for c in string(op, "text") {
+        core.typeText(String(c))
+        syncCompletions(.typed)
+      }
+    case "compose":
+      compose(int(op, "start"), int(op, "end"), string(op, "text"), whole: bool(op, "whole", false))
+      syncCompletions(.typed)
+    case "sync":
+      keepCompletionFlags(op)
+      var flags: CompletionFlags = bool(op, "typed", false) ? .typed : []
+      if bool(op, "suspended", false) { flags.insert(.suspended) }
+      syncCompletions(flags)
+    case "show": took(core.completions.show(nil, completionFlags))
+    case "hide":
+      core.completions.hide()
+      syncCompletions()
+    case "select":
+      core.completions.select(int(op, "row"))
+      syncCompletions()
+    case "key":
+      keyResult = core.completions.key(keyOf(string(op, "key")), bool(op, "onScreen", false) ? .onScreen : [])
+      syncCompletions()
+    // A finger goes down on a row. An accept with pressed is the same finger going up.
+    case "press": pressedId = core.completions.rows(int(op, "row"), 1)[0].id
+    case "accept":
+      let id = (op["row"] as? Int).map { core.completions.rows($0, 1)[0].id } ?? -1
+      lastResult = core.completions.accept(bool(op, "pressed", false) ? pressedId : id)
+      // The views accept as input.
+      syncCompletions(.typed)
+    case "answer":
+      let packed = packAnswer(op["items"] as? [[String: Any]] ?? [])
+      let id = (op["request"] as? Int).map { askedIds[$0] } ?? askedIds.last ?? 0
+      lastResult = core.completions.answer(
+        id, items: packed.items, text: packed.text, incomplete: bool(op, "incomplete", false))
+      syncCompletions()
     default: XCTFail("op not implemented: \(name)")
+    }
+  }
+
+  // The on-screen keyboard and the strip stay as the last sync op set them.
+  private func keepCompletionFlags(_ op: [String: Any]) {
+    completionFlags = bool(op, "onScreen", false) ? .onScreen : []
+    if bool(op, "strip", false) { completionFlags.insert(.strip) }
+  }
+
+  private func syncCompletions(_ flags: CompletionFlags = []) {
+    took(core.completions.sync(nil, completionFlags.union(flags)))
+  }
+
+  // A request is made as soon as the state names it, with no delay.
+  private func took(_ state: CompletionState) {
+    completionState = state
+    if state.request == 0 || state.request == askedIds.last { return }
+    askedIds.append(state.request)
+    asked = core.completions.request(state.request)
+    askedDelay = state.requestDelay
+  }
+
+  // What the keyboard sessions send for a composed word: only the part that differs, or the whole word as from Safari.
+  private func compose(_ start: Int, _ end: Int, _ text: String, whole: Bool) {
+    let old = Array(core.document.text(start, end).utf16)
+    let new = Array(text.utf16)
+    let head = whole ? 0 : zip(old, new).prefix { $0 == $1 }.count
+    let tail = whole ? 0 : zip(old.dropFirst(head).reversed(), new.dropFirst(head).reversed()).prefix { $0 == $1 }.count
+    if old != new {
+      let inserted = String(decoding: new[head..<new.count - tail], as: UTF16.self)
+      core.inputReplace(start + head, end - tail, inserted)
+    }
+    core.setSelection(anchor: start + new.count, head: start + new.count)
+  }
+
+  // The buffer cp_completion_answer reads.
+  private func packAnswer(_ list: [[String: Any]]) -> (items: [Int32], text: String) {
+    var items: [Int32] = []
+    var text = ""
+    func add(_ value: Any?) -> Int32 {
+      guard let s = value as? String else { return -1 }
+      text += s
+      return Int32(s.utf16.count)
+    }
+    for o in list {
+      let lengths = ["label", "insert", "detail", "filter", "sort"].map { add(o[$0]) }
+      let range = o["range"] as? [Int] ?? [-1, -1]
+      let extra = o["extra"] as? [[Any]] ?? []
+      items += lengths + [Int32(o["kind"] as? Int ?? Int(CP_COMPLETION_TEXT)), 0, Int32(range[0]), Int32(range[1]), Int32(extra.count)]
+      for e in extra { items += [Int32(e[0] as! Int), Int32(e[1] as! Int), add(e[2])] }
+    }
+    return (items, text)
+  }
+
+  private func keyOf(_ name: String) -> CompletionKey {
+    switch name {
+    case "up": return .up
+    case "down": return .down
+    case "pageUp": return .pageUp
+    case "pageDown": return .pageDown
+    case "tab": return .tab
+    case "enter": return .enter
+    case "escape": return .escape
+    default: fatalError("unknown key \(name)")
     }
   }
 
@@ -264,6 +384,41 @@ final class VectorRunner {
       }
     }
     checkLayout(expect, at)
+    checkCompletions(expect, at)
+  }
+
+  private func checkCompletions(_ expect: [String: Any], _ at: String) {
+    guard completionState != nil else { return }
+    // Ops that are not about the list, such as undo, leave the state to this sync.
+    syncCompletions()
+    let state = completionState!
+    let rows = core.completions.rows(0, state.count)
+    if expect.keys.contains("list") {
+      XCTAssertEqual(state.open ? rows.map(\.label) : nil, expect["list"] as? [String], "list \(at)")
+    }
+    if let v = expect["selected"] as? Int { XCTAssertEqual(state.selected, v, "selected \(at)") }
+    if let v = expect["loading"] as? Bool { XCTAssertEqual(state.loading, v, "loading \(at)") }
+    if let v = expect["range"] as? [Int] { XCTAssertEqual([state.start, state.end], v, "range \(at)") }
+    if let v = expect["byHand"] as? Bool { XCTAssertEqual(state.byHand, v, "byHand \(at)") }
+    if let v = expect["strip"] as? Bool { XCTAssertEqual(state.strip, v, "strip \(at)") }
+    if let v = expect["details"] as? [String] { XCTAssertEqual(rows.map(\.detail), v, "details \(at)") }
+    if let v = expect["kinds"] as? [String] { XCTAssertEqual(rows.map { "\($0.kind)" }, v, "kinds \(at)") }
+    if let v = expect["matched"] as? [Int] { XCTAssertEqual(rows.first?.matched, v, "matched \(at)") }
+    if let v = expect["indexes"] as? [Int] { XCTAssertEqual(rows.map(\.index), v, "indexes \(at)") }
+    if let v = expect["moved"] as? Bool { XCTAssertEqual(state.version != versionBefore, v, "moved \(at)") }
+    if let v = expect["key"] as? String { XCTAssertEqual(keyResult.map { "\($0)" }, v, "key \(at)") }
+    if expect.keys.contains("asked") {
+      let e = expect["asked"] as? [String: Any]
+      XCTAssertEqual(asked?.word, e?["word"] as? String, "asked word \(at)")
+      XCTAssertEqual(asked?.range.start, e?["start"] as? Int, "asked start \(at)")
+      XCTAssertEqual(asked?.range.end, e?["end"] as? Int, "asked end \(at)")
+      XCTAssertEqual(asked.map { "\($0.reason)" }, e?["reason"] as? String, "asked reason \(at)")
+      if let v = e?["delay"] as? Int { XCTAssertEqual(askedDelay, v, "asked delay \(at)") }
+      if let v = e?["line"] as? Int { XCTAssertEqual(asked?.position.line, v, "asked line \(at)") }
+      if let v = e?["column"] as? Int { XCTAssertEqual(asked?.position.column, v, "asked column \(at)") }
+      if let v = e?["revision"] as? Int { XCTAssertEqual(asked?.revision, v, "asked revision \(at)") }
+      if let v = e?["language"] as? String { XCTAssertEqual(asked?.languageId, v, "asked language \(at)") }
+    }
   }
 
   private func checkLayout(_ expect: [String: Any], _ at: String) {

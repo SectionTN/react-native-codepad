@@ -10,6 +10,7 @@
 
 #include "brackets.hpp"
 #include "codepad.h"
+#include "completion.hpp"
 #include "decorations.hpp"
 #include "document.hpp"
 #include "engine.hpp"
@@ -20,6 +21,15 @@
 
 namespace codepad {
 
+// One of the replacements made together by Editor::apply.
+struct TextEdit {
+  uint32_t start = 0;
+  uint32_t end = 0;
+  std::u16string text;
+  // The caret goes after this one.
+  bool caret = false;
+};
+
 // The editing state behind one editor. Only the main thread writes. Other threads read the document under its
 // shared lock, and the selection and the history flags from atomics, which an edit updates under that lock.
 class Editor {
@@ -29,6 +39,7 @@ class Editor {
   Document doc;
   Settings settings;
   Decorations decorations;
+  Completion completion{*this};
 
   Selection selection() const;
   // Bit 0 can undo, bit 1 can redo.
@@ -39,6 +50,8 @@ class Editor {
   Change replace(uint32_t start, uint32_t end, std::u16string_view text, int32_t origin, bool typing, bool caret_after);
   void set_text(std::u16string_view text, bool keep_history);
   void insert(std::u16string_view text, int32_t origin);
+  // Input edits as one undo step. They are in order, do not overlap, and count offsets in the text before all of them.
+  void apply(const std::vector<TextEdit> &edits);
   // One code point at a time, through auto close and auto indent. A text with one line break indents the new line from
   // the grammar, one with several keeps the indents it comes with.
   void type(std::u16string_view text);
@@ -56,6 +69,8 @@ class Editor {
   // The engine parses the current text and hears every later edit. nullptr detaches.
   void attach(std::shared_ptr<Engine> engine);
   Engine *engine() const { return engine_.get(); }
+  // The attached engine's language, nullptr for none.
+  const cp_language *language() const { return engine_ ? engine_language(*engine_) : nullptr; }
   // The layout takes this document's lines and gaps, then follows every edit before the change callback.
   void attach_layout(std::shared_ptr<Layout> layout);
   // False when the edits since revision are no longer known. A change moves the gaps and keeps the top line.
@@ -77,6 +92,8 @@ class Editor {
   bool accept_matches(int32_t revision, const int32_t *pairs, uint32_t count, bool limited);
   std::shared_ptr<const Search> search_query() const { return search_ ? search_->search : nullptr; }
   const cp_indent_stats &indent_stats() const { return indent_stats_; }
+  // The host's clock in milliseconds.
+  int64_t now() const;
 
  private:
   void ensure_matches();
@@ -119,7 +136,6 @@ class Editor {
   void notify(const Change &change, int32_t origin);
   // Hands a committed edit to the attached engine, before any host callback can edit again.
   void forward(const Document::Pending &p);
-  int64_t now() const;
 
   cp_editor_host host_{};
   UndoManager undo_;
