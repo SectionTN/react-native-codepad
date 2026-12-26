@@ -253,7 +253,7 @@ final class Viewport {
 
   func lastVisibleLine() -> Int { Int(geometry().last_line) }
 
-  /// Smallest scroll that shows a rect in layout coordinates (x from the text start, y from row 0) with the text padding around it.
+  /// Shows a rect in layout coordinates (x from the text start, y from row 0) with the text padding. One in view moves nothing, unless a newline was just typed.
   @discardableResult
   func reveal(left: Int, top: Int, right: Int, bottom: Int) -> Bool {
     crossed()

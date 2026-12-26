@@ -278,7 +278,7 @@ export class Layout {
     return this.g(G.lastLine);
   }
 
-  // Smallest scroll that shows a rect in layout coordinates with the text padding around it.
+  // Shows a rect in layout coordinates with the text padding. One in view moves nothing, unless a newline was just typed.
   reveal(left: number, top: number, right: number, bottom: number): boolean {
     const out = this.heap.output(GEOMETRY_INTS * 4);
     const moved = this.m._cp_layout_reveal(this.handle, left, top, right, bottom, out) !== 0;

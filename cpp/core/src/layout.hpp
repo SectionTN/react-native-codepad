@@ -68,9 +68,11 @@ class Layout {
   int32_t first_visible_row() const;
   int32_t first_visible_line() const { return line_at_row(first_visible_row()); }
   int32_t last_visible_line() const;
-  // Smallest scroll that shows a rect in layout coordinates (x from the text start, y from row 0) with the
-  // text padding around it.
+  // Shows a rect in layout coordinates (x from the text start, y from row 0) with the text padding around it. A rect
+  // in view moves nothing. One left of the view shows the line start too, or a quarter of the text area before it.
   bool reveal(int32_t left, int32_t top, int32_t right, int32_t bottom);
+  // Whether the last edit typed a newline: the next reveal shows the start of the new line.
+  void set_newline_typed(bool typed) { newline_typed_ = typed; }
   Anchor anchor() const;
   void restore(Anchor anchor);
   // Records a measurement. A line above the viewport shifts the scroll so the visible text stays put.
@@ -85,6 +87,7 @@ class Layout {
   cp_layout_config config_{1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   int32_t scroll_x_ = 0;
   int32_t scroll_y_ = 0;
+  bool newline_typed_ = false;
   int32_t line_count_ = 1;
   std::vector<int32_t> rows_ = std::vector<int32_t>(16, 1);
   std::vector<int32_t> gaps_ = std::vector<int32_t>(16, 0);

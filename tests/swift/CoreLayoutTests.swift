@@ -16,6 +16,22 @@ final class CoreLayoutTests: XCTestCase {
     XCTAssertEqual(seen, 3)
   }
 
+  // An Enter in the old text must not scroll the new one, whose caret is already in view.
+  func testAReattachedLayoutForgetsTheEnterBeforeIt() {
+    let first = EditorCore("a")
+    let viewport = Viewport()
+    viewport.attach(first)
+    viewport.rowHeight = 10
+    _ = viewport.resize(width: 100, height: 50)
+    first.typeText("\n")
+    let second = EditorCore("b")
+    viewport.attach(second)
+    viewport.widestLine = 300
+    viewport.scrollTo(15, 0)
+    XCTAssertFalse(viewport.reveal(left: 40, top: 0, right: 41, bottom: 10))
+    XCTAssertEqual(viewport.scrollX, 15)
+  }
+
   // setInitialText swaps the editor under the same view: its size and metrics stay, its rows start over.
   func testAReattachedLayoutKeepsItsMetrics() {
     let first = EditorCore("a\nb\nc")

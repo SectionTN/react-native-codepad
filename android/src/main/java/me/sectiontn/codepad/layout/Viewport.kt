@@ -278,7 +278,7 @@ class Viewport {
 
   fun lastVisibleLine(): Int = field(LAST_LINE)
 
-  /** Smallest scroll that shows a rect in layout coordinates (x from the text start, y from row 0) with the text padding. */
+  /** Shows a rect in layout coordinates (x from the text start, y from row 0) with the text padding. One in view moves nothing, unless a newline was just typed. */
   fun reveal(left: Int, top: Int, right: Int, bottom: Int): Boolean {
     crossed()
     val moved = CoreNative.layoutReveal(handle(), left, top, right, bottom, known)

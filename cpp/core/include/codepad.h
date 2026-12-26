@@ -243,7 +243,8 @@ CP_API int32_t cp_layout_configure(cp_layout *layout, const cp_layout_config *co
 CP_API void cp_layout_geometry(const cp_layout *layout, cp_geometry *out);
 // Clamps and applies. Returns 1 when x moved, 2 when y moved, 3 when both did. out may be NULL.
 CP_API int32_t cp_layout_scroll_to(cp_layout *layout, int32_t x, int32_t y, cp_geometry *out);
-// The smallest scroll that shows a rect in layout coordinates with the text padding around it. Returns 1 when it moved.
+// Scrolls to a rect in layout coordinates with the text padding around it. A rect in view moves nothing, unless a
+// newline was just typed. One left of the view shows the line start too when both fit. Returns 1 when it moved.
 CP_API int32_t cp_layout_reveal(cp_layout *layout, int32_t left, int32_t top, int32_t right, int32_t bottom,
                                 cp_geometry *out);
 // The page scroll that brings a caret row inside a scroller's visible band and above a raised keyboard. Positive

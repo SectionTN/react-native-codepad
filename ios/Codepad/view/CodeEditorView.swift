@@ -780,7 +780,7 @@ final class CodeEditorView: UIScrollView {
     lineScroll = nil
   }
 
-  /// Scrolls the least amount that shows the caret with the text padding around it, the page too in page mode.
+  /// Scrolls to the caret when it is out of view, to the line start too when both fit. The page follows in page mode.
   func revealSelection() {
     revealCaret()
     if watchesPage {

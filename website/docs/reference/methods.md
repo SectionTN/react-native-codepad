@@ -37,7 +37,7 @@ No method throws on bad input. A range outside the document is cut to fit it, an
 | `setSelection(sel)` | `Promise<void>` | Sets the selection without scrolling. Call `revealSelection()` to show it. |
 | `selectAll()` | `Promise<void>` | Selects the whole document. |
 | `scrollToLine(line, opts?)` | `Promise<void>` | Scrolls so that the line is at the top of the editor. `opts.animated` animates the scroll. |
-| `revealSelection()` | `Promise<void>` | Scrolls as little as needed to show the caret. |
+| `revealSelection()` | `Promise<void>` | Scrolls to the caret when it's out of view. |
 | `undo()`, `redo()` | `Promise<void>` | Undo or redo one step. They resolve without a change when there is nothing to undo or redo. |
 | `indent()`, `outdent()` | `Promise<void>` | Shift the selected lines by one level of `tabSize`, like Tab and Shift+Tab. |
 | `cut()`, `copy()`, `paste()` | `Promise<void>` | Use the system clipboard. `cut()` and `paste()` report the origin `api` and do nothing when `readOnly` is on. |
