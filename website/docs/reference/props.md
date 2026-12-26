@@ -32,9 +32,9 @@ sidebar_position: 1
 
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `tabSize` | `number` | `4` | The width of one indentation level. |
-| `insertSpaces` | `boolean` | `true` | Indents with spaces. When it's off, the editor indents with tabs. |
-| `autoIndent` | `boolean` | `true` | A newline keeps the indentation of the line before it and adds a level inside an open bracket. |
+| `tabSize` | `number` | `4` | Sets the width of one indentation level. Enter keeps the width a file already uses when it is smaller. |
+| `insertSpaces` | `boolean` | `true` | Indents with spaces. When it's off, the editor indents with tabs. Enter follows the tabs or spaces the file already has. |
+| `autoIndent` | `boolean` | `true` | Indents a new line the way its language does, and moves a line back when you type what closes its block, such as `}`, `end` or `else:`. A language without [indentation rules](/guides/languages/#indentation) keeps the indentation of the line before it and adds a level inside an open bracket. |
 | `autoCloseBrackets` | `boolean` | `true` | Closes pairs as you type, skips over a closer you type yourself, wraps a selection, and removes an empty pair on Backspace. |
 | `suggestions` | `Suggestions` | `'off'` | Controls what the keyboard offers. `off` asks for no suggestions. `forceOff` also makes most Android keyboards type each letter straight in, without an underlined word in progress. `on` allows suggestions and autocorrect. On iOS, `forceOff` is the same as `off`. |
 | `autoFocus` | `boolean` | `false` | Focuses the editor and opens the keyboard when the editor first appears. |

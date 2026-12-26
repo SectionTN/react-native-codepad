@@ -39,6 +39,16 @@ const installed = Codepad.availableLanguages();
 
 A `language` without its package shows plain text in the theme's `foreground` color. Changing `language` while the editor is open highlights the document again in the new language.
 
+## Indentation
+
+Enter indents a new line the way the language does, and a line moves back when you type what closes its block, such as `}` in JavaScript, `</div>` in HTML or `else:` in Python. One undo takes back both the character and the move. Code inside another language, such as a script in HTML, follows its own language.
+
+Enter uses tabs in a file indented with tabs and spaces in a file indented with spaces. In a file with no indentation yet, `insertSpaces` decides. A file indented by two spaces keeps two, even when `tabSize` is 4. A line inside a string or a comment keeps the indentation you give it.
+
+Kotlin, INI and DTD have no indentation rules. With them, Enter keeps the indentation of the line before and adds a level inside an open bracket.
+
+The first Enter after you open a file can do the same, until the editor has read the file. To keep every new line at the start of the line, set `autoIndent` to `false`.
+
 ## Code inside other languages
 
 Some languages hold code written in another language: fenced code blocks in Markdown, `<script>` and `<style>` tags in HTML and XML, the HTML around PHP code, PHP heredocs such as `<<<HTML`, `css` and `html` tagged templates in JavaScript, and Markdown front matter. The editor highlights that code in its own language when that language's package is installed.

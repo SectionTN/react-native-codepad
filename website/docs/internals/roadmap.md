@@ -27,7 +27,7 @@ The work planned before `1.0.0`, in order:
 These have no release yet:
 
 - A [built-in keyboard toolbar](https://github.com/SectionTN/react-native-codepad/issues/12). The [toolbar API](/reference/methods/#toolbar-input) and the example app's key row are the building blocks.
-- [Indentation and colors from each grammar's `indents.scm` and `locals.scm`](https://github.com/SectionTN/react-native-codepad/issues/13). The packages ship these files, but the editor doesn't read them.
+- [Colors from each grammar's `locals.scm`](https://github.com/SectionTN/react-native-codepad/issues/13), which tells a parameter from a variable with the same name. The packages ship the files, but the editor doesn't read them.
 - Code embedded two levels deep, such as an HTML template inside a JavaScript block in Markdown.
 - [Pinch to zoom the font size](https://github.com/SectionTN/react-native-codepad/issues/15).
 - Scrolling the editor while you drag a selection handle past its edge.
