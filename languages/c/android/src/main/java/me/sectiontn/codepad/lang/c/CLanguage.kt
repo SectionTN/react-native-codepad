@@ -590,6 +590,8 @@ class CLanguage : LanguageProvider {
 """
     private val INDENT_TRIGGERS: String = """)
 ;
+case
+default
 else
 if
 {

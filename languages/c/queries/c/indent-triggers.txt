@@ -1,5 +1,7 @@
 )
 ;
+case
+default
 else
 if
 {

@@ -971,6 +971,8 @@ public final class CPLangJavascript: NSObject, CPLanguageProvider {
 </
 >
 ]
+case
+default
 {
 }
 ${	o	}

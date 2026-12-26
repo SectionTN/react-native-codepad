@@ -1,4 +1,6 @@
 )
+case
+default
 }
 (	o	)
 [	o	]

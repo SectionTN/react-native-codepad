@@ -585,6 +585,8 @@ public final class CPLangC: NSObject, CPLanguageProvider {
   public let indentTriggers: String = #"""
 )
 ;
+case
+default
 else
 if
 {

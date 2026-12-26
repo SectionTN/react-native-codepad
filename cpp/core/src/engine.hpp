@@ -29,6 +29,8 @@ struct IndentTree {
   // The text the tree is of when it had to be finished first: the same lines down to the one asked for, then what closes
   // the blocks still open there.
   std::unique_ptr<Document> finished;
+  // The lines finishing added after the one asked for. The lines below moved down by them.
+  int32_t added = 0;
   // The code around the line is broken, and finishing it did not help.
   bool broken = false;
   // The parts of the text it was parsed from, six ints each, empty for all of it.

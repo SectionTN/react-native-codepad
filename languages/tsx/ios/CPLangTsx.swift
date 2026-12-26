@@ -1162,6 +1162,8 @@ public final class CPLangTsx: NSObject, CPLanguageProvider {
 </
 >
 ]
+case
+default
 {
 }
 ${	o	}

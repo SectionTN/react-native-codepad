@@ -958,6 +958,8 @@ public final class CPLangTypescript: NSObject, CPLanguageProvider {
 )
 ,
 ]
+case
+default
 {
 }
 ${	o	}

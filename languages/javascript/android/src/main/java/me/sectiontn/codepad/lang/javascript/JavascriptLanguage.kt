@@ -976,6 +976,8 @@ class JavascriptLanguage : LanguageProvider {
 </
 >
 ]
+case
+default
 {
 }
 ${'$'}{	o	}

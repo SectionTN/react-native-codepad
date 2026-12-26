@@ -360,6 +360,8 @@ class GoLanguage : LanguageProvider {
 (comment) @indent.ignore
 """
     private val INDENT_TRIGGERS: String = """)
+case
+default
 }
 (	o	)
 [	o	]

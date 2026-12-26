@@ -5,6 +5,8 @@
 </
 >
 ]
+case
+default
 {
 }
 ${	o	}

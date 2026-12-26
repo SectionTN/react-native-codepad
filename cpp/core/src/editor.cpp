@@ -288,7 +288,9 @@ void Editor::indent_from_grammar(int32_t first, int32_t last, bool opened) {
       if (token && token->closed_at == above.size()) left = compute(first - 1, std::nullopt);
       if (left && *left >= indent::measure(doc, first - 1, settings.tab_size)) left.reset();
     }
-    for (int32_t line = first; line <= last; line++) columns.push_back(compute(line, line == first ? left : std::nullopt));
+    for (int32_t line = first; line <= last; line++) {
+      columns.push_back(compute(line == first ? line : line + tree.added, line == first ? left : std::nullopt));
+    }
   }
   // A key with no value yet reads well, so the tree says nothing about what goes under it. A value there does.
   if (!columns.empty() && first > 0 && !tree.broken && !tree.finished && ends_with_colon(doc, first - 1)) {

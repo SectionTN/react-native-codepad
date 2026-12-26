@@ -963,6 +963,8 @@ class TypescriptLanguage : LanguageProvider {
 )
 ,
 ]
+case
+default
 {
 }
 ${'$'}{	o	}

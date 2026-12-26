@@ -875,14 +875,15 @@ struct Engine : std::enable_shared_from_this<Engine> {
     TSNode root = ts_tree_root_node(out.tree.get());
     out.broken = unfinished(root, doc, line);
     Head head = head_of(*out.language, root, doc, line);
-    // A case with nothing in it yet reads well, on one line. With a statement in it, the new line is inside.
-    if (!out.broken && head != Head::kCase) return;
+    // A case reads well with nothing after it, but then it ends above the new line. One more statement shows whether the
+    // line is still inside, which an if without braces is not.
+    bool more = head == Head::kCase || head == Head::kNext;
+    if (!out.broken && !more) return;
     std::u16string closing = out.broken ? closers(*out.language, root, doc, line) : u"";
     // A broken colon outside any bracket is Python's else: at the wrong depth, which no body helps.
     if (out.broken && head == Head::kCase && closing.empty()) return;
-    // An empty case reads well too, but only one with a body reaches the new line.
     std::vector<const char16_t *> bodies{u"", u";", u"{\n}"};
-    if (head == Head::kCase) bodies = {u";", u""};
+    if (more) bodies = {u";", u""};
     if (head == Head::kNone) bodies.resize(1);
     for (const char16_t *body : bodies) {
       std::u16string end = (*body ? u"\n" : u"") + (body + closing);
@@ -895,8 +896,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
       text->commit(p);
       Tree next = reparse_copy(out.tree, *text, p, ranges, cap);
       if (!next) return;
-      if (unfinished(ts_tree_root_node(next.get()), *text, line)) continue;
+      TSNode after = ts_tree_root_node(next.get());
+      // Good code has to stay good: JSON takes no semicolon anywhere.
+      if (unfinished(after, *text, line) || (!ts_node_has_error(root) && ts_node_has_error(after))) continue;
       out.tree = std::move(next);
+      out.added = text->line_count() - doc.line_count();
       out.finished = std::move(text);
       out.broken = false;
       return;

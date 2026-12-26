@@ -1167,6 +1167,8 @@ class TsxLanguage : LanguageProvider {
 </
 >
 ]
+case
+default
 {
 }
 ${'$'}{	o	}

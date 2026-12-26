@@ -42,6 +42,8 @@ export function indentTriggers(indents: string, grammar: GrammarJson | null): st
         literals(grammar.rules[element.type] as Rule | undefined, out);
     }
   }
+  if (grammar)
+    for (const type of begins(toks)) labels(grammar.rules[type] as Rule | undefined, grammar, out);
   return [...[...out].sort(), ...(grammar ? pairs(grammar, out) : [])];
 }
 
@@ -130,6 +132,38 @@ function elements(toks: Tok[], at: number): Element[] {
     }
   }
   return out;
+}
+
+// The node types captured as indent.begin.
+function begins(toks: Tok[]): string[] {
+  return toks.flatMap((tok, k) =>
+    tok.t === 'cap' && tok.v === '@indent.begin'
+      ? elements(toks, k - 1).flatMap((element) => element.type ?? [])
+      : [],
+  );
+}
+
+// Adds the words a label starts with, the case and default of a switch: a rule with a colon, then statements that sit
+// right in it, so the next label only leaves them by moving back.
+function labels(rule: Rule | undefined, grammar: GrammarJson, out: Set<string>): void {
+  const members = rule ? sequence(rule) : [];
+  const colon = members.findIndex((m) => m.type === 'STRING' && m.value === ':');
+  const statements = /^REPEAT|^CHOICE$/.test(unwrap(members[colon + 1] ?? {}).type ?? '');
+  if (colon < 1 || !statements) return;
+  const words = new Set<string>();
+  firstTokens(members[0], grammar, words);
+  for (const word of words) if (/^\p{L}/u.test(word)) out.add(word);
+}
+
+function unwrap(rule: Rule): Rule {
+  let inner = rule;
+  while (inner.content && WRAPPERS.has(inner.type ?? '')) inner = inner.content;
+  return inner;
+}
+
+function sequence(rule: Rule): Rule[] {
+  const inner = unwrap(rule);
+  return inner.type === 'SEQ' ? (inner.members ?? []).flatMap(sequence) : [inner];
 }
 
 // The node type whose first child toks[at] is, for a wildcard after an anchor as in (switch_entry . _ @indent.branch).
