@@ -1502,7 +1502,7 @@ export class EditorView {
     });
   }
 
-  // Scrolls the least that shows the caret.
+  // Scrolls to the caret when it is out of view, to the line start too when both fit.
   revealSelection(): void {
     if (this.destroyed) return;
     this.revealing = true;
@@ -1812,7 +1812,7 @@ export class EditorView {
     return [start + columnEndingAfter(runs, left), start + columnEndingAfter(runs, right) + 1];
   }
 
-  // Scrolls the least that shows the caret, by its line's row while the line is not drawn. True when it scrolled.
+  // Scrolls to the caret, by its line's row while the line is not drawn. True when it scrolled.
   private revealCaret(): boolean {
     const caret = this.drawnCaret;
     const line = this.core.lineAt(this.core.selection.head);

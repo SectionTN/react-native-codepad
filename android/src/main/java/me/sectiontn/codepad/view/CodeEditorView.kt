@@ -658,7 +658,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun lineTop(line: Int): Int = viewport.rowStart(line.coerceIn(0, core.document.lineCount - 1)) * viewport.rowHeight
 
-  /** Scrolls the least amount that shows the caret with the text padding around it, the page too in page mode. */
+  /** Scrolls to the caret when it is out of view, to the line start too when both fit. The page follows in page mode. */
   fun revealSelection() {
     revealCaret()
     if (watchingPage) {

@@ -142,7 +142,10 @@ Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, i
   }
   forward(p);
   decorations.edited(p.change, doc);
-  if (layout_) layout_->edited(p.change, doc, decorations.items());
+  if (layout_) {
+    layout_->edited(p.change, doc, decorations.items());
+    layout_->set_newline_typed(origin == CP_ORIGIN_INPUT && p.change.inserted.find(u'\n') != std::u16string::npos);
+  }
   move_selection(after, true);
   if (origin == CP_ORIGIN_INPUT || origin == CP_ORIGIN_API) {
     if (joins_last_) {
@@ -165,7 +168,10 @@ void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, in
   }
   forward(p);
   decorations.edited(p.change, doc);
-  if (layout_) layout_->edited(p.change, doc, decorations.items());
+  if (layout_) {
+    layout_->edited(p.change, doc, decorations.items());
+    layout_->set_newline_typed(false);
+  }
   notify(p.change, origin);
 }
 
@@ -251,6 +257,8 @@ void Editor::newline(bool grammar) {
   replace(start, end, nl.text, CP_ORIGIN_INPUT, false, false);
   move_selection(Selection::caret(static_cast<int32_t>(start + nl.caret_offset)), true);
   if (left) set_line_indent(doc.line_at(start), *left);
+  // The indent of the line above is an edit of its own.
+  if (layout_) layout_->set_newline_typed(true);
   undo_.end_group(selection());
   sync_history();
 }

@@ -143,6 +143,7 @@ void Layout::reset(int32_t line_count) {
   gap_lines_.clear();
   total_ = line_count_;
   clean_lines_ = 0;
+  newline_typed_ = false;
 }
 
 void Layout::edited(const Change &change, const Document &doc, const std::vector<cp_decoration> &gaps) {
@@ -209,11 +210,16 @@ bool Layout::reveal(int32_t left, int32_t top, int32_t right, int32_t bottom) {
   } else if (bottom > y + vh) {
     y = bottom - vh;
   }
-  if (r - left >= vw || left < x) {
+  if (r - left >= vw) {
     x = left;
+  } else if (r <= vw && (left < x || newline_typed_)) {
+    x = 0;
+  } else if (left < x) {
+    x = left - std::min(vw / 4, vw - (r - left));
   } else if (r > x + vw) {
     x = r - vw;
   }
+  newline_typed_ = false;
   return scroll_to(x, y);
 }
 
