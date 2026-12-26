@@ -620,6 +620,88 @@ FN(editorFrame)(JNIEnv *e, jclass, jlong editor, jlong layout, jlong snapshot, j
   return static_cast<jint>(needed);
 }
 
+// The suggestion list. Main thread only. Its state crosses as the 11 ints of cp_completion_state, in its field order.
+static_assert(sizeof(cp_completion_state) == 11 * sizeof(int32_t), "cp_completion_state is 11 packed ints");
+
+namespace {
+
+// The list reads the clock, and a test clock that throws leaves its exception for the external call.
+void put(JNIEnv *e, jintArray out, const cp_completion_state &s) {
+  if (!e->ExceptionCheck()) e->SetIntArrayRegion(out, 0, 11, reinterpret_cast<const jint *>(&s));
+}
+
+}  // namespace
+
+FN(completionConfigure)(JNIEnv *e, jclass, jlong editor, jboolean enabled, jboolean built_in, jboolean provider,
+                        jint min_length, jstring signs) -> void {
+  std::u16string s = chars(e, signs);
+  cp_completion_config config{enabled ? 1 : 0, built_in ? 1 : 0, provider ? 1 : 0, min_length};
+  cp_completion_configure(ed(editor), &config, units_of(s), count_of(s));
+}
+
+FN(completionSync)(JNIEnv *e, jclass, jlong editor, jlong snapshot, jint flags, jintArray out) -> void {
+  cp_completion_state state{};
+  cp_completion_sync(ed(editor), ptr<cp_snapshot>(snapshot), flags, &state);
+  put(e, out, state);
+}
+
+FN(completionShow)(JNIEnv *e, jclass, jlong editor, jlong snapshot, jint flags, jintArray out) -> void {
+  cp_completion_state state{};
+  cp_completion_show(ed(editor), ptr<cp_snapshot>(snapshot), flags, &state);
+  put(e, out, state);
+}
+
+FN(completionHide)(JNIEnv *, jclass, jlong editor) -> void { cp_completion_hide(ed(editor)); }
+
+FN(completionSelect)(JNIEnv *, jclass, jlong editor, jint index) -> void { cp_completion_select(ed(editor), index); }
+
+FN(completionKey)(JNIEnv *, jclass, jlong editor, jint key, jint flags) -> jint {
+  return cp_completion_key(ed(editor), key, flags);
+}
+
+FN(completionAccept)(JNIEnv *, jclass, jlong editor, jint id) -> jboolean {
+  return cp_completion_accept(ed(editor), id) != 0;
+}
+
+// Returns the ints needed and sets text_len[0] to the units needed. Nothing is written unless both fit.
+FN(completionRows)(JNIEnv *e, jclass, jlong editor, jint first, jint count, jintArray out, jcharArray text,
+                   jintArray text_len) -> jint {
+  std::vector<int32_t> ints(static_cast<size_t>(e->GetArrayLength(out)));
+  std::vector<cp_unit> units(static_cast<size_t>(e->GetArrayLength(text)));
+  uint32_t length = 0;
+  uint32_t needed = cp_completion_rows(ed(editor), first, count, ints.data(), static_cast<uint32_t>(ints.size()),
+                                       units.data(), static_cast<uint32_t>(units.size()), &length);
+  if (needed <= ints.size() && length <= units.size()) {
+    e->SetIntArrayRegion(out, 0, static_cast<jsize>(needed), reinterpret_cast<const jint *>(ints.data()));
+    e->SetCharArrayRegion(text, 0, static_cast<jsize>(length), reinterpret_cast<const jchar *>(units.data()));
+  }
+  auto written = static_cast<jint>(length);
+  e->SetIntArrayRegion(text_len, 0, 1, &written);
+  return static_cast<jint>(needed);
+}
+
+// out gets the 7 ints of cp_completion_request, language[0] the handle of the language at the caret or 0.
+FN(completionRequest)(JNIEnv *e, jclass, jlong editor, jint id, jintArray out, jlongArray language) -> jboolean {
+  int32_t request[7] = {0};
+  const cp_language *at_caret = nullptr;
+  if (cp_completion_request(ed(editor), id, request, &at_caret) == 0) return JNI_FALSE;
+  jlong found = handle(at_caret);
+  e->SetIntArrayRegion(out, 0, 7, reinterpret_cast<const jint *>(request));
+  e->SetLongArrayRegion(language, 0, 1, &found);
+  return JNI_TRUE;
+}
+
+// The items are copied, not pinned, since the list reads the clock while it takes them.
+FN(completionAnswer)(JNIEnv *e, jclass, jlong editor, jint id, jintArray items, jstring text, jboolean incomplete)
+    -> jboolean {
+  jsize n = e->GetArrayLength(items);
+  std::vector<int32_t> in(static_cast<size_t>(n));
+  if (n > 0) e->GetIntArrayRegion(items, 0, n, reinterpret_cast<jint *>(in.data()));
+  std::u16string s = chars(e, text);
+  return cp_completion_answer(ed(editor), id, in.data(), static_cast<uint32_t>(n), units_of(s), count_of(s),
+                              incomplete ? 1 : 0) != 0;
+}
+
 // The layout. Main thread only. Geometry crosses as the 17 ints of cp_geometry, in its field order.
 static_assert(sizeof(cp_geometry) == 17 * sizeof(int32_t), "cp_geometry is 17 packed ints");
 static_assert(sizeof(cp_layout_config) == 10 * sizeof(int32_t), "cp_layout_config is 10 packed ints");

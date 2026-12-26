@@ -24,6 +24,17 @@ class VectorRunner(private val case: JSONObject) {
   private var widthChanged = false
   private val pairs = IntArray(64)
 
+  // The flags the ops keep, the last state, the request the last op made and every id asked for so far.
+  private var completionFlags = 0
+  private var completionState: CompletionState? = null
+  private var asked: CompletionRequest? = null
+  private var askedDelay = 0
+  private val askedIds = ArrayList<Int>()
+  private var keyResult: CompletionKeyResult? = null
+  // The id of the row the press op put a finger on, and the version of the list before the op.
+  private var pressedId = -1
+  private var versionBefore = 0
+
   // Made by the language op.
   private val engine = object : AutoCloseable {
     private var attached: TestEngine? = null
@@ -77,6 +88,9 @@ class VectorRunner(private val case: JSONObject) {
         val op = ops.getJSONObject(i)
         lastResult = null
         lastError = null
+        asked = null
+        keyResult = null
+        versionBefore = completionState?.version ?: 0
         apply(op)
         op.optJSONObject("expect")?.let { check(it, "after op ${i + 1} (${op.getString("op")})") }
       }
@@ -165,8 +179,111 @@ class VectorRunner(private val case: JSONObject) {
       "anchor" -> anchor = viewport!!.anchor()
       "restore" -> viewport!!.restore(anchor!!)
       "resetRows" -> viewport!!.resetRows()
+      "completions" -> {
+        core.completions.configure(
+          CompletionConfig(
+            enabled = op.optBoolean("enabled", true),
+            builtIn = op.optBoolean("builtIn", false),
+            provider = op.optBoolean("provider", false),
+            triggerCharacters = op.optString("signs", ""),
+            minLength = op.optInt("minLength", 2),
+          ),
+        )
+        syncCompletions()
+      }
+      "typed" -> op.getString("text").codePoints().forEach {
+        core.typeText(String(Character.toChars(it)))
+        syncCompletions(CompletionFlags.TYPED)
+      }
+      "compose" -> {
+        compose(op.getInt("start"), op.getInt("end"), op.getString("text"), op.optBoolean("whole", false))
+        syncCompletions(CompletionFlags.TYPED)
+      }
+      "sync" -> {
+        keepCompletionFlags(op)
+        var flags = if (op.optBoolean("typed", false)) CompletionFlags.TYPED else 0
+        if (op.optBoolean("suspended", false)) flags = flags or CompletionFlags.SUSPENDED
+        syncCompletions(flags)
+      }
+      "show" -> took(core.completions.show(0L, completionFlags))
+      "hide" -> {
+        core.completions.hide()
+        syncCompletions()
+      }
+      "select" -> {
+        core.completions.select(op.getInt("row"))
+        syncCompletions()
+      }
+      "key" -> {
+        val key = CompletionKey.valueOf(op.getString("key").replaceFirstChar(Char::uppercase))
+        keyResult = core.completions.key(key, if (op.optBoolean("onScreen", false)) CompletionFlags.ON_SCREEN else 0)
+        syncCompletions()
+      }
+      // A finger goes down on a row. An accept with pressed is the same finger going up.
+      "press" -> pressedId = core.completions.rows(op.getInt("row"), 1)[0].id
+      "accept" -> {
+        val id = if (op.has("row")) core.completions.rows(op.getInt("row"), 1)[0].id else -1
+        lastResult = core.completions.accept(if (op.optBoolean("pressed", false)) pressedId else id)
+        // The views accept as input.
+        syncCompletions(CompletionFlags.TYPED)
+      }
+      "answer" -> {
+        val (items, text) = packAnswer(op.optJSONArray("items") ?: JSONArray())
+        val id = if (op.has("request")) askedIds[op.getInt("request")] else askedIds.lastOrNull() ?: 0
+        lastResult = core.completions.answer(id, items, text, op.optBoolean("incomplete", false))
+        syncCompletions()
+      }
       else -> fail("op not implemented: $name")
     }
+  }
+
+  // The on-screen keyboard and the strip stay as the last sync op set them.
+  private fun keepCompletionFlags(op: JSONObject) {
+    completionFlags = if (op.optBoolean("onScreen", false)) CompletionFlags.ON_SCREEN else 0
+    if (op.optBoolean("strip", false)) completionFlags = completionFlags or CompletionFlags.STRIP
+  }
+
+  private fun syncCompletions(flags: Int = 0) = took(core.completions.sync(0L, completionFlags or flags))
+
+  // A request is made as soon as the state names it, with no delay.
+  private fun took(state: CompletionState) {
+    completionState = state
+    if (state.request == 0 || state.request == askedIds.lastOrNull()) return
+    askedIds.add(state.request)
+    asked = core.completions.request(state.request)
+    askedDelay = state.requestDelay
+  }
+
+  // What the keyboard sessions send for a composed word: only the part that differs, or the whole word as from Safari.
+  private fun compose(start: Int, end: Int, text: String, whole: Boolean) {
+    val old = core.document.text(start, end)
+    val head = if (whole) 0 else old.commonPrefixWith(text).length
+    val tail = if (whole) 0 else old.drop(head).commonSuffixWith(text.drop(head)).length
+    if (old != text) core.inputReplace(start + head, end - tail, text.substring(head, text.length - tail))
+    core.setSelection(start + text.length, start + text.length)
+  }
+
+  // The buffer cp_completion_answer reads.
+  private fun packAnswer(list: JSONArray): Pair<IntArray, String> {
+    val items = ArrayList<Int>()
+    val text = StringBuilder()
+    fun add(value: Any?): Int {
+      if (value !is String) return -1
+      text.append(value)
+      return value.length
+    }
+    for (i in 0 until list.length()) {
+      val o = list.getJSONObject(i)
+      for (key in listOf("label", "insert", "detail", "filter", "sort")) items.add(add(o.opt(key)))
+      val range = o.optJSONArray("range")
+      val extra = o.optJSONArray("extra") ?: JSONArray()
+      items.addAll(listOf(o.optInt("kind", CompletionKind.Text.ordinal), 0, range?.getInt(0) ?: -1, range?.getInt(1) ?: -1, extra.length()))
+      for (j in 0 until extra.length()) {
+        val e = extra.getJSONArray(j)
+        items.addAll(listOf(e.getInt(0), e.getInt(1), add(e.getString(2))))
+      }
+    }
+    return items.toIntArray() to text.toString()
   }
 
   private fun unitOf(name: String): TextMovement.Unit = when (name) {
@@ -258,6 +375,40 @@ class VectorRunner(private val case: JSONObject) {
       else assertNull("no error expected $where", lastError)
     }
     checkLayout(expect, where)
+    checkCompletions(expect, where)
+  }
+
+  private fun checkCompletions(expect: JSONObject, where: String) {
+    if (completionState == null) return
+    // Ops that are not about the list, such as undo, leave the state to this sync.
+    syncCompletions()
+    val state = completionState!!
+    val rows = core.completions.rows(0, state.count)
+    fun list(key: String) = expect.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.get(it) } }
+    if (expect.has("list")) assertEquals("list $where", list("list"), if (state.open) rows.map { it.label } else null)
+    if (expect.has("selected")) assertEquals("selected $where", expect.getInt("selected"), state.selected)
+    if (expect.has("loading")) assertEquals("loading $where", expect.getBoolean("loading"), state.loading)
+    if (expect.has("range")) assertEquals("range $where", list("range"), listOf(state.start, state.end))
+    if (expect.has("byHand")) assertEquals("byHand $where", expect.getBoolean("byHand"), state.byHand)
+    if (expect.has("strip")) assertEquals("strip $where", expect.getBoolean("strip"), state.strip)
+    if (expect.has("details")) assertEquals("details $where", list("details"), rows.map { it.detail })
+    if (expect.has("kinds")) assertEquals("kinds $where", list("kinds"), rows.map { it.kind.name.lowercase() })
+    if (expect.has("matched")) assertEquals("matched $where", list("matched"), rows.firstOrNull()?.matched)
+    if (expect.has("indexes")) assertEquals("indexes $where", list("indexes"), rows.map { it.index })
+    if (expect.has("moved")) assertEquals("moved $where", expect.getBoolean("moved"), state.version != versionBefore)
+    if (expect.has("key")) assertEquals("key $where", expect.getString("key"), keyResult?.name?.lowercase())
+    if (expect.has("asked")) {
+      val e = expect.optJSONObject("asked")
+      assertEquals("asked word $where", e?.opt("word"), asked?.word)
+      assertEquals("asked start $where", e?.opt("start"), asked?.range?.start)
+      assertEquals("asked end $where", e?.opt("end"), asked?.range?.end)
+      assertEquals("asked reason $where", e?.opt("reason"), asked?.reason?.name?.lowercase())
+      e?.opt("delay")?.let { assertEquals("asked delay $where", it, askedDelay) }
+      e?.opt("line")?.let { assertEquals("asked line $where", it, asked?.position?.line) }
+      e?.opt("column")?.let { assertEquals("asked column $where", it, asked?.position?.column) }
+      e?.opt("revision")?.let { assertEquals("asked revision $where", it, asked?.revision) }
+      e?.opt("language")?.let { assertEquals("asked language $where", it, asked?.languageId) }
+    }
   }
 
   private fun checkLayout(expect: JSONObject, where: String) {

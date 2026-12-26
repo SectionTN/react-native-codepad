@@ -130,6 +130,35 @@ export interface CoreModule {
   _cp_editor_replace_current(ed: Ptr, text: Ptr, length: number): number;
   _cp_editor_replace_all(ed: Ptr, text: Ptr, length: number): number;
 
+  _cp_completion_configure(ed: Ptr, config: Ptr, signs: Ptr, length: number): void;
+  _cp_completion_sync(ed: Ptr, snapshot: Ptr, flags: number, out: Ptr): void;
+  _cp_completion_show(ed: Ptr, snapshot: Ptr, flags: number, out: Ptr): void;
+  _cp_completion_hide(ed: Ptr): void;
+  _cp_completion_select(ed: Ptr, index: number): void;
+  _cp_completion_key(ed: Ptr, key: number, flags: number): number;
+  _cp_completion_accept(ed: Ptr, id: number): number;
+  _cp_completion_rows(
+    ed: Ptr,
+    first: number,
+    count: number,
+    out: Ptr,
+    cap: number,
+    text: Ptr,
+    textCap: number,
+    textLen: Ptr,
+  ): number;
+  _cp_completion_request(ed: Ptr, id: number, out: Ptr, language: Ptr): number;
+  _cp_completion_answer(
+    ed: Ptr,
+    id: number,
+    items: Ptr,
+    count: number,
+    text: Ptr,
+    length: number,
+    incomplete: number,
+  ): number;
+  _cp_language_id(language: Ptr): Ptr;
+
   _cp_layout_configure(layout: Ptr, config: Ptr): number;
   _cp_layout_geometry(layout: Ptr, out: Ptr): void;
   _cp_layout_scroll_to(layout: Ptr, x: number, y: number, out: Ptr): number;
@@ -299,6 +328,10 @@ export function heapOf(m: CoreModule): Heap {
     heaps.set(m, heap);
   }
   return heap;
+}
+
+export function clampInt(n: number): number {
+  return Math.min(Math.max(Math.trunc(n), -0x80000000), 0x7fffffff);
 }
 
 // Runs use with s as a NUL terminated UTF-8 string in the heap.

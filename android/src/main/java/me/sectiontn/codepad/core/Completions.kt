@@ -1,0 +1,196 @@
+package me.sectiontn.codepad.core
+
+import me.sectiontn.codepad.syntax.CoreNative
+
+data class CompletionConfig(
+  val enabled: Boolean = false,
+  /** Names in the file and the language's words. */
+  val builtIn: Boolean = true,
+  /** The app answers requests. */
+  val provider: Boolean = false,
+  /** The characters that ask the provider right away. */
+  val triggerCharacters: String = "",
+  val minLength: Int = 2,
+)
+
+/** What the keyboard and the screen look like at a sync, as bits. */
+object CompletionFlags {
+  /** A keyboard or `typeText` made the edits since the last sync. */
+  const val TYPED = 1
+  const val ON_SCREEN = 2
+  /** The keyboard composes text that is no word of the code. */
+  const val SUSPENDED = 4
+  /** A list opened now is drawn as a strip. */
+  const val STRIP = 8
+}
+
+/** The list as the core has it. While [open] is false only [loading], [version] and the request say something. */
+data class CompletionState(
+  val open: Boolean,
+  val byHand: Boolean,
+  val loading: Boolean,
+  val strip: Boolean,
+  val count: Int,
+  /** -1 without a highlight. */
+  val selected: Int,
+  val start: Int,
+  val end: Int,
+  /** Moves whenever something to draw changes. */
+  val version: Int,
+  /** The provider request to send, 0 for none. */
+  val request: Int,
+  /** Milliseconds to wait before [Completions.request]. */
+  val requestDelay: Int,
+)
+
+enum class CompletionKey { Up, Down, PageUp, PageDown, Tab, Enter, Escape }
+
+enum class CompletionKeyResult {
+  /** The key does what it does without a list. */
+  Pass,
+  Handled,
+  /** End the keyboard's word, then accept. */
+  Accept,
+}
+
+enum class CompletionSource { Provider, Name, Word }
+
+enum class CompletionKind { Function, Method, Variable, Constant, Property, Class, Type, Module, Keyword, Snippet, Text }
+
+data class CompletionRow(
+  val id: Int,
+  val source: CompletionSource,
+  val kind: CompletionKind,
+  /** Its place in the provider's answer, -1 for another source. */
+  val index: Int,
+  val label: String,
+  val detail: String,
+  /** The offsets in [label] that the typed letters matched. */
+  val matched: List<Int>,
+)
+
+data class CompletionRequest(
+  val id: Int,
+  val word: String,
+  val range: Range,
+  val position: Position,
+  val inside: Inside,
+  val reason: Reason,
+  val revision: Int,
+  /** The language at the caret, null without one. */
+  val languageId: String?,
+) {
+  enum class Inside { Code, String, Comment }
+
+  enum class Reason { Typing, Character, Manual }
+}
+
+/** The suggestions for the word at the caret of one editor, kept in the core. Main thread only. */
+class Completions internal constructor(private val core: EditorCore) {
+  private val raw = IntArray(STATE_INTS)
+  // What rows reads into, empty until a list opens and grown when more is asked for.
+  private var ints = IntArray(0)
+  private var units = CharArray(0)
+  private val unitCount = IntArray(1)
+
+  fun configure(config: CompletionConfig) = CoreNative.completionConfigure(
+    core.handle(), config.enabled, config.builtIn, config.provider, config.minLength, config.triggerCharacters,
+  )
+
+  /** Once after each batch of edits, selection moves, and each snapshot, and after a call below that changes the list. */
+  fun sync(snapshot: Long, flags: Int): CompletionState {
+    CoreNative.completionSync(core.handle(), snapshot, flags, raw)
+    return state()
+  }
+
+  /** Opens the list at the caret, on an empty word too. */
+  fun show(snapshot: Long, flags: Int): CompletionState {
+    CoreNative.completionShow(core.handle(), snapshot, flags, raw)
+    return state()
+  }
+
+  /** Closed until the next word. */
+  fun hide() = CoreNative.completionHide(core.handle())
+
+  /** -1 for no highlight. */
+  fun select(index: Int) = CoreNative.completionSelect(core.handle(), index)
+
+  fun key(key: CompletionKey, flags: Int): CompletionKeyResult =
+    CompletionKeyResult.entries[CoreNative.completionKey(core.handle(), key.ordinal, flags)]
+
+  /** [id] is a row's id, -1 for the highlighted row, or the first one without a highlight. */
+  fun accept(id: Int = -1): Boolean = core.acceptCompletion(id)
+
+  fun rows(first: Int, count: Int): List<CompletionRow> {
+    var size = CoreNative.completionRows(core.handle(), first, count, ints, units, unitCount)
+    if (size > ints.size || unitCount[0] > units.size) {
+      if (size > ints.size) ints = IntArray(maxOf(size, ints.size * 2))
+      if (unitCount[0] > units.size) units = CharArray(maxOf(unitCount[0], units.size * 2))
+      size = CoreNative.completionRows(core.handle(), first, count, ints, units, unitCount)
+    }
+    val rows = ArrayList<CompletionRow>()
+    var at = 0
+    var offset = 0
+    fun take(length: Int): String = String(units, offset, length).also { offset += length }
+    while (at < size) {
+      val matched = at + ROW_INTS
+      val end = matched + ints[at + 6]
+      rows.add(
+        CompletionRow(
+          id = ints[at],
+          source = CompletionSource.entries[ints[at + 1]],
+          kind = CompletionKind.entries[ints[at + 2]],
+          index = ints[at + 3],
+          label = take(ints[at + 4]),
+          detail = take(ints[at + 5]),
+          matched = ints.slice(matched until end),
+        ),
+      )
+      at = end
+    }
+    return rows
+  }
+
+  /** What to ask the provider, or null when nobody waits for [id] any more. The answer's ranges belong to the text now. */
+  fun request(id: Int): CompletionRequest? {
+    val out = IntArray(REQUEST_INTS)
+    val language = LongArray(1)
+    if (!CoreNative.completionRequest(core.handle(), id, out, language)) return null
+    val range = Range(out[0], out[1])
+    return CompletionRequest(
+      id = id,
+      word = core.document.text(range.start, range.end),
+      range = range,
+      position = Position(out[2], out[3]),
+      inside = CompletionRequest.Inside.entries[out[4]],
+      reason = CompletionRequest.Reason.entries[out[5]],
+      revision = out[6],
+      languageId = if (language[0] == 0L) null else CoreNative.languageId(language[0]),
+    )
+  }
+
+  /** [items] and [text] as `cp_completion_answer` lays them out. False when nobody waits for [id] or they are malformed. */
+  fun answer(id: Int, items: IntArray, text: String, incomplete: Boolean): Boolean =
+    CoreNative.completionAnswer(core.handle(), id, items, text, incomplete)
+
+  private fun state() = CompletionState(
+    open = raw[0] != 0,
+    byHand = raw[1] != 0,
+    loading = raw[2] != 0,
+    strip = raw[3] != 0,
+    count = raw[4],
+    selected = raw[5],
+    start = raw[6],
+    end = raw[7],
+    version = raw[8],
+    request = raw[9],
+    requestDelay = raw[10],
+  )
+
+  private companion object {
+    // The ints of cp_completion_state, of a row before its matched offsets, and of a request.
+    const val STATE_INTS = 11
+    const val ROW_INTS = 7
+    const val REQUEST_INTS = 7
+  }
+}
