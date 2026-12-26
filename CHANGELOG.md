@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.1 (2026-12-26)
+
+### Indentation
+
+- Enter now indents a new line the way its language does, in 17 languages. After `def f():` in Python, `<div>` in HTML or `case 1:` in JavaScript, the next line goes one level in. Before, Enter copied the line above and only added a level after a bracket. Kotlin, INI and DTD have no rules yet and keep that behavior.
+- A line moves back when you type what closes its block, such as `}`, `</div>`, `end` or `else:`. One undo takes back both the character and the move.
+- Enter uses the tabs or spaces the file already has. A file indented by two spaces keeps two, even when `tabSize` is 4. Before, Enter added spaces after a tab in a file indented with tabs.
+- A custom language can bring its own rules in `queries/indents.scm`. Run the `language` command again to add them. If your scanner reads the keywords, list them in `queries/indent-triggers.txt`.
+- To keep every new line at the start of the line, set `autoIndent` to `false`, as before.
+
+### Editor
+
+- With `scrollEnabled={false}` and `avoidKeyboard`, closing the keyboard now leaves the page where it is. Before, a page you had scrolled away from the caret jumped back to it. Scrolling a view above the page no longer moves it either.
+- Closing a screen while its editor has focus now closes the keyboard on Android. Before, the keyboard stayed open and the focus moved to the next editor on screen.
+- Where two colors apply to the same text, the editor now picks the one the language asks for. In C, the parameter in `const char *text` is colored as a parameter. Before, it had the color of a plain variable.
+
+### Web
+
+- In a page, the caret now stays in view when the scroll container is taller than the window, and in browsers that don't support instant scrolling.
+- `keyboardOffset` no longer adds space under a `readOnly` editor after a touch.
+- Paste in the edit menu no longer replaces a selection you made while the clipboard was being read.
+- The caret handle stays while you hold it. Before, it disappeared after 4 seconds.
+- Undo from the browser's menu now changes only the focused editor. Before, it could also undo a step in another one.
+- A line with many overlapping underlines draws much faster: 1,024 of them take 3 ms instead of 333 ms.
+
 ## 0.2.0 (2026-12-04)
 
 ### Web

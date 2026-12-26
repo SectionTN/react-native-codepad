@@ -138,6 +138,7 @@ The docs are also available as plain text in [`llms-full.txt`](https://reactnati
 - [x] 0.1.6: decorations (underlines, space under a line and line backgrounds)
 - [x] 0.1.7: PHP and SQL language packages
 - [x] 0.2: the web, through React Native Web
+- [x] 0.2.1: indentation from each language's grammar
 - [ ] Autocomplete and an LSP client
 - [ ] Code folding and a minimap
 - [ ] Multiple cursors, diagnostics, font ligatures and bidi editing
