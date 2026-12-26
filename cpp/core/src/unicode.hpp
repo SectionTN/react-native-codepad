@@ -12,7 +12,7 @@ enum Incb : uint8_t { kIncbNone, kIncbLinker, kIncbConsonant, kIncbExtend };
 struct Range {
   uint32_t first;
   uint32_t last;
-  uint8_t value;
+  uint16_t value;
 };
 
 extern const Range kGraphemeBreak[];
@@ -23,11 +23,23 @@ extern const Range kIndicConjunctBreak[];
 extern const uint32_t kIndicConjunctBreakCount;
 extern const Range kWhiteSpace[];
 extern const uint32_t kWhiteSpaceCount;
+extern const Range kNameUnit[];
+extern const uint32_t kNameUnitCount;
+// The value is what to add to a unit, modulo 0x10000.
+extern const Range kFold[];
+extern const uint32_t kFoldCount;
+extern const Range kUppercase[];
+extern const uint32_t kUppercaseCount;
 
 Gcb grapheme_break(uint32_t code_point);
 bool is_white_space(uint32_t code_point);
 // ASCII letters, digits and underscore.
 bool is_word_unit(cp_unit unit);
+// Letters and digits of every script, the marks they carry, and underscore. Never a surrogate.
+bool is_name_unit(char16_t unit);
+// The unit with its case folded, one unit to one, or the unit itself.
+char16_t fold(char16_t unit);
+bool is_uppercase(char16_t unit);
 
 // Grapheme cluster boundaries (UAX 29) within text. offset must sit on a boundary for next_grapheme.
 uint32_t next_grapheme(const cp_unit *text, uint32_t length, uint32_t offset);
