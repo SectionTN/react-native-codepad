@@ -670,3 +670,26 @@ if (dir && !existsSync(javascript))
     expect(m._cpw_test_slots()).toBe(slots);
   },
 );
+
+// A provider can reply once its editor is gone, and by then another one may have its memory.
+(dir ? test : test.skip)('an answer after close reaches no editor', () => {
+  const open = () => {
+    const core = new EditorCore(m);
+    core.completions.configure({
+      enabled: true,
+      builtIn: false,
+      provider: true,
+      triggerCharacters: '',
+      minLength: 2,
+    });
+    core.typeText('co');
+    return { core, request: core.completions.sync(0, CompletionFlags.Typed).request };
+  };
+  const { items, text } = packAnswer([{ label: 'console' }]);
+  const gone = open();
+  gone.core.close();
+  const next = open();
+  expect(gone.core.completions.answer(gone.request, items, text, false)).toBe(false);
+  expect(next.core.completions.sync(0, 0).loading).toBe(true);
+  next.core.close();
+});

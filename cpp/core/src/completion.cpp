@@ -279,7 +279,7 @@ bool Completion::accept(int32_t id) {
   // The item goes away here, and the host may call back during the edits.
   close();
   if (changes) {
-    editor_.apply(edits);
+    editor_.apply(std::move(edits));
   } else {
     editor_.set_selection(main.end, main.end);
   }
@@ -539,17 +539,7 @@ Completion::Asked Completion::asked_now(const Word &word) const {
 }
 
 std::optional<Completion::Range> Completion::moved(Range range) const {
-  for (const EditSpan &edit : editor_.decorations.edits()) {
-    if (edit.revision <= answered_.revision) continue;
-    if (edit.old_end <= range.start) {
-      int32_t delta = edit.new_length - (edit.old_end - edit.start);
-      range.start += delta;
-      range.end += delta;
-    } else if (edit.start < range.end) {
-      return std::nullopt;
-    }
-  }
-  return range;
+  return editor_.decorations.moved(range, answered_.revision);
 }
 
 Completion::Range Completion::target(const Item &item, const Word &word) const {

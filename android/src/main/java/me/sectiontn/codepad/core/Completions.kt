@@ -169,9 +169,9 @@ class Completions internal constructor(private val core: EditorCore) {
     )
   }
 
-  /** [items] and [text] as `cp_completion_answer` lays them out. False when nobody waits for [id] or they are malformed. */
+  /** As `cp_completion_answer` takes them. False when nobody waits for [id], they are malformed or the editor is closed. */
   fun answer(id: Int, items: IntArray, text: String, incomplete: Boolean): Boolean =
-    CoreNative.completionAnswer(core.handle(), id, items, text, incomplete)
+    core.isOpen && CoreNative.completionAnswer(core.handle(), id, items, text, incomplete)
 
   private fun state() = CompletionState(
     open = raw[0] != 0,

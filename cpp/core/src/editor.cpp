@@ -172,6 +172,7 @@ void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, in
   decorations.edited(p.change, doc);
   completion.edited(p.change, origin, before);
   completion.replaced();
+  replaced_++;
   if (layout_) {
     layout_->edited(p.change, doc, decorations.items());
     layout_->set_newline_typed(false);
@@ -189,14 +190,31 @@ void Editor::set_text(std::u16string_view text, bool keep_history) {
   decorations.reset(doc.revision());
   if (layout_) layout_->set_gaps(decorations.items());
   completion.replaced();
+  replaced_++;
 }
 
-void Editor::apply(const std::vector<TextEdit> &edits) {
+void Editor::apply(std::vector<TextEdit> edits) {
   undo_.begin_group(selection());
   bool newline = false;
-  for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
-    replace(it->start, it->end, it->text, CP_ORIGIN_INPUT, false, it->caret);
-    if (it->caret) newline = it->text.find(u'\n') != std::u16string::npos;
+  uint32_t replaced = replaced_;
+  while (!edits.empty()) {
+    TextEdit edit = std::move(edits.back());
+    edits.pop_back();
+    int32_t revision = replace(edit.start, edit.end, edit.text, CP_ORIGIN_INPUT, false, edit.caret).revision;
+    if (edit.caret) newline = edit.text.find(u'\n') != std::u16string::npos;
+    if (doc.revision() == revision) continue;
+    // Later edits came from a listener. The ones still to do lie above this one, so only those later edits move them.
+    if (replaced_ != replaced || !decorations.knows(revision)) break;
+    std::vector<TextEdit> left;
+    for (TextEdit &next : edits) {
+      std::optional<OffsetRange> now =
+          decorations.moved({static_cast<int32_t>(next.start), static_cast<int32_t>(next.end)}, revision);
+      if (!now) continue;
+      next.start = static_cast<uint32_t>(now->start);
+      next.end = static_cast<uint32_t>(now->end);
+      left.push_back(std::move(next));
+    }
+    edits = std::move(left);
   }
   // A line added above the caret is no reason to scroll to the start of its line.
   if (layout_) layout_->set_newline_typed(newline);

@@ -92,6 +92,11 @@ export class EditorCore {
     this.pushSettings();
   }
 
+  // False once close freed the core.
+  get isOpen(): boolean {
+    return !this.closed;
+  }
+
   get settings(): EditorSettings {
     return { ...this.current };
   }
