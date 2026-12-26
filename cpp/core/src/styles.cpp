@@ -17,8 +17,9 @@ struct Table {
 };
 
 Table &table() {
-  static Table instance;
-  return instance;
+  // Never destroyed: a worker may still compile a query while the process exits.
+  static Table *instance = new Table;
+  return *instance;
 }
 
 }  // namespace
