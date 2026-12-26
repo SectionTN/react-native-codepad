@@ -727,13 +727,10 @@ public final class CPLangPython: NSObject, CPLanguageProvider {
 :
 ]
 as
-break
-continue
 elif
 else
 except
 finally
-return
 }
 (	o	)
 [	o	]

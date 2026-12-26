@@ -589,11 +589,9 @@ class CLanguage : LanguageProvider {
 (comment) @indent.auto
 """
     private val INDENT_TRIGGERS: String = """)
-;
 case
 default
 else
-if
 {
 }
 (	o	)

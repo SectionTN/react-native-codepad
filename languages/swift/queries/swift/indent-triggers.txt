@@ -1,12 +1,9 @@
 (
 )
-,
 >
 ]
 case
 default
-if
-init
 }
 (	o	)
 <	o	>

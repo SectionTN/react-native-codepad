@@ -73,7 +73,9 @@ function gen(ids: string[]): void {
             `warning: ${entry.id}/${g.name}: no src/grammar.json, trigger tokens come from the indents query only\n`,
           );
         }
-        q.indentTriggers = indentTokens(q.indents, grammarJson[g.name] ?? null).join('\n');
+        q.indentTriggers = indentTokens(q.indents, grammarJson[g.name] ?? null, g.notTriggers).join(
+          '\n',
+        );
       }
       queries[g.name] = q;
     }

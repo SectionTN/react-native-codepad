@@ -772,7 +772,6 @@ public final class CPLangRust: NSObject, CPLanguageProvider {
 """#
   public let indentTriggers: String = #"""
 )
-,
 ]
 where
 {

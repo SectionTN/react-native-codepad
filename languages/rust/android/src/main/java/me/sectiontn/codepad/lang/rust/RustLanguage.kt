@@ -777,7 +777,6 @@ class RustLanguage : LanguageProvider {
 (raw_string_literal) @indent.auto
 """
     private val INDENT_TRIGGERS: String = """)
-,
 ]
 where
 {

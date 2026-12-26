@@ -483,13 +483,10 @@ public final class CPLangSwift: NSObject, CPLanguageProvider {
   public let indentTriggers: String = #"""
 (
 )
-,
 >
 ]
 case
 default
-if
-init
 }
 (	o	)
 <	o	>

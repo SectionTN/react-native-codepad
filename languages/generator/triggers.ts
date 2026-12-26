@@ -13,7 +13,9 @@ import { type Tok, tokenize } from './scm.ts';
 
 export type { GrammarJson } from './grammar-words.ts';
 
-const CLOSING = new Set(['@indent.branch', '@indent.dedent', '@indent.end']);
+// Only a branch moves the line it is on. The other two are about the lines below, as after Python's return.
+const MOVING = new Set(['@indent.branch']);
+const CLOSING = new Set([...MOVING, '@indent.dedent', '@indent.end']);
 const SUFFIX = new Set(['?', '*', '+']);
 
 /**
@@ -21,11 +23,15 @@ const SUFFIX = new Set(['?', '*', '+']);
  * and "i" when it ignores case. They are the literals captured as indent.branch, indent.dedent or indent.end, the
  * literals of the grammar rules of the nodes captured that way, and the words of labels such as case.
  */
-export function indentTriggers(indents: string, grammar: GrammarJson | null): string[] {
+export function indentTriggers(
+  indents: string,
+  grammar: GrammarJson | null,
+  captures: ReadonlySet<string> = MOVING,
+): string[] {
   const toks = tokenize(indents);
   const out = new Set<string>();
   for (let k = 0; k < toks.length; k++) {
-    if (toks[k]!.t !== 'cap' || !CLOSING.has(toks[k]!.v)) continue;
+    if (toks[k]!.t !== 'cap' || !captures.has(toks[k]!.v)) continue;
     let at = k - 1;
     while (
       at >= 0 &&
@@ -41,17 +47,26 @@ export function indentTriggers(indents: string, grammar: GrammarJson | null): st
       else if (element.type && grammar) literals(ruleOf(grammar, element.type), grammar, out);
     }
   }
-  for (const word of compared(toks)) out.add(word);
+  for (const word of compared(toks, captures)) out.add(word);
   if (grammar) {
     for (const type of begins(toks)) labels(type, grammar, out);
   }
   return [...out].sort();
 }
 
-/** The lines of indent-triggers.txt: the triggers, then the pairs of tokens that open and close code. */
-export function indentTokens(indents: string, grammar: GrammarJson | null): string[] {
-  const triggers = indentTriggers(indents, grammar);
-  return grammar ? [...triggers, ...indentPairs(grammar, new Set(triggers))] : triggers;
+/**
+ * The lines of indent-triggers.txt: the triggers, then the pairs of tokens that open and close code. not names words the
+ * query captures like a branch though they open a declaration of their own, as Swift's init does.
+ */
+export function indentTokens(
+  indents: string,
+  grammar: GrammarJson | null,
+  not: readonly string[] = [],
+): string[] {
+  const left = (captures: ReadonlySet<string>) =>
+    indentTriggers(indents, grammar, captures).filter((word) => !not.includes(word));
+  const triggers = left(MOVING);
+  return grammar ? [...triggers, ...indentPairs(grammar, new Set(left(CLOSING)))] : triggers;
 }
 
 const MIRROR: Record<string, string> = { ')': '(', ']': '[', '}': '{', '>': '<' };
@@ -226,10 +241,10 @@ function literals(rule: Rule | undefined, grammar: GrammarJson, out: Set<string>
 }
 
 // The words a predicate compares a closing capture to, as in (#any-of? @indent.branch "FinSi" "Sinon").
-function compared(toks: Tok[]): string[] {
+function compared(toks: Tok[], captures: ReadonlySet<string>): string[] {
   return toks.flatMap((tok, k) => {
     const names = tok.t === 'open' && /^#(any-of|eq)\?$/.test(toks[k + 1]?.v ?? '');
-    if (!names || !CLOSING.has(toks[k + 2]?.v ?? '')) return [];
+    if (!names || !captures.has(toks[k + 2]?.v ?? '')) return [];
     const end = toks.findIndex((t, i) => i > k && t.t === 'close');
     return toks.slice(k + 3, end).flatMap((t) => (t.t === 'str' ? t.v : []));
   });
