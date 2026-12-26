@@ -174,14 +174,17 @@ function completionsOf(
   grammar: GrammarJson | null,
   own: OwnCompletions,
 ): string[] {
-  const given = own.signs == null ? {} : { signs: own.signs };
-  const lines = completionLines(highlights, grammar, given);
-  const setting = (name: string) => lines.filter((line) => line.startsWith(`${name}\t`));
+  const lines = completionLines(highlights, grammar);
+  const found = (name: string) => lines.filter((line) => line.startsWith(`${name}\t`));
+  const words = own.words
+    ? [...new Set(own.words)].sort()
+    : lines.filter((line) => !line.includes('\t'));
   const names = own.names?.length ? [['names', ...own.names].join('\t')] : [];
+  const signs = own.signs ? [`signs\t${own.signs}`] : [];
   return [
-    ...(own.words ? [...new Set(own.words)].sort() : lines.filter((line) => !line.includes('\t'))),
-    ...(own.names ? names : setting('names')),
-    ...setting('signs'),
+    ...words,
+    ...(own.names ? names : found('names')),
+    ...(own.signs == null ? found('signs') : signs),
   ];
 }
 

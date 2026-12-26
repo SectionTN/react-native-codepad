@@ -413,6 +413,18 @@ test('queries/completions.txt replaces only the parts it has', () => {
   assert.equal(completions('names\nsigns\n'), 'names\nsigns\nnames\tkey\nsigns\t-\n');
 });
 
+test('the signs of an author leave the generated words alone', () => {
+  const dashed = (dir: string) => {
+    const query = '\n((key) @function.builtin (#eq? @function.builtin "my-word"))\n';
+    const file = path.join(dir, 'queries/highlights.scm');
+    writeFileSync(file, readFileSync(file, 'utf8') + query);
+  };
+  const words = 'begin\nend\nfalse\nmy-word\ntrue\nnames\tkey\n';
+  assert.equal(completions(undefined, dashed), `${words}signs\t-\n`);
+  assert.equal(completions('signs\t\n', dashed), words);
+  assert.equal(completions('signs\t$\n', dashed), `${words}signs\t$\n`);
+});
+
 test('names or signs with nothing after the tab means none', () => {
   assert.equal(completions('names\t\nsigns\t\n'), 'begin\nend\nfalse\ntrue\n');
 });

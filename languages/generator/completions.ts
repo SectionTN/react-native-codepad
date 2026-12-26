@@ -130,6 +130,8 @@ class Reading {
   // The rules whose node can have no child.
   private readonly childless = new Set<string>();
   private readonly patterns = new Map<string, RegExp[]>();
+  // What hidden rules wrap, null while one is being read.
+  private readonly wraps = new Map<string, string[] | null>();
   // The expressions of hidden rules, null while one is being read.
   private readonly sources = new Map<string, string | null>();
   // The tokens only the scanner reads.
@@ -224,38 +226,74 @@ class Reading {
     return !body || this.canBeEmpty(body, true);
   }
 
-  /** The type itself when its node can have no child, and the names right under it for a way to write it that always has. */
-  leaves(type: string): string[] {
+  private canBeLeaf(type: string): boolean {
     const bodies = this.bodies(type);
-    const parents = bodies.filter((body) => !this.isLeaf(body));
-    const itself = parents.length === bodies.length && parents.length > 0 ? [] : [type];
-    return [...itself, ...parents.flatMap((body) => this.namesUnder(body!))];
+    return bodies.length === 0 || bodies.some((body) => this.isLeaf(body));
   }
 
-  private namesUnder(parent: Rule): string[] {
-    const under = new Set<string>();
+  /** The type itself when its node can have no child, and the names right under it or under a node that wraps one. */
+  leaves(type: string): string[] {
+    const found = new Set<string>(this.canBeLeaf(type) ? [type] : []);
     const seen = new Set<string>();
-    const visit = (rule: Rule | undefined): void => {
+    const enter = (name: string): void => {
+      if (seen.has(name)) return;
+      seen.add(name);
+      if (!name.startsWith('keyword_') && this.readsNames(name)) found.add(name);
+      for (const body of this.bodies(name))
+        for (const inner of (body && this.wrapped(body)) ?? []) enter(inner);
+    };
+    const visit = (rule: Rule | null | undefined): void => {
       if (!rule) return;
       const name = rule.name ?? '';
       if (rule.type === 'ALIAS') {
-        if (rule.named) under.add(rule.value as string);
+        if (rule.named) enter(rule.value as string);
       } else if (rule.type !== 'SYMBOL') {
         for (const member of rule.members ?? []) visit(member);
         visit(rule.content);
-      } else if (!this.isHidden(name)) under.add(name);
+      } else if (!this.isHidden(name)) enter(name);
       else if (!seen.has(name)) {
         seen.add(name);
         visit(this.rules.get(name));
       }
     };
-    visit(parent);
-    return [...under].filter(
-      (type) =>
-        !type.startsWith('keyword_') &&
-        this.bodies(type).some((body) => this.isLeaf(body)) &&
-        this.readsNames(type),
-    );
+    for (const body of this.bodies(type)) visit(body);
+    return [...found];
+  }
+
+  // The types the node inside a rule can have, none when it holds text only, or null when it holds nodes of several types.
+  private wrapped(rule: Rule): string[] | null {
+    const inner = unwrap(rule);
+    const parts = () => (inner.members ?? []).map((member) => this.wrapped(member));
+    switch (inner.type) {
+      case 'SYMBOL':
+        return this.isHidden(inner.name!) ? this.hiddenWrapped(inner.name!) : [inner.name!];
+      case 'ALIAS':
+        return inner.named ? [inner.value as string] : [];
+      case 'CHOICE': {
+        const known = parts().filter((part) => part !== null);
+        return known.length > 0 ? [...new Set(known.flat())] : null;
+      }
+      case 'SEQ': {
+        const nodes = parts().filter((part) => part?.length !== 0);
+        if (nodes.length > 1) return oneType(nodes);
+        return nodes.length === 0 ? [] : nodes[0]!;
+      }
+      case 'REPEAT':
+      case 'REPEAT1':
+        return oneType([this.wrapped(inner.content!)]);
+      default:
+        return [];
+    }
+  }
+
+  private hiddenWrapped(name: string): string[] | null {
+    const known = this.wraps.get(name);
+    if (known !== undefined) return known;
+    this.wraps.set(name, null);
+    const rule = this.rules.get(name);
+    const found = rule ? this.wrapped(rule) : [];
+    this.wraps.set(name, found);
+    return found;
   }
 
   // The patterns of a type that read a plain name.
@@ -368,6 +406,12 @@ class Reading {
     if (word) return [word];
     return isKeyword(name, keywords) ? [name] : [];
   }
+}
+
+// The one type all the parts of a rule have, or null.
+function oneType(parts: (string[] | null)[]): string[] | null {
+  const types = [...new Set(parts.flatMap((part) => part ?? [null]))];
+  return types.length > 1 || types[0] === null ? null : (types as string[]);
 }
 
 // A longer name, such as string_fragment, tells what a token is and not how it is spelled.

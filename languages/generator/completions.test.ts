@@ -259,6 +259,44 @@ test('a node written in two ways gives its type and the names under the one that
   assert.deepEqual(completionLines('(class_name) @type', g), ['names\tclass_name\tidentifier']);
 });
 
+test('a node written as a word or from parts gives its type and the names of the parts', () => {
+  const g = grammar({
+    name: choice(pat('[a-z]+'), seq(sym('identifier'), str('.'), sym('identifier'))),
+    identifier: pat('[a-z]+'),
+  });
+  assert.deepEqual(completionLines('(name) @variable', g), ['names\tidentifier\tname']);
+});
+
+test('a name is found through the nodes that wrap it, also when they hold each other', () => {
+  const g = grammar({
+    name: sym('wrapper'),
+    wrapper: choice(sym('identifier'), sym('group'), sym('quoted'), sym('path')),
+    path: seq(sym('part'), repeat(seq(str('.'), sym('part')))),
+    part: pat('[a-z]+'),
+    group: seq(str('('), sym('wrapper'), str(')')),
+    quoted: seq(str('<'), sym('_inner'), str('>')),
+    _inner: choice(sym('entity'), sym('_plain'), sym('_inner')),
+    _plain: pat('[a-z]+'),
+    identifier: pat('[a-z]+'),
+    entity: pat('[a-z]+'),
+  });
+  assert.deepEqual(completionLines('(name) @variable', g), ['names\tentity\tidentifier\tpart']);
+});
+
+// Otherwise a call would list the names of everything its arguments can hold.
+test('a node with several nodes inside is no wrapper', () => {
+  const g = grammar({
+    call: seq(sym('identifier'), sym('arguments')),
+    arguments: seq(str('('), repeat(sym('argument')), str(')')),
+    argument: seq(sym('size'), sym('unit')),
+    identifier: pat('[a-z]+'),
+    size: pat('[0-9]+'),
+    unit: pat('[a-z]+'),
+  });
+  assert.deepEqual(completionLines('(call) @function', g), ['names\tidentifier']);
+  assert.deepEqual(completionLines('(arguments) @function', g), []);
+});
+
 test('an alias of a choice renames each of its nodes', () => {
   const g = grammar({
     pair: seq(alias(choice(sym('identifier'), sym('_reserved')), 'key', true), str('=')),
