@@ -23,6 +23,7 @@
 #include "spans.hpp"
 #include "text.hpp"
 #include "tree.hpp"
+#include "unfinished.hpp"
 
 namespace codepad {
 namespace {
@@ -166,6 +167,8 @@ struct MainTrees {
   const cp_language *language = nullptr;
   Tree tree;
   std::shared_ptr<const std::vector<InjectedTree>> injected;
+  // The host language and every injected one, each once.
+  std::vector<const cp_language *> languages;
 };
 
 // An edit made since the latest snapshot, with the revision it produced.
@@ -179,13 +182,16 @@ struct LoggedEdit {
 // Edits kept for the catch-up. Past this many nothing catches up until the next snapshot lands.
 constexpr size_t kIndentLogCap = 256;
 
+// How far above a line its catch-up looks, however many of the lines there are blank.
+constexpr int32_t kLinesUp = 1000;
+
 // The lines a catch-up reads: the two non-blank lines above offset's line through the line below it, and every line
 // edited since the snapshot inside [start, end], whose old siblings may be wrong.
 LineRun lines_to_read(const Document &doc, int32_t offset, const std::vector<LoggedEdit> &edits, int32_t start,
                       int32_t end) {
   int32_t line = doc.line_at(static_cast<uint32_t>(offset));
   int32_t first = line;
-  for (int32_t found = 0; found < 2 && first > 0;) {
+  for (int32_t found = 0; found < 2 && first > std::max(line - kLinesUp, 0);) {
     first--;
     std::u16string text = doc.text(doc.line_start(first), doc.line_end(first));
     if (std::any_of(text.begin(), text.end(), [](char16_t c) { return c != u' ' && c != u'\t'; })) found++;
@@ -202,6 +208,20 @@ LineRun lines_to_read(const Document &doc, int32_t offset, const std::vector<Log
     last = std::max(last, doc.line_at(static_cast<uint32_t>(pairs[i + 1])));
   }
   return {first, last};
+}
+
+// Six-int ranges after text went in at from, which the range holding it takes.
+void shift_ranges(std::vector<int32_t> &ranges, int32_t from, int32_t to, cp_point start, cp_point end) {
+  auto moved = [&](int32_t &offset, int32_t &row, int32_t &column) {
+    if (offset < from) return;
+    offset += to - from;
+    if (row == start.line) column += end.column - start.column;
+    row += end.line - start.line;
+  };
+  for (size_t i = 0; i + 5 < ranges.size(); i += 6) {
+    if (ranges[i] > from) moved(ranges[i], ranges[i + 2], ranges[i + 3]);
+    moved(ranges[i + 1], ranges[i + 4], ranges[i + 5]);
+  }
 }
 
 bool comment_language(const std::string &id) {
@@ -803,6 +823,12 @@ struct Engine : std::enable_shared_from_this<Engine> {
     trees->language = lang;
     trees->tree = Tree(ts_tree_copy(live));
     trees->injected = snapshot->injected;
+    trees->languages = {lang};
+    for (const InjectedTree &inj : *snapshot->injected) {
+      if (std::find(trees->languages.begin(), trees->languages.end(), inj.language) == trees->languages.end()) {
+        trees->languages.push_back(inj.language);
+      }
+    }
     post(snapshot, std::move(trees));
     warm(lang);
     for (const auto &k : kept) warm(k->language);
@@ -830,8 +856,98 @@ struct Engine : std::enable_shared_from_this<Engine> {
                    main_log.end());
   }
 
+  // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
+  Tree reparse_copy(const Tree &tree, const Document &text, const Document::Pending &p, std::vector<int32_t> ranges,
+                    int64_t cap) {
+    auto from = static_cast<int32_t>(p.change.start);
+    auto old_end = static_cast<int32_t>(p.change.end());
+    auto to = static_cast<int32_t>(p.change.new_end());
+    TSInputEdit edit = input_edit(from, old_end, to, p.start_point, p.old_end_point, p.new_end_point);
+    Tree old = copy(tree);
+    ts_tree_edit(old.get(), &edit);
+    shift_ranges(ranges, old_end, to, p.old_end_point, p.new_end_point);
+    set_included_ranges(main_parser.get(), ranges);
+    Tree next(parse(main_parser.get(), old.get(), *text.view(), nullptr, cap, host));
+    if (!next) ts_parser_reset(main_parser.get());
+    return next;
+  }
+
+  // Finishes the code at the end of line in a private copy of the text: a body for a statement that stops at its head,
+  // then what closes the open blocks. out stays as it is when the code around the line still reads with an error.
+  void finish(IndentTree &out, const Document &doc, int32_t line, const std::vector<int32_t> &ranges, int64_t deadline) {
+    TSNode root = ts_tree_root_node(out.tree.get());
+    out.broken = unfinished(root, doc, line);
+    Head head = head_of(*out.language, root, doc, line);
+    // A case reads well with nothing after it, but then it ends above the new line. One more statement shows whether the
+    // line is still inside, which an if without braces is not.
+    bool more = head == Head::kCase || head == Head::kNext;
+    if (!out.broken && !more) return;
+    std::u16string closing = out.broken ? closers(*out.language, root, doc, line) : u"";
+    out.open = !closing.empty();
+    // A broken colon outside any bracket is Python's else: at the wrong depth, which no body helps.
+    if (out.broken && head == Head::kCase && closing.empty()) return;
+    std::vector<std::u16string> bodies{u"", u";", u"{\n}"};
+    if (more) bodies = {u";", u""};
+    if (head == Head::kNone) bodies.resize(1);
+    for (const std::u16string &body : bodies) {
+      std::u16string end = (body.empty() ? u"" : u"\n") + body + closing;
+      if (end.empty()) continue;
+      // 0 means no limit to a parse, so a spent budget must not reach it.
+      int64_t cap = deadline > 0 ? deadline - now() : 0;
+      if (deadline > 0 && cap <= 0) {
+        out.over = true;
+        return;
+      }
+      auto text = std::make_unique<Document>(doc);
+      uint32_t at = doc.line_end(line);
+      Document::Pending p = text->prepare(at, at, end);
+      text->commit(p);
+      Tree next = reparse_copy(out.tree, *text, p, ranges, cap);
+      if (!next) {
+        out.over = true;
+        return;
+      }
+      TSNode after = ts_tree_root_node(next.get());
+      // Good code has to stay good: JSON takes no semicolon anywhere.
+      if (unfinished(after, *text, line) || (!ts_node_has_error(root) && ts_node_has_error(after))) continue;
+      out.tree = std::move(next);
+      out.added = text->line_count() - doc.line_count();
+      out.finished = std::move(text);
+      out.broken = false;
+      return;
+    }
+  }
+
+  // Main thread. See engine_reindented_tree.
+  IndentTree reindented_tree(const IndentTree &from, const Document &doc, int32_t line, std::u16string_view indent,
+                             int64_t cap) {
+    IndentTree out;
+    if (!from.language || !from.tree || from.finished || cap < 0) return out;
+    int64_t start = now();
+    uint32_t begin = doc.line_start(line);
+    uint32_t end = begin;
+    while (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t') end++;
+    auto text = std::make_unique<Document>(doc);
+    Document::Pending p = text->prepare(begin, end, indent);
+    text->commit(p);
+    out.parsed = true;
+    out.tree = reparse_copy(from.tree, *text, p, from.ranges, cap);
+    out.over = !out.tree;
+    if (out.tree) {
+      out.language = from.language;
+      std::vector<int32_t> ranges = from.ranges;
+      shift_ranges(ranges, static_cast<int32_t>(end), static_cast<int32_t>(p.change.new_end()), p.old_end_point,
+                   p.new_end_point);
+      out.errors = ts_node_has_error(ts_tree_root_node(out.tree.get()));
+      finish(out, *text, line, ranges, cap > 0 ? start + cap : 0);
+      if (!out.finished) out.finished = std::move(text);
+    }
+    out.micros = now() - start;
+    return out;
+  }
+
   // Main thread. See engine_indent_tree.
-  IndentTree indent_tree(const Document &doc, uint32_t offset, int64_t cap) {
+  IndentTree indent_tree(const Document &doc, uint32_t offset, int64_t cap, const Document::Pending *pending) {
     std::shared_ptr<const MainTrees> trees;
     std::vector<LoggedEdit> edits;
     {
@@ -841,6 +957,13 @@ struct Engine : std::enable_shared_from_this<Engine> {
       for (const LoggedEdit &l : main_log) {
         if (l.revision > trees->revision) edits.push_back(l);
       }
+    }
+    if (pending) {
+      auto start = static_cast<int32_t>(pending->change.start);
+      auto old_end = static_cast<int32_t>(pending->change.end());
+      auto new_end = static_cast<int32_t>(pending->change.new_end());
+      const cp_point &s = pending->start_point, &oe = pending->old_end_point, &ne = pending->new_end_point;
+      edits.push_back({input_edit(start, old_end, new_end, s, oe, ne), start, old_end, new_end, s, oe, ne, doc.revision()});
     }
     int32_t expected = trees->revision;
     for (const LoggedEdit &l : edits) {
@@ -907,12 +1030,23 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
     // No ranges means the whole text.
     set_included_ranges(parser, without_lines(ranges, far, doc));
+    int64_t start = now();
     Tree parsed(parse(parser, old.get(), *text, nullptr, cap, host));
+    int64_t micros = now() - start;
+    IndentTree out;
+    out.parsed = true;
+    out.micros = micros;
     if (!parsed) {
       ts_parser_reset(parser);
-      return {};
+      out.over = true;
+      return out;
     }
-    return {lang, std::move(parsed)};
+    out.language = lang;
+    out.tree = std::move(parsed);
+    out.ranges = without_lines(ranges, far, doc);
+    finish(out, doc, doc.line_at(offset), out.ranges, cap > 0 ? start + cap : 0);
+    out.micros = now() - start;
+    return out;
   }
 };
 
@@ -926,8 +1060,26 @@ namespace codepad {
 
 std::shared_ptr<Engine> engine_of(cp_engine *engine) { return engine->engine; }
 
-IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros) {
-  return engine.indent_tree(doc, offset, cap_micros);
+bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to) {
+  std::shared_ptr<const MainTrees> trees;
+  {
+    std::lock_guard lock(engine.main_mutex);
+    trees = engine.main_trees;
+  }
+  if (!trees) return false;
+  return std::any_of(trees->languages.begin(), trees->languages.end(), [&](const cp_language *language) {
+    return triggers::should_check(language->indent_tokens, line, from, to);
+  });
+}
+
+IndentTree engine_reindented_tree(Engine &engine, const IndentTree &from, const Document &doc, int32_t line,
+                                  std::u16string_view indent, int64_t cap_micros) {
+  return engine.reindented_tree(from, doc, line, indent, cap_micros);
+}
+
+IndentTree engine_indent_tree(Engine &engine, const Document &doc, uint32_t offset, int64_t cap_micros,
+                              const Document::Pending *pending) {
+  return engine.indent_tree(doc, offset, cap_micros, pending);
 }
 
 uint64_t engine_attach(Engine &engine, SharedText text, int32_t revision) {

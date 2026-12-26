@@ -235,6 +235,8 @@ int32_t cp_search_find(const cp_search *search, cp_text *text, cp_search_scan *s
 
 void cp_search_release(cp_search *search) { delete search; }
 
+extern "C" void cp_editor_indent_stats(const cp_editor *editor, cp_indent_stats *out) { *out = editor->indent_stats(); }
+
 #ifdef CODEPAD_TEST_HOOKS
 extern "C" int32_t cp_test_indent_line(cp_editor *editor, int32_t line, int64_t cap_micros) {
   codepad::Engine *engine = editor->engine();

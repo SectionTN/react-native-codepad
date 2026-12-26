@@ -30,6 +30,8 @@ struct Change {
 class Document {
  public:
   explicit Document(std::u16string_view text);
+  // Shares the text, so an edit to the copy costs the line starts only.
+  Document(const Document &o) : text_(o.text_), starts_(o.starts_), revision_(o.revision_) {}
 
   // An edit built on the main thread outside the lock, applied by commit under the exclusive lock.
   struct Pending {

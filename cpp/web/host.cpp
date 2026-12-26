@@ -283,6 +283,9 @@ CPW uint32_t cpw_take_changes(int32_t e, int32_t *out, uint32_t cap, cp_unit *te
 #ifdef CODEPAD_TEST_HOOKS
 CPW int32_t cpw_test_held_snapshots(void) { return held; }
 
+// INT32_MIN restores the default.
+CPW void cpw_test_set_indent_cap(int32_t micros) { cp_test_set_indent_cap(micros == INT32_MIN ? INT64_MIN : micros); }
+
 CPW int32_t cpw_test_indent_line(int32_t e, int32_t line) {
   Editor *ed = at(e);
   return ed ? cp_test_indent_line(ed->editor, line, 0) : -2;

@@ -1,2 +1,7 @@
-# tree-sitter reads ref_count without an atomic op only in ts_assert, next to its atomic decrement.
-race:ts_subtree_release
+# tree-sitter counts references atomically and reads the count with a plain load, in its asserts and to see whether it
+# alone owns a node it may change. The main thread copies trees the worker still reuses, so both sides meet there. A
+# node two trees share is counted twice, or sits under one that is, so neither thread changes it.
+race_top:ts_subtree_release
+race_top:ts_subtree_retain
+race_top:ts_subtree_make_mut
+race_top:ts_parser__balance_subtree

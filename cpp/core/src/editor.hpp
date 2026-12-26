@@ -39,7 +39,8 @@ class Editor {
   Change replace(uint32_t start, uint32_t end, std::u16string_view text, int32_t origin, bool typing, bool caret_after);
   void set_text(std::u16string_view text, bool keep_history);
   void insert(std::u16string_view text, int32_t origin);
-  // One code point at a time, through auto close and auto indent.
+  // One code point at a time, through auto close and auto indent. A text with one line break indents the new line from
+  // the grammar, one with several keeps the indents it comes with.
   void type(std::u16string_view text);
   // True when undo or redo did something.
   bool command(int32_t command);
@@ -75,13 +76,33 @@ class Editor {
   int32_t replace_all(std::u16string_view text);
   bool accept_matches(int32_t revision, const int32_t *pairs, uint32_t count, bool limited);
   std::shared_ptr<const Search> search_query() const { return search_ ? search_->search : nullptr; }
+  const cp_indent_stats &indent_stats() const { return indent_stats_; }
 
  private:
   void ensure_matches();
   void select_match(int32_t index);
 
   void type_unit(std::u16string_view unit);
-  void newline();
+  void newline(bool grammar);
+  // The tree of text around line, with a new budget for this key. pending is the edit text has and doc has not.
+  IndentTree indent_tree(const Document &text, int32_t line, const Document::Pending *pending);
+  // That tree with line indented by indent, from what is left of the budget.
+  IndentTree reindented_tree(const IndentTree &tree, const Document &text, int32_t line, std::u16string_view indent);
+  void spend(const IndentTree &tree);
+  // The grammar's indent for a line of text, which tree was parsed from.
+  std::optional<int32_t> line_indent(const IndentTree &tree, const Document &text, int32_t line,
+                                     std::optional<int32_t> above = std::nullopt);
+  // Gives the line break nl, about to replace [start, end), the indents the grammar computes for the new line and for the
+  // closer below it, and takes the spaces after the caret into the range. Returns the new indent of the line being left
+  // when it moves back, a closer or a branch word that the line break ended.
+  std::optional<int32_t> indent_from_grammar(uint32_t start, uint32_t &end, indenter::Newline &nl);
+  // True when a key typed on the blank line that deep would belong there.
+  bool holds_value_at(const IndentTree &tree, const Document &text, int32_t line, int32_t columns);
+  // The depth of a line above, below now, at which line reads without an error and the grammar puts it.
+  std::optional<int32_t> indent_that_parses(const IndentTree &tree, int32_t line, int32_t now);
+  // Moves the caret's line back when the text typed into its columns [from, to) closed or continued a block.
+  void dedent_typed(uint32_t from, uint32_t to);
+  void set_line_indent(int32_t line, int32_t columns);
   void tab();
   void indent();
   void outdent();
@@ -109,6 +130,11 @@ class Editor {
   std::optional<SearchSession> search_;
   std::shared_ptr<Engine> engine_;
   uint64_t epoch_ = 0;
+  // The next change belongs to the undo group of the one before it.
+  bool joins_last_ = false;
+  cp_indent_stats indent_stats_{};
+  // Microseconds this key may still parse for.
+  int64_t indent_left_ = 0;
   std::shared_ptr<Layout> layout_;
 };
 

@@ -22,6 +22,9 @@ final class VectorRunner {
   private var anchor: Viewport.Anchor? = nil
   private var widthChanged = false
 
+  // Attached by the language op.
+  private var engine: TestEngine? = nil
+
   init(_ testCase: [String: Any]) {
     self.testCase = testCase
     let clock = Clock()
@@ -56,6 +59,12 @@ final class VectorRunner {
       print("pending (\(pending)): \(testCase["name"] as? String ?? "")")
       return
     }
+    defer {
+      engine?.close()
+      cp_test_set_indent_cap(Int64.min)
+    }
+    // No limit, so a busy machine gives the same answers.
+    cp_test_set_indent_cap(0)
     let ops = testCase["ops"] as? [[String: Any]] ?? []
     for (i, op) in ops.enumerated() {
       lastResult = nil
@@ -143,6 +152,17 @@ final class VectorRunner {
     case "anchor": anchor = viewport?.anchor()
     case "restore": if let a = anchor { viewport?.restore(a) }
     case "resetRows": viewport?.resetRows()
+    case "language":
+      engine = TestEngine(core, string(op, "grammar"))
+      engine?.settle()
+    case "settle": engine?.settle()
+    // One call per character, as a keyboard sends them.
+    case "keys": for c in string(op, "text") { core.typeText(String(c)) }
+    case "indentCap": cp_test_set_indent_cap(Int64(int(op, "micros")))
+    case "indentParses":
+      var stats = cp_indent_stats()
+      cp_editor_indent_stats(core.document.handle, &stats)
+      lastResult = Int(stats.parses)
     default: XCTFail("op not implemented: \(name)")
     }
   }

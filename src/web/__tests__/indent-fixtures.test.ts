@@ -69,7 +69,9 @@ function wrongLines(m: RawCore, text: string, spec: Spec): string[] {
     const m = await loadCore(dir as string);
     for (const g of grammars) loadGrammar(m, g.wasm, g.grammar, g.queries);
     for (const { name, spec } of specs) {
-      for (const { file, xfail } of spec.wholeFile) {
+      for (const { file, xfail: listed } of spec.wholeFile) {
+        // Neovim moves the lines of a macro to column 0, which the editor leaves alone.
+        const xfail = listed && file !== 'preproc_func.c';
         const text = readFileSync(join(fixtures, name, file), 'utf8');
         const wrong = wrongLines(m, text, spec);
         // nvim lists the files it gets wrong, so one that passes here is a change too.

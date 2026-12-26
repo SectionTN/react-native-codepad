@@ -3548,7 +3548,7 @@ for (const engine of [chromium, webkit]) {
         v.apply(() => v.core.typeText('x'));
         await nextFrame();
         out.letter = colored(0);
-        v.apply(() => v.core.setSelection(20, 20));
+        v.apply(() => v.core.setSelection(21, 21));
         await window.codepad.frames(2);
         v.apply(() => v.core.insertNewline());
         await nextFrame();

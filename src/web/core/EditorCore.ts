@@ -11,6 +11,14 @@ export type SearchQuery = {
   caseSensitive: boolean;
   wholeWord: boolean;
 };
+export type IndentStats = {
+  parses: number;
+  overruns: number;
+  answers: number;
+  fallbacks: number;
+  micros: number;
+};
+
 export type EditorSettings = {
   tabSize: number;
   insertSpaces: boolean;
@@ -96,6 +104,16 @@ export class EditorCore {
       anchor: Number(BigInt.asIntN(32, packed >> 32n)),
       head: Number(BigInt.asIntN(32, packed)),
     };
+  }
+
+  /** Since the editor was made, see cp_indent_stats. */
+  indentStats(): IndentStats {
+    const out = this.m._malloc(24);
+    this.m._cp_editor_indent_stats(this.handle, out);
+    const [parses, overruns, answers, fallbacks] = this.m.HEAP32.subarray(out >> 2, (out >> 2) + 4);
+    const micros = this.m.HEAP32[(out >> 2) + 4] as number;
+    this.m._free(out);
+    return { parses, overruns, answers, fallbacks, micros } as IndentStats;
   }
 
   get canUndo(): boolean {

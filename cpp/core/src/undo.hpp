@@ -43,6 +43,8 @@ class UndoManager {
   void begin_group(Selection selection);
   void end_group(Selection selection);
   void record(const Change &change, Selection before, Selection after, bool typing);
+  // Puts a change that follows from the last one into its group, so one undo takes both. Later typing starts a new one.
+  void join_last(const Change &change, Selection after);
   void amend_selection_after(Selection selection);
   // The group moved to the other stack, or null. Valid until the next call that changes the stacks.
   const Group *pop_undo();
