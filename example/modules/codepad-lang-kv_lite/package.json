@@ -24,11 +24,11 @@
     "kv_lite"
   ],
   "peerDependencies": {
-    "react-native-codepad": "^0.2.0"
+    "react-native-codepad": "^0.2.1"
   },
   "codepad": {
     "generated": true,
-    "core": "0.2.0",
+    "core": "0.2.1",
     "symbol": "kv_lite"
   }
 }
