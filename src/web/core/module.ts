@@ -57,6 +57,7 @@ export interface CoreModule {
   _cpw_test_held_snapshots(): number;
   _cpw_test_slots(): number;
   _cpw_test_indent_line(e: number, line: number): number;
+  _cpw_test_set_indent_cap(micros: number): void;
 
   _cp_doc_length(ed: Ptr): number;
   _cp_doc_revision(ed: Ptr): number;
@@ -92,6 +93,7 @@ export interface CoreModule {
   _cp_editor_select_word_at(ed: Ptr, offset: number): void;
   _cp_editor_selection(ed: Ptr): bigint;
   _cp_editor_history(ed: Ptr): number;
+  _cp_editor_indent_stats(ed: Ptr, out: Ptr): void;
   _cp_editor_bracket_match(ed: Ptr, snapshot: Ptr, caret: number, out: Ptr): number;
   _cp_editor_set_decorations(ed: Ptr, items: Ptr, count: number, revision: number): number;
   _cp_editor_decorations(ed: Ptr, out: Ptr, cap: number): number;

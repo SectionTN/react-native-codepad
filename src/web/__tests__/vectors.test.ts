@@ -1,7 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
-import { builtCore, loadCore, loadGrammar, pumpAll, ROOT } from '../../../tests/web/core';
+import {
+  builtCore,
+  loadCore,
+  loadGrammar,
+  pumpAll,
+  ROOT,
+  webGrammars,
+} from '../../../tests/web/core';
 import type { Decoration } from '../../types';
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
@@ -13,10 +20,13 @@ const dir = builtCore('build/web-test', 'cpp/web/build.sh --test');
 const files = readdirSync(join(ROOT, 'tests/vectors'))
   .filter((f) => f.endsWith('.json'))
   .sort();
+const grammars = webGrammars();
 let m: CoreModule;
 
 beforeAll(async () => {
   if (dir) m = await loadCore(dir);
+  // For the language op.
+  if (dir) for (const g of grammars) loadGrammar(m, g.wasm, g.grammar, g.queries);
 });
 
 afterAll(() => {
@@ -121,6 +131,23 @@ class VectorRunner {
         break;
       case 'enter':
         core.insertNewline();
+        break;
+      case 'language':
+        if (!core.setLanguage(string(op, 'grammar'))) throw new Error('the language is not loaded');
+        pumpAll(m);
+        break;
+      case 'settle':
+        pumpAll(m);
+        break;
+      // One call per character, as a keyboard sends them.
+      case 'keys':
+        for (const c of string(op, 'text')) core.typeText(c);
+        break;
+      case 'indentCap':
+        m._cpw_test_set_indent_cap(int(op, 'micros'));
+        break;
+      case 'indentParses':
+        this.lastResult = core.indentStats().parses;
         break;
       case 'tab':
         core.tab();
@@ -412,12 +439,17 @@ for (const file of files) {
       const name = c.name as string;
       // A pending case pins behavior the engine does not have yet.
       const pending = typeof c.pending === 'string' && c.pending.length > 0;
-      (dir && !pending ? test : test.skip)(name, () => {
+      const grammar = (c.ops as Json[]).find((op) => op.op === 'language')?.grammar;
+      const built = grammar === undefined || grammars.some((g) => g.grammar === grammar);
+      (dir && built && !pending ? test : test.skip)(name, () => {
         const runner = new VectorRunner(c);
+        // No limit, so a busy machine gives the same answers.
+        m._cpw_test_set_indent_cap(0);
         try {
           runner.run();
         } finally {
           runner.close();
+          m._cpw_test_set_indent_cap(-(2 ** 31));
         }
       });
     }

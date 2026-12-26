@@ -46,6 +46,55 @@ object HostLanguages {
   }
 }
 
+/** The core's test hooks, which only the host library has. */
+object HostHooks {
+  /** Microseconds a key may parse for: 0 for no limit, -1 for none, Long.MIN_VALUE for the default. */
+  @JvmStatic external fun setIndentCap(micros: Long)
+}
+
+/** A parse engine on a core whose posts wait for settle, so the core only changes on the test's thread. */
+class TestEngine(private val core: EditorCore, grammar: String) : AutoCloseable {
+  private val posts = LinkedBlockingQueue<Runnable>()
+  private var parsed = -1
+  private val engine = SyntaxEngine(postToMain = { posts.add(it) }, onSnapshot = {
+    parsed = it.revision
+    it.close()
+  })
+
+  init {
+    loadAll
+    engine.attach(core)
+    engine.setLanguage(grammar)
+  }
+
+  /** Runs the worker and delivers its posts until the current text's snapshot landed and the worker is idle. */
+  fun settle() {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    while (parsed != core.document.revision) {
+      check(System.nanoTime() < deadline) { "the text never parsed" }
+      turn()
+    }
+    // The indents query compiles in the turn after the snapshot.
+    turn()
+  }
+
+  private fun turn() {
+    engine.executor.submit {}.get()
+    while (true) (posts.poll() ?: break).run()
+  }
+
+  override fun close() {
+    engine.close()
+    // The final post stops the worker, so there is no turn left to wait for.
+    while (!engine.executor.isShutdown) posts.poll(10, TimeUnit.SECONDS)?.run() ?: error("the engine never closed")
+  }
+
+  private companion object {
+    // Every package once, so injected languages resolve.
+    val loadAll: Unit by lazy { for ((id, grammar) in HostLanguages.packages()) HostLanguages.load(id, grammar) }
+  }
+}
+
 /** The whole text parsed by an engine, injections included. */
 fun parseSnapshot(lang: LoadedLanguage, text: String): Pair<Snapshot, Document> =
   parseCore(lang, text).let { (snapshot, core) -> snapshot to core.document }

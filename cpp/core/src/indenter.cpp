@@ -43,10 +43,13 @@ Newline newline(const Document &doc, uint32_t start, uint32_t end, const Setting
   }
   char16_t matching = closer_of(opener);
   if (matching == 0) return {u"\n" + indent_text, 1 + static_cast<uint32_t>(indent)};
-  std::u16string inner = indent_text + unit(settings);
+  // The line's own tabs or spaces win over the setting, so a file keeps one kind.
+  Settings own = settings;
+  if (indent > 0) own.insert_spaces = indent_text.back() == u' ';
+  std::u16string inner = indent_text + unit(own);
   uint32_t caret = 1 + static_cast<uint32_t>(inner.size());
-  if (end < doc.length() && doc.unit_at(end) == matching) return {u"\n" + inner + u"\n" + indent_text, caret};
-  return {u"\n" + inner, caret};
+  if (end < doc.length() && doc.unit_at(end) == matching) return {u"\n" + inner + u"\n" + indent_text, caret, true};
+  return {u"\n" + inner, caret, true};
 }
 
 void selected_lines(const Document &doc, uint32_t min, uint32_t max, int32_t &first, int32_t &last) {

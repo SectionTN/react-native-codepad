@@ -38,6 +38,10 @@ internal object CoreNative {
   @JvmStatic external fun editorInsert(editor: Long, text: String, origin: Int)
   @JvmStatic external fun editorType(editor: Long, text: String)
   @JvmStatic external fun editorCommand(editor: Long, command: Int): Boolean
+
+  /** Since the editor was made: catch-up parses, the ones over their cap, lines the grammar indented, lines it left, and
+   * the microseconds in those parses. */
+  @JvmStatic external fun editorIndentStats(editor: Long): LongArray
   @JvmStatic external fun editorSetSelection(editor: Long, anchor: Int, head: Int)
   @JvmStatic external fun editorMove(editor: Long, unit: Int, forward: Boolean, extend: Boolean)
   @JvmStatic external fun editorSelectWordAt(editor: Long, offset: Int)

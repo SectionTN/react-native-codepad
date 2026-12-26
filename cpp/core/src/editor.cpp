@@ -6,7 +6,11 @@
 #include <vector>
 
 #include "autoclose.hpp"
+#include "brackets.hpp"
+#include "indent_query.hpp"
+#include "language.hpp"
 #include "movement.hpp"
+#include "unicode.hpp"
 
 namespace codepad {
 namespace {
@@ -17,6 +21,32 @@ int32_t map_offset(int32_t offset, const Change &c) {
   if (offset == start) return c.removed.empty() ? static_cast<int32_t>(c.new_end()) : offset;
   if (offset >= static_cast<int32_t>(c.end())) return static_cast<int32_t>(offset + c.delta());
   return static_cast<int32_t>(c.new_end());
+}
+
+// What one key may spend on parses. Past it a line keeps the copied indent, so a key never holds a frame.
+constexpr int64_t kIndentParseCapMicros = 4000;
+#ifdef CODEPAD_TEST_HOOKS
+std::atomic<int64_t> indent_cap{kIndentParseCapMicros};
+#else
+constexpr int64_t indent_cap = kIndentParseCapMicros;
+#endif
+
+// Depths a line is tried at when the code does not read at its own.
+constexpr int32_t kDepthsTried = 4;
+constexpr int32_t kLinesTried = 1000;
+
+bool ends_with_colon(const Document &doc, int32_t line) {
+  uint32_t end = doc.line_end(line);
+  while (end > doc.line_start(line) && unicode::is_white_space(doc.unit_at(end - 1))) end--;
+  return end > doc.line_start(line) && doc.unit_at(end - 1) == u':';
+}
+
+bool blank(const Document &doc, int32_t line) {
+  uint32_t end = doc.line_end(line);
+  for (uint32_t i = doc.line_start(line); i < end; i++) {
+    if (!unicode::is_white_space(doc.unit_at(i))) return false;
+  }
+  return true;
 }
 
 Selection mapped(Selection s, const Change &c) { return {map_offset(s.anchor, c), map_offset(s.head, c)}; }
@@ -115,7 +145,11 @@ Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, i
   if (layout_) layout_->edited(p.change, doc, decorations.items());
   move_selection(after, true);
   if (origin == CP_ORIGIN_INPUT || origin == CP_ORIGIN_API) {
-    undo_.record(p.change, before, after, typing);
+    if (joins_last_) {
+      undo_.join_last(p.change, after);
+    } else {
+      undo_.record(p.change, before, after, typing);
+    }
     sync_history();
   }
   notify(p.change, origin);
@@ -152,22 +186,29 @@ void Editor::insert(std::u16string_view text, int32_t origin) {
 }
 
 void Editor::type(std::u16string_view text) {
+  auto breaks = std::count(text.begin(), text.end(), u'\n');
+  uint32_t caret = static_cast<uint32_t>(selection().min());
+  int32_t revision = doc.revision();
   size_t i = 0;
   while (i < text.size()) {
     size_t n = 1;
     if (text[i] >= 0xD800 && text[i] <= 0xDBFF && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
       n = 2;
     }
-    type_unit(text.substr(i, n));
+    if (text[i] == u'\n') {
+      newline(breaks == 1);
+    } else {
+      type_unit(text.substr(i, n));
+    }
     i += n;
   }
+  if (breaks > 0 || doc.revision() == revision || !settings.auto_indent) return;
+  uint32_t start = doc.line_start(doc.line_at(caret));
+  auto end = static_cast<uint32_t>(selection().head);
+  if (end > caret) dedent_typed(caret - start, end - start);
 }
 
 void Editor::type_unit(std::u16string_view unit) {
-  if (unit == u"\n") {
-    newline();
-    return;
-  }
   Selection s = selection();
   auto lo = static_cast<uint32_t>(s.min());
   auto hi = static_cast<uint32_t>(s.max());
@@ -199,13 +240,183 @@ void Editor::type_unit(std::u16string_view unit) {
   replace(lo, hi, unit, CP_ORIGIN_INPUT, true, true);
 }
 
-void Editor::newline() {
+void Editor::newline(bool grammar) {
   Selection s = selection();
   auto start = static_cast<uint32_t>(s.min());
-  indenter::Newline nl = indenter::newline(doc, start, static_cast<uint32_t>(s.max()), settings);
-  replace(start, static_cast<uint32_t>(s.max()), nl.text, CP_ORIGIN_INPUT, false, false);
+  auto end = static_cast<uint32_t>(s.max());
+  indenter::Newline nl = indenter::newline(doc, start, end, settings);
+  std::optional<int32_t> left;
+  if (grammar && settings.auto_indent && engine_) left = indent_from_grammar(start, end, nl);
+  undo_.begin_group(s);
+  replace(start, end, nl.text, CP_ORIGIN_INPUT, false, false);
   move_selection(Selection::caret(static_cast<int32_t>(start + nl.caret_offset)), true);
-  undo_.amend_selection_after(selection());
+  if (left) set_line_indent(doc.line_at(start), *left);
+  undo_.end_group(selection());
+  sync_history();
+}
+
+IndentTree Editor::indent_tree(const Document &text, int32_t line, const Document::Pending *pending) {
+  if (!engine_) return {};
+  indent_left_ = indent_cap;
+  IndentTree tree = engine_indent_tree(*engine_, text, text.line_start(line), indent_left_, pending);
+  indent_stats_.parses += tree.parsed ? 1 : 0;
+  spend(tree);
+  return tree;
+}
+
+IndentTree Editor::reindented_tree(const IndentTree &tree, const Document &text, int32_t line,
+                                   std::u16string_view indent) {
+  IndentTree moved = engine_reindented_tree(*engine_, tree, text, line, indent, indent_left_);
+  spend(moved);
+  return moved;
+}
+
+std::optional<int32_t> Editor::line_indent(const IndentTree &tree, const Document &text, int32_t line,
+                                           std::optional<int32_t> above) {
+  // The queries get a budget of their own. A parse that used up its share leaves none, so there is nothing to ask.
+  indent::Limit limit{std::chrono::steady_clock::now() + std::chrono::microseconds(int64_t(indent_cap))};
+  std::optional<int32_t> columns = indent::line_indent(*tree.language, tree.tree.get(), text, line, settings, above,
+                                                       indent_cap > 0 ? &limit : nullptr);
+  indent_stats_.overruns += limit.over ? 1 : 0;
+  return limit.over ? std::nullopt : columns;
+}
+
+void Editor::spend(const IndentTree &tree) {
+  indent_stats_.overruns += tree.over ? 1 : 0;
+  indent_stats_.micros += tree.micros;
+  // 0 is no limit, below it nothing is left.
+  if (indent_left_ > 0) indent_left_ = indent_left_ > tree.micros ? indent_left_ - tree.micros : -1;
+}
+
+std::optional<int32_t> Editor::indent_from_grammar(uint32_t start, uint32_t &end, indenter::Newline &nl) {
+  // The line break goes into a copy first, so the document changes once, to the text the grammar settled on.
+  Document edited(doc);
+  // After a comma the next item comes before the closer behind the caret, so it is asked about on a line of its own.
+  bool item = start > 0 && doc.unit_at(start - 1) == u',' && end < doc.length() &&
+              std::u16string_view(u")]}").find(doc.unit_at(end)) != std::u16string_view::npos;
+  Document::Pending p = edited.prepare(start, end, item ? std::u16string(u"\n\n") : nl.text);
+  edited.commit(p);
+  int32_t line = edited.line_at(start) + 1;
+  // A second line break moved the closer of a bracket pair to a line of its own.
+  bool pair = std::count(nl.text.begin(), nl.text.end(), u'\n') > 1;
+  IndentTree tree = indent_tree(edited, line, &p);
+  const Document &text = tree.finished ? *tree.finished : edited;
+  // The caret left a blank line at an indent of its own, a Python block closed by hand for one.
+  if (tree.language && blank(edited, line - 1) && !indent::enclosed(*tree.language, tree.tree.get(), text, line)) {
+    // An empty line with deeper code on both sides ends no block.
+    int32_t around = pair ? 0 : indent::shallower_side(edited, line, settings.tab_size);
+    if (around > indent::measure(edited, line - 1, settings.tab_size)) {
+      indent_stats_.answers++;
+      std::u16string first = u"\n" + indent::whitespace(tree.tree.get(), edited, line, around, settings);
+      nl.text = first;
+      nl.caret_offset = static_cast<uint32_t>(first.size());
+      while (end < doc.length() && (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t')) end++;
+      return std::nullopt;
+    }
+    tree.language = nullptr;
+  }
+  // Code the grammar cannot read, right after a bracket: the bracket says enough.
+  if (tree.broken && nl.opened) tree.language = nullptr;
+  std::optional<int32_t> own;
+  std::optional<int32_t> closer;
+  std::optional<int32_t> left;
+  if (tree.language) {
+    auto compute = [&](int32_t l, std::optional<int32_t> above) {
+      return line_indent(tree, text, l, above);
+    };
+    std::u16string above = edited.text(edited.line_start(line - 1), edited.line_end(line - 1));
+    std::optional<triggers::First> token = triggers::first_token(tree.language->indent_tokens, above);
+    // Closed by anything else, it was checked as it was typed.
+    if (token && token->closed_at == above.size() &&
+        indent::starts_with_token(tree.tree.get(), text, line - 1, token->end - token->start)) {
+      left = compute(line - 1, std::nullopt);
+    }
+    if (left && *left >= indent::measure(edited, line - 1, settings.tab_size)) left.reset();
+    own = compute(line, left);
+    if (pair) closer = compute(line + 1 + tree.added, std::nullopt);
+    // A key with no value yet reads well, so the tree says nothing about what goes under it. A value there does.
+    // Python's match is an error until it has a case, but its colon opens a block like any other there.
+    if (!tree.finished && !tree.open && ends_with_colon(edited, line - 1) && blank(edited, line)) {
+      int32_t inner = indent::measure(edited, line - 1, settings.tab_size) + settings.tab_size;
+      bool deeper = !own || *own < inner;
+      if (deeper && (tree.broken || holds_value_at(tree, edited, line, inner))) own = inner;
+    }
+  }
+  (own ? indent_stats_.answers : indent_stats_.fallbacks)++;
+  if (!own) return std::nullopt;
+  std::u16string first = u"\n" + indent::whitespace(tree.tree.get(), edited, line, *own, settings);
+  std::u16string rest = pair ? nl.text.substr(nl.text.rfind(u'\n')) : u"";
+  if (closer) rest = u"\n" + indent::whitespace(tree.tree.get(), edited, line + 1, *closer, settings);
+  nl.text = first + rest;
+  nl.caret_offset = static_cast<uint32_t>(first.size());
+  // The spaces the moved text had in front of it go.
+  while (!pair && end < doc.length() && (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t')) end++;
+  return left;
+}
+
+bool Editor::holds_value_at(const IndentTree &tree, const Document &text, int32_t line, int32_t columns) {
+  IndentTree with = reindented_tree(tree, text, line, indent::whitespace(tree.tree.get(), text, line, columns, settings) + u"x: x");
+  if (!with.language || with.broken) return false;
+  return line_indent(with, *with.finished, line) == columns;
+}
+
+std::optional<int32_t> Editor::indent_that_parses(const IndentTree &tree, int32_t line, int32_t now) {
+  // Python's else: is an error at the depth of the body above it. It belongs where a block above starts, at the depth
+  // where the code reads well and the grammar agrees.
+  int32_t below = now;
+  int32_t top = std::max(line - kLinesTried, 0);
+  for (int32_t above = line - 1, tries = 0; above >= top && below > 0 && tries < kDepthsTried; above--) {
+    if (blank(doc, above)) continue;
+    int32_t depth = indent::measure(doc, above, settings.tab_size);
+    if (depth >= below) continue;
+    below = depth;
+    tries++;
+    IndentTree moved = reindented_tree(tree, doc, line, indent::whitespace(tree.tree.get(), doc, line, depth, settings));
+    if (!moved.language || moved.broken || moved.errors) continue;
+    std::optional<int32_t> columns =
+        line_indent(moved, *moved.finished, line);
+    if (columns == depth) return depth;
+  }
+  return std::nullopt;
+}
+
+void Editor::dedent_typed(uint32_t from, uint32_t to) {
+  if (!engine_) return;
+  int32_t line = doc.line_at(static_cast<uint32_t>(selection().head));
+  std::u16string text = doc.text(doc.line_start(line), doc.line_end(line));
+  // Any language in the text may hold the line. The one that does is only known with its tree.
+  if (!engine_may_dedent(*engine_, text, from, to)) return;
+  IndentTree tree = indent_tree(doc, line, nullptr);
+  if (!tree.language || !triggers::should_check(tree.language->indent_tokens, text, from, to)) return;
+  // The same letters inside a string or a comment close nothing.
+  std::optional<triggers::First> token = triggers::first_token(tree.language->indent_tokens, text);
+  const Document &read = tree.finished ? *tree.finished : doc;
+  if (!token || !indent::starts_with_token(tree.tree.get(), read, line, token->end - token->start)) return;
+  int32_t now = indent::measure(doc, line, settings.tab_size);
+  std::optional<int32_t> columns;
+  if (tree.broken) {
+    columns = indent_that_parses(tree, line, now);
+  } else {
+    columns = line_indent(tree, tree.finished ? *tree.finished : doc, line);
+  }
+  if (!columns && std::u16string_view(u")]}").find(text[token->start]) != std::u16string_view::npos) {
+    // An import has no source yet and a struct no name, so the grammar cannot read them. The bracket can find its own.
+    BracketPair pair = match_bracket(doc, doc.line_start(line) + token->start, nullptr);
+    int32_t opened = pair.found() ? doc.line_at(static_cast<uint32_t>(pair.partner)) : line;
+    if (opened < line) columns = indent::measure(doc, opened, settings.tab_size);
+  }
+  if (!columns || *columns >= now) return;
+  joins_last_ = true;
+  set_line_indent(line, *columns);
+  joins_last_ = false;
+}
+
+void Editor::set_line_indent(int32_t line, int32_t columns) {
+  uint32_t start = doc.line_start(line);
+  uint32_t end = start;
+  while (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t') end++;
+  std::u16string indent = indent::whitespace(nullptr, doc, line, columns, settings);
+  if (doc.text(start, end) != indent) replace(start, end, indent, CP_ORIGIN_INPUT, false, false);
 }
 
 void Editor::tab() {
@@ -300,7 +511,7 @@ bool Editor::redo() {
 bool Editor::command(int32_t command) {
   switch (command) {
     case CP_CMD_NEWLINE:
-      newline();
+      newline(true);
       return false;
     case CP_CMD_TAB:
       tab();
@@ -461,3 +672,9 @@ bool Editor::accept_matches(int32_t revision, const int32_t *pairs, uint32_t cou
 }
 
 }  // namespace codepad
+
+#ifdef CODEPAD_TEST_HOOKS
+extern "C" void cp_test_set_indent_cap(int64_t micros) {
+  codepad::indent_cap = micros == INT64_MIN ? codepad::kIndentParseCapMicros : micros;
+}
+#endif

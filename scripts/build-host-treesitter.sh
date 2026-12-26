@@ -66,7 +66,7 @@ EOC
 # The runtime calls fdopen and dup, which glibc hides under a strict -std=c11 without these macros.
 export CC CXX OBJ ROOT
 export CFLAGS="-fPIC -std=c11 -w -fvisibility=hidden -DTREE_SITTER_HIDE_SYMBOLS -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -I$JAVA_HOME/include -I$JAVA_HOME/include/$JNI_OS -I$ROOT/cpp/tree-sitter/lib/include -I$ROOT/cpp/tree-sitter/lib/src"
-export CXXFLAGS="-fPIC -std=c++20 -fvisibility=hidden -DTREE_SITTER_HIDE_SYMBOLS -DPCRE2_CODE_UNIT_WIDTH=16 -I$JAVA_HOME/include -I$JAVA_HOME/include/$JNI_OS -I$ROOT/cpp/tree-sitter/lib/include -I$ROOT/cpp/core/include -I$ROOT/cpp/pcre2/src"
+export CXXFLAGS="-DCODEPAD_TEST_HOOKS -fPIC -std=c++20 -fvisibility=hidden -DTREE_SITTER_HIDE_SYMBOLS -DPCRE2_CODE_UNIT_WIDTH=16 -I$JAVA_HOME/include -I$JAVA_HOME/include/$JNI_OS -I$ROOT/cpp/tree-sitter/lib/include -I$ROOT/cpp/core/include -I$ROOT/cpp/pcre2/src"
 
 object_for() { echo "$OBJ/$(echo "${1#"$ROOT/"}" | tr '/' '_').o"; }
 

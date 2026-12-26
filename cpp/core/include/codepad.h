@@ -170,6 +170,16 @@ CP_API void cp_editor_set_selection_dirty(cp_editor *editor, int32_t dirty);
 CP_API int64_t cp_editor_selection(const cp_editor *editor);
 // Any thread: bit 0 can undo, bit 1 can redo.
 CP_API int32_t cp_editor_history(const cp_editor *editor);
+// Since the editor was made: the parses that caught the tree up with the text, the ones over their cap, the lines the
+// grammar indented, the ones left to the copied indent, and the time in those parses.
+typedef struct {
+  int32_t parses;
+  int32_t overruns;
+  int32_t answers;
+  int32_t fallbacks;
+  int64_t micros;
+} cp_indent_stats;
+CP_API void cp_editor_indent_stats(const cp_editor *editor, cp_indent_stats *out);
 // The bracket at caret and its partner, 1 when found. snapshot NULL or at another revision than the
 // document: every bracket counts. Otherwise brackets in strings and comments are skipped.
 CP_API int32_t cp_editor_bracket_match(const cp_editor *editor, const cp_snapshot *snapshot, uint32_t caret,
@@ -381,6 +391,8 @@ CP_API uint32_t cp_shift_spans(const int32_t *spans, uint32_t count, int32_t sta
                                int32_t inserted, int32_t *out, uint32_t cap);
 
 #ifdef CODEPAD_TEST_HOOKS
+// Overrides the time a catch-up parse may take, for every editor: -1 always over it, INT64_MIN the default again.
+CP_API void cp_test_set_indent_cap(int64_t micros);
 // cp_editor_frame over lines [first_line, last_line] clamped to the document, with no first and last in the
 // header. entry_revisions[i] is the cached revision of line first_line + i.
 CP_API uint32_t cp_test_frame_range(const cp_editor *editor, const cp_snapshot *snapshot, int32_t first_line,

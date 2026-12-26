@@ -74,6 +74,15 @@ void UndoManager::record(const Change &change, Selection before, Selection after
   selection_dirty = false;
 }
 
+void UndoManager::join_last(const Change &change, Selection after) {
+  redo_.clear();
+  Group *group = open_ ? open_.get() : undo_.empty() ? nullptr : undo_.back().get();
+  if (!group) return;
+  group->changes.push_back(change);
+  group->after = after;
+  group->typing = false;
+}
+
 void UndoManager::amend_selection_after(Selection selection) {
   if (open_) {
     open_->after = selection;

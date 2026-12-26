@@ -450,6 +450,15 @@ FN(editorType)(JNIEnv *e, jclass, jlong editor, jstring text) -> void {
   cp_editor_type(ed(editor), units_of(s), count_of(s));
 }
 
+FN(editorIndentStats)(JNIEnv *e, jclass, jlong editor) -> jlongArray {
+  cp_indent_stats stats{};
+  cp_editor_indent_stats(ptr<cp_editor>(editor), &stats);
+  jlong values[] = {stats.parses, stats.overruns, stats.answers, stats.fallbacks, stats.micros};
+  jlongArray out = e->NewLongArray(5);
+  if (out) e->SetLongArrayRegion(out, 0, 5, values);
+  return out;
+}
+
 FN(editorCommand)(JNIEnv *, jclass, jlong editor, jint command) -> jboolean {
   return cp_editor_command(ed(editor), command) != 0;
 }
@@ -709,3 +718,9 @@ FN(layoutRestore)(JNIEnv *, jclass, jlong layout, jint line, jint offset) -> jbo
 }
 
 FN(layoutResetRows)(JNIEnv *, jclass, jlong layout) -> void { cp_layout_reset_rows(lay(layout)); }
+
+#ifdef CODEPAD_TEST_HOOKS
+extern "C" JNIEXPORT void JNICALL Java_me_sectiontn_codepad_syntax_HostHooks_setIndentCap(JNIEnv *, jclass, jlong micros) {
+  cp_test_set_indent_cap(micros);
+}
+#endif

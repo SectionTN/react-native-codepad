@@ -519,11 +519,11 @@ final class CoreEngineTests: XCTestCase {
     XCTAssertTrue(tree.contains("(class_declaration") || tree.contains("ERROR"), tree)
   }
 
-  // The bracket that was never closed is a sibling of the lines it holds, however far above them.
+  // The bracket that was never closed is a sibling of the lines it holds, however far above them. The tree has it closed.
   func testIndentTreeKeepsAnUnclosedOpenerAbove() {
     let calls = String(repeating: "  b();\n", count: 400)
     let tree = caught(Self.javascript, functions(400) + "foo(function () {\n" + calls + "  last();\n", at: "last()")
-    XCTAssertTrue(tree.contains("(identifier) (formal_parameters) (expression_statement"), tree)
+    XCTAssertTrue(tree.contains("(formal_parameters) body: (statement_block (expression_statement"), tree)
     XCTAssertLessThan(count("(function_declaration", tree), 10)
   }
 

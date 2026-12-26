@@ -171,3 +171,48 @@ func withQueries<R>(_ queries: [(kind: Int, text: String)], _ body: (UnsafePoint
   let structs = copies.map { cp_query(kind: $0.kind, text: UnsafePointer($0.text), length: $0.length) }
   return structs.withUnsafeBufferPointer { body($0.baseAddress, UInt32($0.count)) }
 }
+
+/// A parse engine on a core whose posts wait for settle, so the core only changes on the test's thread.
+final class TestEngine: @unchecked Sendable {
+  private let lock = NSLock()
+  private var posts: [@Sendable () -> Void] = []
+  private var parsed = -1
+  private let core: EditorCore
+  private var engine: SyntaxEngine!
+
+  // Every package once per process, so injected languages resolve.
+  private static let loaded: Void = { for (id, grammar) in HostLanguages.packages() { HostLanguages.load(id, grammar) } }()
+
+  init(_ core: EditorCore, _ grammar: String) {
+    _ = Self.loaded
+    self.core = core
+    engine = SyntaxEngine(
+      postToMain: { [weak self] work in self?.lock.withLock { self?.posts.append(work) } },
+      onSnapshot: { [weak self] in self?.parsed = $0.revision })
+    engine.attach(core)
+    engine.setLanguage(grammar)
+  }
+
+  /// Runs the worker and delivers its posts until the current text's snapshot landed and the worker is idle.
+  func settle() {
+    let deadline = Date(timeIntervalSinceNow: 60)
+    while parsed != core.document.revision {
+      precondition(Date() < deadline, "the text never parsed")
+      engine.queue.sync {}
+      deliver()
+    }
+    // The indents query compiles in the turn after the snapshot.
+    engine.queue.sync {}
+    deliver()
+  }
+
+  private func deliver() {
+    while let work = lock.withLock({ posts.isEmpty ? nil : posts.removeFirst() }) { work() }
+  }
+
+  func close() {
+    engine.close()
+    engine.queue.sync {}
+    deliver()
+  }
+}

@@ -2,6 +2,8 @@ package me.sectiontn.codepad.core
 
 import me.sectiontn.codepad.layout.Viewport
 import me.sectiontn.codepad.syntax.CoreNative
+import me.sectiontn.codepad.syntax.HostHooks
+import me.sectiontn.codepad.syntax.TestEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -21,6 +23,25 @@ class VectorRunner(private val case: JSONObject) {
   private var anchor: Viewport.Anchor? = null
   private var widthChanged = false
   private val pairs = IntArray(64)
+
+  // Made by the language op.
+  private val engine = object : AutoCloseable {
+    private var attached: TestEngine? = null
+
+    fun attach(grammar: String) {
+      attached = TestEngine(core, grammar)
+      settle()
+    }
+
+    fun settle() {
+      attached?.settle()
+    }
+
+    override fun close() {
+      attached?.close()
+      HostHooks.setIndentCap(Long.MIN_VALUE)
+    }
+  }
 
   init {
     core.onChange = { change, origin -> changes.add(change to origin) }
@@ -49,14 +70,18 @@ class VectorRunner(private val case: JSONObject) {
       return
     }
     val ops = case.optJSONArray("ops") ?: JSONArray()
-    for (i in 0 until ops.length()) {
-      val op = ops.getJSONObject(i)
-      lastResult = null
-      lastError = null
-      apply(op)
-      op.optJSONObject("expect")?.let { check(it, "after op ${i + 1} (${op.getString("op")})") }
+    // No limit, so a busy machine gives the same answers.
+    HostHooks.setIndentCap(0)
+    engine.use {
+      for (i in 0 until ops.length()) {
+        val op = ops.getJSONObject(i)
+        lastResult = null
+        lastError = null
+        apply(op)
+        op.optJSONObject("expect")?.let { check(it, "after op ${i + 1} (${op.getString("op")})") }
+      }
+      case.optJSONObject("expect")?.let { check(it, "at end") }
     }
-    case.optJSONObject("expect")?.let { check(it, "at end") }
   }
 
   private fun apply(op: JSONObject) {
@@ -74,6 +99,12 @@ class VectorRunner(private val case: JSONObject) {
       "undo" -> lastResult = core.undo()
       "redo" -> lastResult = core.redo()
       "enter" -> core.insertNewline()
+      "language" -> engine.attach(op.getString("grammar"))
+      "settle" -> engine.settle()
+      "indentCap" -> HostHooks.setIndentCap(op.getLong("micros"))
+      // One call per character, as a keyboard sends them.
+      "keys" -> op.getString("text").forEach { core.typeText(it.toString()) }
+      "indentParses" -> lastResult = CoreNative.editorIndentStats(core.document.handle)[0].toInt()
       "tab" -> core.tab()
       "shiftTab" -> core.shiftTab()
       "indent" -> core.indent()
