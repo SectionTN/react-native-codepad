@@ -135,6 +135,28 @@ class ScrollTest {
     }
   }
 
+  @Test
+  fun aLineHeightChangeKeepsTheWidthOfALongerLineOutOfView() {
+    launch().use { s ->
+      val editor = s.editor()
+      onMain {
+        editor.setFont(null, 14f, 1.4f)
+        editor.setInitialText("x".repeat(200) + "\n" + (1 until 100).joinToString("\n") { "line $it" })
+        layout(editor)
+        draw(editor)
+        val viewport = viewportOf(editor)
+        val widest = viewport.widestLine
+        assertTrue("the first line is measured, widest $widest", widest > 1000)
+        viewport.scrollTo(100, 50 * viewport.rowHeight)
+        draw(editor)
+        editor.setFont(null, 14f, 2f)
+        draw(editor)
+        assertEquals(widest, viewport.widestLine)
+        assertEquals(100, viewport.scrollX)
+      }
+    }
+  }
+
   // A document replaced during an animated scrollToLine stays at the top.
   @Test
   fun replacingTheDocumentStopsAnAnimatedScrollToLine() {

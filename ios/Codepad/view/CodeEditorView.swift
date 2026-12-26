@@ -251,10 +251,12 @@ final class CodeEditorView: UIScrollView {
   /// `family` is a family's regular upright face, else a font name, else Menlo; the size is in points.
   func setFont(family: String?, size: CGFloat, lineHeight: CGFloat) {
     self.lineHeight = lineHeight
+    let old = font
     font = CTFontCreateWithName(Self.fontName(for: family) as CFString, size, nil)
     metrics = nil
     placeholderLayout = nil
-    relayout()
+    // A line height alone changes no width and no wrapped row.
+    relayout(keepsSizes: CFEqual(font, old))
   }
 
   /// The family lookup also answers expo-font's keys, which `UIFont(name:)` never sees.
@@ -1105,11 +1107,11 @@ final class CodeEditorView: UIScrollView {
   }
 
   /// Width, wrap, font, gutter or inset changes drop every layout and keep the top visible line in place.
-  private func relayout() {
+  private func relayout(keepsSizes: Bool = false) {
     let anchor = viewport.anchor()
     viewport.rowHeight = rowMetrics().rowHeight
     cache.clear()
-    viewport.resetRows()
+    if !keepsSizes { viewport.resetRows() }
     updateGutter()
     viewport.restore(anchor)
     // The visible lines take their rows again right away, so the scroll range is right before the draw.

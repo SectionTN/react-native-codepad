@@ -62,6 +62,21 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(editor.latestFrame.scrollX, 120)
   }
 
+  func testALineHeightChangeKeepsTheWidthOfALongerLineOutOfView() {
+    let editor = launch()
+    editor.setInitialText(([String(repeating: "x", count: 200)] + (1..<100).map { "line \($0)" }).joined(separator: "\n"))
+    layout(editor)
+    draw(editor)
+    let widest = editor.viewport.widestLine
+    XCTAssertGreaterThan(widest, 1000)
+    editor.contentOffset = CGPoint(x: 100, y: CGFloat(50 * editor.viewport.rowHeight))
+    draw(editor)
+    editor.setFont(family: nil, size: 16, lineHeight: 2)
+    draw(editor)
+    XCTAssertEqual(editor.viewport.widestLine, widest)
+    XCTAssertEqual(editor.contentOffset.x, 100)
+  }
+
   // A draw that lays out new lines evicts the oldest layouts. After a jump back to the old end of the cache, the
   // frame's own cached lines must not be evicted before the draw reaches them, or they stay blank.
   func testAJumpBackKeepsTheFramesCachedLines() {

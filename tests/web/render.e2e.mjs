@@ -4043,6 +4043,66 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('with scrollEnabled false a sideways scrollbar that takes space covers no line', async () => {
+      const { page, errors } = await open();
+      // Scrollbars that take space, as in Chrome on Windows and Linux.
+      await page.addStyleTag({
+        content:
+          '::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: #888; }',
+      });
+      await narrowEditor(page, `short\n${'a'.repeat(88)}`, { scrollEnabled: false });
+      const sizes = () =>
+        page.evaluate(async () => {
+          await window.codepad.frames(3);
+          const { root, scroller, layout } = window.views.c;
+          return {
+            shown: scroller.clientHeight - layout.contentHeight,
+            bar: root.offsetHeight - scroller.clientHeight,
+          };
+        });
+      assert.deepEqual(await sizes(), { shown: 0, bar: 15 });
+      await clickAt(page, 'c', 1, 1);
+      await page.keyboard.type('b');
+      assert.equal(await page.evaluate(() => window.views.c.core.line(1).slice(0, 3)), 'aba');
+      // Without a line wider than the editor the scrollbar and its room go.
+      await page.evaluate(() => {
+        const v = window.views.c;
+        v.apply(() => v.core.setText('short\nshort'));
+      });
+      assert.deepEqual(await sizes(), { shown: 0, bar: 0 });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a line height change keeps the sideways scroll and the width of a longer line out of view', async () => {
+      const { page, errors } = await open();
+      const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
+      await narrowEditor(page, text, {});
+      const [before, after] = await page.evaluate(async () => {
+        const v = window.views.c;
+        const { frames } = window.codepad;
+        v.scroller.scrollTop = 60 * v.rowHeight;
+        v.scroller.scrollLeft = 300;
+        await frames(3);
+        const read = () => [
+          v.scroller.scrollLeft,
+          v.layout.contentWidth,
+          v.layout.contentHeight / v.rowHeight,
+          document.querySelector('#c [data-line="60"]').offsetHeight / v.rowHeight,
+        ];
+        const before = read();
+        v.setOptions({ lineHeight: 2 });
+        await frames(3);
+        v.scroller.scrollTop = 60 * v.rowHeight;
+        await frames(3);
+        return [before, read()];
+      });
+      assert.equal(before[0], 300);
+      assert.deepEqual(after, before);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('an edit of several lines and a new theme keep the width of a longer line scrolled out of view', async () => {
       const { page, errors } = await open();
       const text = ['a'.repeat(88), ...Array.from({ length: 99 }, () => 'b'.repeat(60))].join('\n');
