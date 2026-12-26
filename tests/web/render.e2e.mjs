@@ -4130,6 +4130,86 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('an app that gives the editor its reported height sees all of a line only slightly too wide', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
+      const out = await page.evaluate(async (css) => {
+        const { EditorView, frames, loadCore } = window.codepad;
+        const core = await loadCore();
+        const covered = [];
+        let wide = 0;
+        for (let letters = 30; letters < 48; letters++) {
+          const host = document.createElement('div');
+          host.style.cssText = `${css}height:40px`;
+          document.body.prepend(host);
+          const v = new EditorView(host, core, `bb\n${'a'.repeat(letters)}`);
+          v.setOptions({
+            scrollEnabled: false,
+            onContentSize: (_w, h) => {
+              host.style.height = `${Math.ceil(h)}px`;
+            },
+          });
+          await frames(6);
+          if (v.scroller.clientHeight !== v.layout.contentHeight) covered.push(letters);
+          if (v.layout.maxScrollX > 0) wide++;
+          v.destroy();
+          host.remove();
+        }
+        return { covered, some: wide > 0 && wide < 18 };
+      }, VIEW);
+      assert.deepEqual(out, { covered: [], some: true });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('a wide placeholder or a caret at the edge brings no sideways scrollbar', async () => {
+      const { page, errors } = await open();
+      await wideScrollbars(page);
+      const out = await page.evaluate(async (css) => {
+        const { EditorView, frames, loadCore } = window.codepad;
+        const core = await loadCore();
+        const out = {};
+        const cases = {
+          placeholder: ['', { placeholder: 'p'.repeat(60) }],
+          caret: ['a'.repeat(40), { textPadding: 0, lineNumbers: false }],
+        };
+        for (const scrollEnabled of [true, false]) {
+          for (const [name, [text, options]] of Object.entries(cases)) {
+            const host = document.createElement('div');
+            host.style.cssText = `${css}height:120px`;
+            document.body.prepend(host);
+            const v = new EditorView(host, core, text);
+            v.setOptions({ scrollEnabled, ...options });
+            await frames(3);
+            // The line fills the editor to its last pixel.
+            if (name === 'caret') host.style.width = `${Math.ceil(v.charWidth * 40)}px`;
+            v.focus();
+            v.apply(() => v.core.setSelection(text.length, text.length));
+            await frames(5);
+            const s = v.scroller;
+            const caret = v.caretEl.getBoundingClientRect();
+            out[`${name}, scrollEnabled ${scrollEnabled}`] = [
+              s.offsetHeight - s.clientHeight,
+              s.scrollWidth - s.clientWidth,
+              caret.width > 0 && caret.right <= host.getBoundingClientRect().right,
+            ];
+            v.destroy();
+            host.remove();
+          }
+        }
+        return out;
+      }, VIEW);
+      const clean = [0, 0, true];
+      assert.deepEqual(out, {
+        'placeholder, scrollEnabled true': clean,
+        'caret, scrollEnabled true': clean,
+        'placeholder, scrollEnabled false': clean,
+        'caret, scrollEnabled false': clean,
+      });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('an editor that gets narrower with room for its lines shows no scrollbar in any frame', async () => {
       const { page, errors } = await open();
       await wideScrollbars(page);
