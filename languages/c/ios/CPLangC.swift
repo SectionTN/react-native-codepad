@@ -739,5 +739,7 @@ volatile
 while
 names	field_identifier	identifier	preproc_arg	statement_identifier	type_identifier
 signs	$
+after	.
+after	->
 """#
 }

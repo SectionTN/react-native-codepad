@@ -64,6 +64,19 @@ std::optional<int32_t> Words::lead(const Word &word, std::u16string_view before)
   return std::nullopt;
 }
 
+const Words::After *Words::access(std::u16string_view before) const {
+  // Two dots are a range or a spread.
+  if (before.ends_with(u"..")) return nullptr;
+  auto ends_it = [&](const After &a) {
+    if (!before.ends_with(a.token)) return false;
+    // The import. of ximport. is only its dot.
+    size_t rest = before.size() - a.token.size();
+    return rest == 0 || !holds(a.token.front()) || !holds(before[rest - 1]);
+  };
+  auto found = std::find_if(after.begin(), after.end(), ends_it);
+  return found == after.end() ? nullptr : &*found;
+}
+
 Words parse_words(std::string_view text, const TSLanguage *language) {
   Words out;
   std::vector<std::string_view> spelled;
@@ -80,10 +93,18 @@ Words parse_words(std::string_view text, const TSLanguage *language) {
       names = columns(line);
     } else if (line.starts_with("text\t")) {
       text_types = columns(line);
+    } else if (line.starts_with("after\t")) {
+      std::vector<std::string_view> parts = columns(line);
+      if (parts.front().empty()) continue;
+      Words::After &after = out.after.emplace_back(Words::After{utf8_to_utf16(parts.front()), {}});
+      for (size_t i = 1; i < parts.size(); i++) after.words.push_back(utf8_to_utf16(parts[i]));
+      out.reach = std::max(out.reach, as_int(after.token.size()) + 1);
     } else if (line.starts_with("signs\t")) {
       out.signs = utf8_to_utf16(columns(line).front());
     }
   }
+  std::stable_sort(out.after.begin(), out.after.end(),
+                   [](const Words::After &a, const Words::After &b) { return a.token.size() > b.token.size(); });
   uint32_t symbols = ts_language_symbol_count(language);
   out.names.resize(symbols);
   out.text.resize(symbols);

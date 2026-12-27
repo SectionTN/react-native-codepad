@@ -436,6 +436,7 @@ uint64
 uint8
 uintptr
 var
-names	field_identifier	identifier	label_name	package_identifier	type_identifier"""
+names	field_identifier	identifier	label_name	package_identifier	type_identifier
+after	."""
   }
 }

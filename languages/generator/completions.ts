@@ -23,7 +23,10 @@ const MAX_SOURCE = 10_000;
 const NO_SIGN = /[\s()[\]{}<>"'`\\]/;
 
 /** What grammars.json says about a grammar that its files do not. */
-export type Given = Pick<GrammarEntry, 'notNames' | 'notWords' | 'signs' | 'text' | 'words'>;
+export type Given = Pick<
+  GrammarEntry,
+  'after' | 'notNames' | 'notWords' | 'signs' | 'text' | 'words'
+>;
 
 /** The lines of completions.txt: the words of a grammar, then its settings, each a key and its values split by tabs. */
 export function completionLines(
@@ -64,6 +67,12 @@ export function completionLines(
   for (const type of given.text ?? [])
     if (types && !types.has(type)) throw new Error(`text: the grammar has no node ${type}`);
   if (given.text?.length) lines.push(['text', ...given.text].join('\t'));
+  const dot = words.size > 0 && (read ? read.hasToken('.') : texts.includes('.'));
+  for (const [token, allowed] of Object.entries(given.after ?? (dot ? { '.': [] } : {}))) {
+    const unknown = allowed.find((word) => !words.has(word));
+    if (unknown) throw new Error(`after ${token}: ${unknown} is no word of the list`);
+    lines.push(['after', token, ...allowed].join('\t'));
+  }
   return lines;
 }
 
@@ -173,6 +182,17 @@ class Reading {
   types(): Set<string> {
     const all = [...this.rules.keys(), ...this.aliases.keys(), ...this.scanned];
     return new Set(all.filter((name) => !this.isHidden(name)));
+  }
+
+  /** True when the grammar has this text as a token of its own, not only inside one as the dot of a number. */
+  hasToken(text: string): boolean {
+    const has = (rule: Rule | undefined): boolean => {
+      if (!rule) return false;
+      const inner = isToken(rule) ? insideToken(rule) : rule;
+      if (inner.type === 'STRING') return inner.value === text;
+      return !isToken(rule) && (has(rule.content) || (rule.members ?? []).some(has));
+    };
+    return [...this.rules.values()].some(has);
   }
 
   private scan(rule: Rule | undefined): void {

@@ -915,6 +915,7 @@ write
 xml
 zerofill
 zone
-names	identifier	parameter"""
+names	identifier	parameter
+after	."""
   }
 }

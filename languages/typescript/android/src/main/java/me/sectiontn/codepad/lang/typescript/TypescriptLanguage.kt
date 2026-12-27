@@ -1114,6 +1114,10 @@ window
 with
 yield
 names	identifier	private_property_identifier	property_identifier	shorthand_property_identifier	shorthand_property_identifier_pattern	statement_identifier	type_identifier
-signs	${'$'}"""
+signs	${'$'}
+after	.
+after	#
+after	import.	meta
+after	new.	target"""
   }
 }

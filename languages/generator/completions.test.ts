@@ -427,6 +427,23 @@ test('the types of prose are listed as given, and the grammar has to have them',
   assert.throws(() => completionLines('', g, { text: ['text'] }), /no node text/);
 });
 
+test('the words behind a member access are the given ones, or none behind the dot of a grammar', () => {
+  const g = grammar({ a: str('if'), member: seq(str('.'), sym('a')) });
+  assert.deepEqual(completionLines('', g), ['if', 'after\t.']);
+  assert.deepEqual(completionLines('', g, { after: { '.': ['if'], '->': [] } }), [
+    'if',
+    'after\t.\tif',
+    'after\t->',
+  ]);
+  assert.deepEqual(completionLines('', g, { after: {} }), ['if']);
+  assert.throws(() => completionLines('', g, { after: { '.': ['else'] } }), /else is no word/);
+  // The dot of a number is none, and without a word nothing follows it.
+  const number = token(seq(pat('\\d+'), str('.'), pat('\\d+')));
+  assert.deepEqual(completionLines('', grammar({ a: str('if'), number })), ['if']);
+  assert.deepEqual(completionLines('', grammar({ dot: token(str('.')) })), []);
+  assert.deepEqual(completionLines('["if" "."] @keyword', null), ['if', 'after\t.']);
+});
+
 test('a word listed as unwanted is left out', () => {
   const g = grammar({ a: choice(str('doctype'), str('if')) });
   const given = { words: ['!doctype'], notWords: ['doctype'] };

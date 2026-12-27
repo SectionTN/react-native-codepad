@@ -862,5 +862,7 @@ where
 while
 yield
 names	crate	field_identifier	identifier	metavariable	self	shorthand_field_identifier	super	type_identifier
+after	.	await
+after	::	super
 """#
 }

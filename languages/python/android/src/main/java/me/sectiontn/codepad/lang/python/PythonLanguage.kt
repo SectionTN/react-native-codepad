@@ -923,6 +923,7 @@ while
 with
 yield
 zip
-names	identifier	type_conversion"""
+names	identifier	type_conversion
+after	."""
   }
 }
