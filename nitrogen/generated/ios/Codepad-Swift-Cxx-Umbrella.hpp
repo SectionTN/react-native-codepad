@@ -18,10 +18,14 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 namespace margelo::nitro::codepad { struct NativeChangeEvent; }
 // Forward declaration of `NativeChangeOrigin` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeChangeOrigin; }
+// Forward declaration of `NativeCompletionDisplay` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionDisplay; }
 // Forward declaration of `NativeCompletionInside` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
 // Forward declaration of `NativeCompletionKind` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeCompletionLabels` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionLabels; }
 // Forward declaration of `NativeCompletionOptions` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
 // Forward declaration of `NativeCompletionReason` to properly resolve imports.
@@ -42,6 +46,10 @@ namespace margelo::nitro::codepad { struct NativeDecoration; }
 namespace margelo::nitro::codepad { struct NativeGap; }
 // Forward declaration of `NativeInsets` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeInsets; }
+// Forward declaration of `NativeKindBadge` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeKindBadge; }
+// Forward declaration of `NativePopupColors` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativePopupColors; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeRect` to properly resolve imports.
@@ -73,8 +81,10 @@ namespace margelo::nitro::codepad { struct NativeVisibleLines; }
 #include "NativeCaretDirection.hpp"
 #include "NativeChangeEvent.hpp"
 #include "NativeChangeOrigin.hpp"
+#include "NativeCompletionDisplay.hpp"
 #include "NativeCompletionInside.hpp"
 #include "NativeCompletionKind.hpp"
+#include "NativeCompletionLabels.hpp"
 #include "NativeCompletionOptions.hpp"
 #include "NativeCompletionReason.hpp"
 #include "NativeCompletionRequest.hpp"
@@ -85,6 +95,8 @@ namespace margelo::nitro::codepad { struct NativeVisibleLines; }
 #include "NativeDecorationKind.hpp"
 #include "NativeGap.hpp"
 #include "NativeInsets.hpp"
+#include "NativeKindBadge.hpp"
+#include "NativePopupColors.hpp"
 #include "NativePosition.hpp"
 #include "NativeRect.hpp"
 #include "NativeScrollEvent.hpp"

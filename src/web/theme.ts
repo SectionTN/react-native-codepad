@@ -1,3 +1,4 @@
+import { parseColor } from '../color';
 import { githubLight } from '../themes/githubLight';
 import type { Theme, TokenStyle } from '../types';
 
@@ -8,13 +9,9 @@ export type CssTheme = Record<ColorKey, string> & {
   token(name: string): CssTokenStyle | null;
 };
 
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const RGB = /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*[0-9.]+\s*)?\)$/;
-
-// The color when it is one of the formats native accepts, #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() and rgba().
+// The color when it is one of the formats native accepts.
 export function cssColor(value: string, fallback: string): string {
-  const v = typeof value === 'string' ? value.trim() : '';
-  return HEX.test(v) || RGB.test(v) ? v : fallback;
+  return parseColor(value) ? value.trim() : fallback;
 }
 
 // The theme as CSS colors. A color that does not parse takes the githubLight color of its key, as on iOS.

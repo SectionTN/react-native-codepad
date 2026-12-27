@@ -4,6 +4,7 @@ import type {
   NativeCompletionOptions,
   NativeCompletionRequest,
   NativeCompletions,
+  NativePopupColors,
 } from '../specs/CodeEditorView.nitro';
 import { githubLight } from '../themes/githubLight';
 import type {
@@ -77,6 +78,8 @@ export type ViewOptions = {
   onBlur?: () => void;
   onGapLayout?: (gaps: GapRect[]) => void;
   completions: NativeCompletionOptions;
+  /** The colors of the suggestion list, only with completions. */
+  popup?: NativePopupColors;
   onCompletionRequest?: (request: NativeCompletionRequest) => void;
   onCompletions?: (list: NativeCompletions) => void;
 };

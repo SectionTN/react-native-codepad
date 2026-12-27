@@ -466,7 +466,17 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   private static func toConfig(_ o: NativeCompletionOptions) -> CompletionConfig {
     CompletionConfig(
       enabled: o.enabled, builtIn: o.builtIn, provider: o.provider, triggerCharacters: o.triggerCharacters,
-      minLength: int(o.minLength))
+      minLength: int(o.minLength), display: toDisplay(o.display),
+      labels: CompletionLabels(loading: o.labels.loading, empty: o.labels.empty, counts: o.labels.counts))
+  }
+
+  private static func toDisplay(_ display: NativeCompletionDisplay) -> CompletionDisplay {
+    switch display {
+    case .auto: .auto
+    case .popup: .popup
+    case .strip: .strip
+    default: .app
+    }
   }
 
   // Plain statements in the two below, since Swift 6.2 can fail to type check many number conversions in one call.
@@ -618,7 +628,21 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
       activeLine: color(t.activeLine, base.activeLine), selection: color(t.selection, base.selection),
       cursor: color(t.cursor, base.cursor), matchingBracket: color(t.matchingBracket, base.matchingBracket),
       searchMatch: color(t.searchMatch, base.searchMatch),
-      searchMatchActive: color(t.searchMatchActive, base.searchMatchActive), tokens: tokens)
+      searchMatchActive: color(t.searchMatchActive, base.searchMatchActive), tokens: tokens,
+      popup: t.popup.map(toPopupColors))
+  }
+
+  /// JavaScript writes these colors, so each one parses.
+  private static func toPopupColors(_ p: NativePopupColors) -> PopupColors {
+    let base = ThemeColors.default
+    func color(_ css: String) -> CGColor { ThemeColors.parse(css: css) ?? base.foreground }
+    let badges = p.badges.map {
+      KindBadge(letter: $0.letter, color: $0.color, selectedColor: $0.selectedColor, fill: $0.fill)
+    }
+    return PopupColors(
+      background: color(p.background), foreground: color(p.foreground), selectedForeground: color(p.selectedForeground),
+      detail: color(p.detail), selectedDetail: color(p.selectedDetail), border: color(p.border),
+      selected: color(p.selected), match: color(p.match), selectedMatch: color(p.selectedMatch), badges: badges)
   }
 }
 

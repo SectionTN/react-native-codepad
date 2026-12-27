@@ -2,6 +2,8 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, render } from '@testing-library/react-native';
 import { createRef, Suspense, startTransition, use, useLayoutEffect, useState } from 'react';
 import { TextInput } from 'react-native';
+import { popupColors } from '../../completionStyle';
+import { githubDark } from '../../themes/githubDark';
 import type { CodeEditorRef } from '../../types';
 import type { ViewOptions } from '../EditorView';
 
@@ -361,6 +363,17 @@ test.each([[null], [false], ['log']])('%p for a listener counts as none', async 
   await act(async () => mockCore.resolve({}));
   expect(mockViews.at(-1)?.options.completions?.enabled).toBe(false);
   expect(mockViews.at(-1)?.options.onCompletions).toBeUndefined();
+});
+
+test('the view gets the colors of the list with completions only', async () => {
+  const api = await render(<CodeEditor theme={githubDark} />);
+  await act(async () => mockCore.resolve({}));
+  const options = () => mockViews.at(-1)?.options;
+  expect(options()?.popup).toBeUndefined();
+  await api.rerender(<CodeEditor theme={githubDark} completions onCompletionsChange={() => {}} />);
+  expect(options()?.popup).toEqual(popupColors(githubDark));
+  await api.rerender(<CodeEditor theme={githubDark} />);
+  expect(options()?.popup).toBeUndefined();
 });
 
 test('an inline provider and listener send no option again', async () => {

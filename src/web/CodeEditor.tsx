@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { type HostInstance, TextInput, View } from 'react-native';
+import { popupColors } from '../completionStyle';
 import {
   CompletionRequests,
   completionOptions,
@@ -19,6 +20,7 @@ import {
   listenerOf,
   providerOf,
 } from '../completions';
+import type { NativeCompletionOptions } from '../specs/CodeEditorView.nitro';
 import { githubLight } from '../themes/githubLight';
 import type { CodeEditorProps, CodeEditorRef, ContentInsets } from '../types';
 import { EditorView, type ViewOptions } from './EditorView';
@@ -107,14 +109,14 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
 
   // The view reads the rows of the list only for a listener.
   const listens = listenerOf(onCompletionsChange) !== undefined;
-  const { enabled, builtIn, provider, triggerCharacters, minLength } = completionOptions(
-    completions,
-    listens,
+  // Compared by content, so inline options and an inline count do not reach the view at each render.
+  const completionsKey = JSON.stringify(completionOptions(completions, listens));
+  const completionConfig = useMemo<NativeCompletionOptions>(
+    () => JSON.parse(completionsKey),
+    [completionsKey],
   );
-  const completionConfig = useMemo(
-    () => ({ enabled, builtIn, provider, triggerCharacters, minLength }),
-    [enabled, builtIn, provider, triggerCharacters, minLength],
-  );
+  const { enabled } = completionConfig;
+  const popup = useMemo(() => (enabled ? popupColors(theme) : undefined), [theme, enabled]);
   const requests = useMemo(
     () =>
       new CompletionRequests(
@@ -173,6 +175,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       onSelection: (anchor, head, revision) =>
         handlers.current.onSelectionChange?.({ anchor, head, revision }),
       completions: completionConfig,
+      popup,
       onCompletionRequest: (request) => requests.ask(request),
       onCompletions: listens
         ? (list) => handlers.current.onCompletionsChange?.(completionsEvent(list, requests))
@@ -201,6 +204,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       avoidKeyboard,
       keyboardOffset,
       completionConfig,
+      popup,
       requests,
       listens,
     ],

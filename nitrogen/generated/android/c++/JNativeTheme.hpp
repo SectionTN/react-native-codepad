@@ -10,10 +10,16 @@
 #include <fbjni/fbjni.h>
 #include "NativeTheme.hpp"
 
+#include "JNativeKindBadge.hpp"
+#include "JNativePopupColors.hpp"
 #include "JNativeTokenStyle.hpp"
+#include "NativeKindBadge.hpp"
+#include "NativePopupColors.hpp"
 #include "NativeTokenStyle.hpp"
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace margelo::nitro::codepad {
 
@@ -58,6 +64,8 @@ namespace margelo::nitro::codepad {
       jni::local_ref<jni::JString> searchMatchActive = this->getFieldValue(fieldSearchMatchActive);
       static const auto fieldTokens = clazz->getField<jni::JMap<jni::JString, JNativeTokenStyle>>("tokens");
       jni::local_ref<jni::JMap<jni::JString, JNativeTokenStyle>> tokens = this->getFieldValue(fieldTokens);
+      static const auto fieldPopup = clazz->getField<JNativePopupColors>("popup");
+      jni::local_ref<JNativePopupColors> popup = this->getFieldValue(fieldPopup);
       return NativeTheme(
         background->toStdString(),
         foreground->toStdString(),
@@ -77,7 +85,8 @@ namespace margelo::nitro::codepad {
             __map.emplace(__entry.first->toStdString(), __entry.second->toCpp());
           }
           return __map;
-        }()
+        }(),
+        popup != nullptr ? std::make_optional(popup->toCpp()) : std::nullopt
       );
     }
 
@@ -87,7 +96,7 @@ namespace margelo::nitro::codepad {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeTheme::javaobject> fromCpp(const NativeTheme& value) {
-      using JSignature = JNativeTheme(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, JNativeTokenStyle>>);
+      using JSignature = JNativeTheme(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, JNativeTokenStyle>>, jni::alias_ref<JNativePopupColors>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -109,7 +118,8 @@ namespace margelo::nitro::codepad {
             __map->put(jni::make_jstring(__entry.first), JNativeTokenStyle::fromCpp(__entry.second));
           }
           return __map;
-        }()
+        }(),
+        value.popup.has_value() ? JNativePopupColors::fromCpp(value.popup.value()) : nullptr
       );
     }
   };

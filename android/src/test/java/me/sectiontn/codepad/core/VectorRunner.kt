@@ -220,6 +220,14 @@ class VectorRunner(private val case: JSONObject) {
         syncCompletions()
       }
       "popup" -> popup(op)
+      "countLabel" -> {
+        val template = if (op.has("template")) op.getString("template") else null
+        val n = op.getInt("n")
+        val counts = ArrayList<String>()
+        if (template != null) for (of in 1..100) counts.add(template.replace("#", "$of"))
+        if (op.has("own")) counts[minOf(n, 100) - 1] = op.getString("own")
+        lastResult = CompletionLabels(counts = counts).count(n)
+      }
       // A finger goes down on a row. An accept with pressed is the same finger going up.
       "press" -> pressedId = core.completions.rows(op.getInt("row"), 1)[0].id
       "accept" -> {

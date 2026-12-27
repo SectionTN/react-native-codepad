@@ -30,10 +30,14 @@
 
 // Forward declaration of `NativeTokenStyle` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeTokenStyle; }
+// Forward declaration of `NativePopupColors` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativePopupColors; }
 
 #include <string>
 #include "NativeTokenStyle.hpp"
 #include <unordered_map>
+#include "NativePopupColors.hpp"
+#include <optional>
 
 namespace margelo::nitro::codepad {
 
@@ -54,10 +58,11 @@ namespace margelo::nitro::codepad {
     std::string searchMatch     SWIFT_PRIVATE;
     std::string searchMatchActive     SWIFT_PRIVATE;
     std::unordered_map<std::string, NativeTokenStyle> tokens     SWIFT_PRIVATE;
+    std::optional<NativePopupColors> popup     SWIFT_PRIVATE;
 
   public:
     NativeTheme() = default;
-    explicit NativeTheme(std::string background, std::string foreground, std::string gutterBackground, std::string gutterForeground, std::string gutterActiveForeground, std::string activeLine, std::string selection, std::string cursor, std::string matchingBracket, std::string searchMatch, std::string searchMatchActive, std::unordered_map<std::string, NativeTokenStyle> tokens): background(background), foreground(foreground), gutterBackground(gutterBackground), gutterForeground(gutterForeground), gutterActiveForeground(gutterActiveForeground), activeLine(activeLine), selection(selection), cursor(cursor), matchingBracket(matchingBracket), searchMatch(searchMatch), searchMatchActive(searchMatchActive), tokens(tokens) {}
+    explicit NativeTheme(std::string background, std::string foreground, std::string gutterBackground, std::string gutterForeground, std::string gutterActiveForeground, std::string activeLine, std::string selection, std::string cursor, std::string matchingBracket, std::string searchMatch, std::string searchMatchActive, std::unordered_map<std::string, NativeTokenStyle> tokens, std::optional<NativePopupColors> popup): background(background), foreground(foreground), gutterBackground(gutterBackground), gutterForeground(gutterForeground), gutterActiveForeground(gutterActiveForeground), activeLine(activeLine), selection(selection), cursor(cursor), matchingBracket(matchingBracket), searchMatch(searchMatch), searchMatchActive(searchMatchActive), tokens(tokens), popup(popup) {}
 
   public:
     friend bool operator==(const NativeTheme& lhs, const NativeTheme& rhs) = default;
@@ -84,7 +89,8 @@ namespace margelo::nitro {
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "matchingBracket"))),
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "searchMatch"))),
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "searchMatchActive"))),
-        JSIConverter<std::unordered_map<std::string, margelo::nitro::codepad::NativeTokenStyle>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "tokens")))
+        JSIConverter<std::unordered_map<std::string, margelo::nitro::codepad::NativeTokenStyle>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "tokens"))),
+        JSIConverter<std::optional<margelo::nitro::codepad::NativePopupColors>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "popup")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::codepad::NativeTheme& arg) {
@@ -101,6 +107,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "searchMatch"), JSIConverter<std::string>::toJSI(runtime, arg.searchMatch));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "searchMatchActive"), JSIConverter<std::string>::toJSI(runtime, arg.searchMatchActive));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "tokens"), JSIConverter<std::unordered_map<std::string, margelo::nitro::codepad::NativeTokenStyle>>::toJSI(runtime, arg.tokens));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "popup"), JSIConverter<std::optional<margelo::nitro::codepad::NativePopupColors>>::toJSI(runtime, arg.popup));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -123,6 +130,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "searchMatch")))) return false;
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "searchMatchActive")))) return false;
       if (!JSIConverter<std::unordered_map<std::string, margelo::nitro::codepad::NativeTokenStyle>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "tokens")))) return false;
+      if (!JSIConverter<std::optional<margelo::nitro::codepad::NativePopupColors>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "popup")))) return false;
       return true;
     }
   };

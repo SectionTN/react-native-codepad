@@ -13,6 +13,54 @@ struct CompletionConfig: Hashable, Sendable {
   /// The characters that ask the provider right away.
   var triggerCharacters = ""
   var minLength = 2
+  /// What draws the list. The core does not read it.
+  var display = CompletionDisplay.app
+  var labels = CompletionLabels()
+}
+
+/// With `app` the app draws the list, which JavaScript calls none.
+enum CompletionDisplay: Sendable {
+  case auto, popup, strip, app
+}
+
+/// The texts of the list, empty while the app draws it.
+struct CompletionLabels: Hashable, Sendable {
+  private static let counted = 100
+
+  var loading = ""
+  var empty = ""
+  /// What a screen reader says for 1 to 100 suggestions.
+  var counts: [String] = []
+
+  /// Above 100 the number takes the place of each 100 in the last text, in the digits of that text.
+  func count(_ n: Int) -> String {
+    let index = min(n, Self.counted) - 1
+    guard counts.indices.contains(index) else { return "" }
+    if n <= Self.counted { return counts[index] }
+    var out = String.UnicodeScalarView()
+    var run: [Unicode.Scalar] = []
+    for scalar in counts[index].unicodeScalars {
+      if scalar.properties.generalCategory == .decimalNumber {
+        run.append(scalar)
+      } else {
+        out.append(contentsOf: Self.number(for: run, n))
+        run = []
+        out.append(scalar)
+      }
+    }
+    out.append(contentsOf: Self.number(for: run, n))
+    return String(out)
+  }
+
+  /// The run itself when it is not a 100 in the digits of one script.
+  private static func number(for run: [Unicode.Scalar], _ n: Int) -> [Unicode.Scalar] {
+    guard let first = run.first, let digit = first.properties.numericValue else { return run }
+    let zero = Int(first.value) - Int(digit)
+    let values = run.map { Int($0.value) - zero }
+    guard values.allSatisfy({ (0...9).contains($0) }) else { return run }
+    guard Array(values.drop { $0 == 0 }) == [1, 0, 0] else { return run }
+    return String(n).utf8.compactMap { Unicode.Scalar(UInt32(zero + Int($0) - 48)) }
+  }
 }
 
 /// What the keyboard and the screen look like at a sync.

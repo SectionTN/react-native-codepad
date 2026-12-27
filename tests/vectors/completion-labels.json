@@ -1,0 +1,37 @@
+{
+  "area": "completion-labels",
+  "cases": [
+    { "name": "a list of up to 100 suggestions says the text for its number", "ops": [
+      { "op": "countLabel", "template": "# words", "n": 1, "expect": { "result": "1 words" } },
+      { "op": "countLabel", "template": "# words", "n": 5, "expect": { "result": "5 words" } },
+      { "op": "countLabel", "template": "# words", "n": 100, "expect": { "result": "100 words" } }] },
+    { "name": "a number with a form of its own keeps it, as languages with several plurals need", "ops": [
+      { "op": "countLabel", "template": "# words", "own": "few words", "n": 3, "expect": { "result": "few words" } },
+      { "op": "countLabel", "template": "# words", "own": "some words", "n": 99, "expect": { "result": "some words" } }] },
+    { "name": "a longer list puts its number in place of the 100", "ops": [
+      { "op": "countLabel", "template": "# words", "n": 101, "expect": { "result": "101 words" } },
+      { "op": "countLabel", "template": "# words", "n": 5000, "expect": { "result": "5000 words" } }] },
+    { "name": "a text that names the number twice gets it twice", "ops": [
+      { "op": "countLabel", "template": "# words, 1 of #", "n": 250, "expect": { "result": "250 words, 1 of 250" } }] },
+    { "name": "a longer list writes its number in the digits of its text", "ops": [
+      { "op": "countLabel", "template": "# words", "own": "\u0661\u0660\u0660 words", "n": 250, "expect": { "result": "\u0662\u0665\u0660 words" } },
+      { "op": "countLabel", "template": "# words", "own": "\u0967\u0966\u0966 words", "n": 5000, "expect": { "result": "\u096b\u0966\u0966\u0966 words" } },
+      { "op": "countLabel", "template": "# words", "own": "\ud83a\udd51\ud83a\udd50\ud83a\udd50 words", "n": 102, "expect": { "result": "\ud83a\udd51\ud83a\udd50\ud83a\udd52 words" } }] },
+    { "name": "two numbers in one text are written in the digits of each", "ops": [
+      { "op": "countLabel", "template": "# words", "own": "100 words (\u0661\u0660\u0660)", "n": 101, "expect": { "result": "101 words (\u0661\u0660\u0661)" } }] },
+    { "name": "a number that only holds a 100 stays", "ops": [
+      { "op": "countLabel", "template": "# words", "own": "100 of 1000 words", "n": 250, "expect": { "result": "250 of 1000 words" } },
+      { "op": "countLabel", "template": "# words", "own": "2100, 100100, 4294967396", "n": 250, "expect": { "result": "2100, 100100, 4294967396" } }] },
+    { "name": "digits of two scripts in one run are no number", "ops": [
+      { "op": "countLabel", "template": "# words", "own": "1\u0660\u0660 words", "n": 250, "expect": { "result": "1\u0660\u0660 words" } },
+      { "op": "countLabel", "template": "# words", "own": "100\u0660 words", "n": 250, "expect": { "result": "100\u0660 words" } },
+      { "op": "countLabel", "template": "# words", "own": "\ud835\udfce\ud835\udfd8\ud835\udfce words", "n": 250, "expect": { "result": "\ud835\udfce\ud835\udfd8\ud835\udfce words" } }] },
+    { "name": "a text without a number stays as it is", "ops": [
+      { "op": "countLabel", "template": "many words", "n": 250, "expect": { "result": "many words" } },
+      { "op": "countLabel", "template": "", "n": 250, "expect": { "result": "" } }] },
+    { "name": "no suggestion has no text, and neither has an editor without texts", "ops": [
+      { "op": "countLabel", "template": "# words", "n": 0, "expect": { "result": "" } },
+      { "op": "countLabel", "n": 5, "expect": { "result": "" } },
+      { "op": "countLabel", "n": 250, "expect": { "result": "" } }] }
+  ]
+}

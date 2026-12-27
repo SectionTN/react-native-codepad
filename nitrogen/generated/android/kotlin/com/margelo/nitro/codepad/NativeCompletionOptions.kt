@@ -32,7 +32,13 @@ data class NativeCompletionOptions(
   val triggerCharacters: String,
   @DoNotStrip
   @Keep
-  val minLength: Double
+  val minLength: Double,
+  @DoNotStrip
+  @Keep
+  val display: NativeCompletionDisplay,
+  @DoNotStrip
+  @Keep
+  val labels: NativeCompletionLabels
 ) {
   /* primary constructor */
 
@@ -44,6 +50,8 @@ data class NativeCompletionOptions(
       && Objects.deepEquals(this.provider, other.provider)
       && Objects.deepEquals(this.triggerCharacters, other.triggerCharacters)
       && Objects.deepEquals(this.minLength, other.minLength)
+      && Objects.deepEquals(this.display, other.display)
+      && Objects.deepEquals(this.labels, other.labels)
   }
 
   override fun hashCode(): Int {
@@ -52,7 +60,9 @@ data class NativeCompletionOptions(
       builtIn,
       provider,
       triggerCharacters,
-      minLength
+      minLength,
+      display,
+      labels
     ).contentDeepHashCode()
   }
 
@@ -64,8 +74,8 @@ data class NativeCompletionOptions(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(enabled: Boolean, builtIn: Boolean, provider: Boolean, triggerCharacters: String, minLength: Double): NativeCompletionOptions {
-      return NativeCompletionOptions(enabled, builtIn, provider, triggerCharacters, minLength)
+    private fun fromCpp(enabled: Boolean, builtIn: Boolean, provider: Boolean, triggerCharacters: String, minLength: Double, display: NativeCompletionDisplay, labels: NativeCompletionLabels): NativeCompletionOptions {
+      return NativeCompletionOptions(enabled, builtIn, provider, triggerCharacters, minLength, display, labels)
     }
   }
 }

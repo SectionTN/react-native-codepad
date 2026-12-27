@@ -24,6 +24,7 @@ import {
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
+import { countLabel } from '../suggestionStyle';
 
 type Json = Record<string, unknown>;
 
@@ -291,6 +292,16 @@ class VectorRunner {
       case 'popup':
         this.box = popup(op, bool(op, 'opens', false) ? null : this.box);
         break;
+      case 'countLabel': {
+        const { template, own } = op as { template?: string; own?: string };
+        const n = int(op, 'n');
+        const text = (of: number) => String(template).replaceAll('#', String(of));
+        const counts =
+          template === undefined ? [] : Array.from({ length: 100 }, (_, i) => text(i + 1));
+        if (own !== undefined) counts[Math.min(n, 100) - 1] = own;
+        this.lastResult = countLabel({ loading: '', empty: '', counts }, n);
+        break;
+      }
       case 'pageReveal': {
         const [rowTop, rowBottom] = op.row as number[];
         const [visibleTop, visibleBottom] = op.visible as number[];
@@ -575,7 +586,7 @@ class VectorRunner {
   }
 
   private checkResult(expected: unknown, at: string): void {
-    if (typeof expected === 'boolean' || typeof expected === 'number') {
+    if (['boolean', 'number', 'string'].includes(typeof expected)) {
       expectEqual(`result ${at}`, this.lastResult, expected);
     } else {
       throw new Error(`result ${at}: unsupported expectation ${String(expected)}`);

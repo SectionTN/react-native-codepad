@@ -214,6 +214,12 @@ final class VectorRunner {
       keyResult = core.completions.key(keyOf(string(op, "key")), bool(op, "onScreen", false) ? .onScreen : [])
       syncCompletions()
     case "popup": popup(op)
+    case "countLabel":
+      let template = op["template"] as? String
+      let n = int(op, "n")
+      var counts = template.map { t in (1...100).map { t.replacingOccurrences(of: "#", with: String($0)) } } ?? []
+      if let own = op["own"] as? String { counts[min(n, 100) - 1] = own }
+      lastResult = CompletionLabels(counts: counts).count(n)
     // A finger goes down on a row. An accept with pressed is the same finger going up.
     case "press": pressedId = core.completions.rows(int(op, "row"), 1)[0].id
     case "accept":
@@ -488,6 +494,8 @@ final class VectorRunner {
       XCTAssertEqual(lastResult as? Bool, n.boolValue, "result \(at)")
     } else if let n = expected as? Int {
       XCTAssertEqual(lastResult as? Int, n, "result \(at)")
+    } else if let text = expected as? String {
+      XCTAssertEqual(lastResult as? String, text, "result \(at)")
     } else {
       XCTFail("result \(at): unsupported expectation \(expected)")
     }

@@ -11,6 +11,10 @@
 namespace margelo::nitro::codepad { struct NativeTheme; }
 // Forward declaration of `NativeTokenStyle` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeTokenStyle; }
+// Forward declaration of `NativePopupColors` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativePopupColors; }
+// Forward declaration of `NativeKindBadge` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeKindBadge; }
 // Forward declaration of `NativeInsets` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeInsets; }
 // Forward declaration of `NativeSuggestions` to properly resolve imports.
@@ -37,6 +41,10 @@ namespace margelo::nitro::codepad { struct NativeGap; }
 namespace margelo::nitro::codepad { struct NativeRect; }
 // Forward declaration of `NativeCompletionOptions` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionDisplay` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionDisplay; }
+// Forward declaration of `NativeCompletionLabels` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionLabels; }
 // Forward declaration of `NativeCompletionRequest` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
 // Forward declaration of `NativeCompletionInside` to properly resolve imports.
@@ -69,6 +77,11 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeTokenStyle.hpp"
 #include <unordered_map>
 #include "JNativeTokenStyle.hpp"
+#include "NativePopupColors.hpp"
+#include "JNativePopupColors.hpp"
+#include "NativeKindBadge.hpp"
+#include <vector>
+#include "JNativeKindBadge.hpp"
 #include "NativeInsets.hpp"
 #include "JNativeInsets.hpp"
 #include "NativeSuggestions.hpp"
@@ -92,7 +105,6 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "JFunc_void_NativeContentSize.hpp"
 #include "JNativeContentSize.hpp"
 #include "NativeDecoration.hpp"
-#include <vector>
 #include "JNativeDecoration.hpp"
 #include "NativeDecorationKind.hpp"
 #include "JNativeDecorationKind.hpp"
@@ -105,6 +117,10 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "JNativeRect.hpp"
 #include "NativeCompletionOptions.hpp"
 #include "JNativeCompletionOptions.hpp"
+#include "NativeCompletionDisplay.hpp"
+#include "JNativeCompletionDisplay.hpp"
+#include "NativeCompletionLabels.hpp"
+#include "JNativeCompletionLabels.hpp"
 #include "NativeCompletionRequest.hpp"
 #include "JFunc_void_NativeCompletionRequest.hpp"
 #include "JNativeCompletionRequest.hpp"

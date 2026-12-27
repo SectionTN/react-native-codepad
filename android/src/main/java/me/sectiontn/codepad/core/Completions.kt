@@ -11,7 +11,48 @@ data class CompletionConfig(
   /** The characters that ask the provider right away. */
   val triggerCharacters: String = "",
   val minLength: Int = 2,
+  /** What draws the list. The core does not read it. */
+  val display: CompletionDisplay = CompletionDisplay.App,
+  val labels: CompletionLabels = CompletionLabels(),
 )
+
+/** With [App] the app draws the list, which JavaScript calls none. */
+enum class CompletionDisplay { Auto, Popup, Strip, App }
+
+/** The texts of the list, empty while the app draws it. */
+data class CompletionLabels(
+  val loading: String = "",
+  val empty: String = "",
+  /** What a screen reader says for 1 to 100 suggestions. */
+  val counts: List<String> = emptyList(),
+) {
+  /** Above 100 the number takes the place of each 100 in the last text, in the digits of that text. */
+  fun count(n: Int): String {
+    if (n <= COUNTED) return counts.getOrElse(n - 1) { "" }
+    return DIGITS.replace(counts.getOrElse(COUNTED - 1) { "" }) { run -> numberFor(run.value, n) }
+  }
+
+  // The run itself when it is not a 100 in the digits of one script.
+  private fun numberFor(run: String, n: Int): String {
+    val first = run.codePointAt(0)
+    val zero = first - Character.digit(first, 10)
+    val value = StringBuilder()
+    var at = 0
+    while (at < run.length) {
+      val point = run.codePointAt(at)
+      if (point - zero !in 0..9) return run
+      value.append(point - zero)
+      at += Character.charCount(point)
+    }
+    if (value.trimStart('0').toString() != "$COUNTED") return run
+    return buildString { for (digit in "$n") appendCodePoint(zero + (digit - '0')) }
+  }
+
+  private companion object {
+    const val COUNTED = 100
+    val DIGITS = Regex("""\p{Nd}+""")
+  }
+}
 
 /** What the keyboard and the screen look like at a sync, as bits. */
 object CompletionFlags {

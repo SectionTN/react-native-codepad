@@ -18,8 +18,8 @@ public extension NativeCompletionOptions {
   /**
    * Create a new instance of `NativeCompletionOptions`.
    */
-  init(enabled: Bool, builtIn: Bool, provider: Bool, triggerCharacters: String, minLength: Double) {
-    self.init(enabled, builtIn, provider, std.string(triggerCharacters), minLength)
+  init(enabled: Bool, builtIn: Bool, provider: Bool, triggerCharacters: String, minLength: Double, display: NativeCompletionDisplay, labels: NativeCompletionLabels) {
+    self.init(enabled, builtIn, provider, std.string(triggerCharacters), minLength, display, labels)
   }
 
   @inline(__always)
@@ -45,5 +45,15 @@ public extension NativeCompletionOptions {
   @inline(__always)
   var minLength: Double {
     return self.__minLength
+  }
+  
+  @inline(__always)
+  var display: NativeCompletionDisplay {
+    return self.__display
+  }
+  
+  @inline(__always)
+  var labels: NativeCompletionLabels {
+    return self.__labels
   }
 }

@@ -18,13 +18,19 @@ public extension NativeTheme {
   /**
    * Create a new instance of `NativeTheme`.
    */
-  init(background: String, foreground: String, gutterBackground: String, gutterForeground: String, gutterActiveForeground: String, activeLine: String, selection: String, cursor: String, matchingBracket: String, searchMatch: String, searchMatchActive: String, tokens: Dictionary<String, NativeTokenStyle>) {
+  init(background: String, foreground: String, gutterBackground: String, gutterForeground: String, gutterActiveForeground: String, activeLine: String, selection: String, cursor: String, matchingBracket: String, searchMatch: String, searchMatchActive: String, tokens: Dictionary<String, NativeTokenStyle>, popup: NativePopupColors?) {
     self.init(std.string(background), std.string(foreground), std.string(gutterBackground), std.string(gutterForeground), std.string(gutterActiveForeground), std.string(activeLine), std.string(selection), std.string(cursor), std.string(matchingBracket), std.string(searchMatch), std.string(searchMatchActive), { () -> bridge.std__unordered_map_std__string__NativeTokenStyle_ in
       var __map = bridge.create_std__unordered_map_std__string__NativeTokenStyle_(tokens.count)
       for (__k, __v) in tokens {
         bridge.emplace_std__unordered_map_std__string__NativeTokenStyle_(&__map, std.string(__k), __v)
       }
       return __map
+    }(), { () -> bridge.std__optional_NativePopupColors_ in
+      if let __unwrappedValue = popup {
+        return bridge.create_std__optional_NativePopupColors_(__unwrappedValue)
+      } else {
+        return .init()
+      }
     }())
   }
 
@@ -94,5 +100,10 @@ public extension NativeTheme {
       }
       return __dictionary
     }()
+  }
+  
+  @inline(__always)
+  var popup: NativePopupColors? {
+    return self.__popup.value
   }
 }

@@ -16,10 +16,14 @@ namespace margelo::nitro::codepad { class HybridCodepadSpec; }
 namespace margelo::nitro::codepad { struct NativeChangeEvent; }
 // Forward declaration of `NativeChangeOrigin` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeChangeOrigin; }
+// Forward declaration of `NativeCompletionDisplay` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionDisplay; }
 // Forward declaration of `NativeCompletionInside` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
 // Forward declaration of `NativeCompletionKind` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeCompletionLabels` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionLabels; }
 // Forward declaration of `NativeCompletionOptions` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
 // Forward declaration of `NativeCompletionReason` to properly resolve imports.
@@ -40,6 +44,10 @@ namespace margelo::nitro::codepad { struct NativeDecoration; }
 namespace margelo::nitro::codepad { struct NativeGap; }
 // Forward declaration of `NativeInsets` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeInsets; }
+// Forward declaration of `NativeKindBadge` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeKindBadge; }
+// Forward declaration of `NativePopupColors` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativePopupColors; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeRect` to properly resolve imports.
@@ -74,8 +82,10 @@ namespace Codepad { class HybridCodepadSpec_cxx; }
 #include "HybridCodepadSpec.hpp"
 #include "NativeChangeEvent.hpp"
 #include "NativeChangeOrigin.hpp"
+#include "NativeCompletionDisplay.hpp"
 #include "NativeCompletionInside.hpp"
 #include "NativeCompletionKind.hpp"
+#include "NativeCompletionLabels.hpp"
 #include "NativeCompletionOptions.hpp"
 #include "NativeCompletionReason.hpp"
 #include "NativeCompletionRequest.hpp"
@@ -86,6 +96,8 @@ namespace Codepad { class HybridCodepadSpec_cxx; }
 #include "NativeDecorationKind.hpp"
 #include "NativeGap.hpp"
 #include "NativeInsets.hpp"
+#include "NativeKindBadge.hpp"
+#include "NativePopupColors.hpp"
 #include "NativePosition.hpp"
 #include "NativeRect.hpp"
 #include "NativeScrollEvent.hpp"
@@ -152,6 +164,32 @@ namespace margelo::nitro::codepad::bridge::swift {
   }
   inline void emplace_std__unordered_map_std__string__NativeTokenStyle_(std__unordered_map_std__string__NativeTokenStyle_& map, const std::string& key, const NativeTokenStyle& value) noexcept {
     map.emplace(key, value);
+  }
+  
+  // pragma MARK: std::vector<NativeKindBadge>
+  /**
+   * Specialized version of `std::vector<NativeKindBadge>`.
+   */
+  using std__vector_NativeKindBadge_ = std::vector<NativeKindBadge>;
+  inline std::vector<NativeKindBadge> create_std__vector_NativeKindBadge_(size_t size) noexcept {
+    std::vector<NativeKindBadge> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<NativePopupColors>
+  /**
+   * Specialized version of `std::optional<NativePopupColors>`.
+   */
+  using std__optional_NativePopupColors_ = std::optional<NativePopupColors>;
+  inline std::optional<NativePopupColors> create_std__optional_NativePopupColors_(const NativePopupColors& value) noexcept {
+    return std::optional<NativePopupColors>(value);
+  }
+  inline bool has_value_std__optional_NativePopupColors_(const std::optional<NativePopupColors>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline NativePopupColors get_std__optional_NativePopupColors_(const std::optional<NativePopupColors>& optional) noexcept {
+    return optional.value();
   }
   
   // pragma MARK: std::optional<NativeTheme>
@@ -523,6 +561,17 @@ namespace margelo::nitro::codepad::bridge::swift {
   }
   inline std::function<void(const std::vector<NativeGap>& /* gaps */)> get_std__optional_std__function_void_const_std__vector_NativeGap______gaps______(const std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>& optional) noexcept {
     return optional.value();
+  }
+  
+  // pragma MARK: std::vector<std::string>
+  /**
+   * Specialized version of `std::vector<std::string>`.
+   */
+  using std__vector_std__string_ = std::vector<std::string>;
+  inline std::vector<std::string> create_std__vector_std__string_(size_t size) noexcept {
+    std::vector<std::string> vector;
+    vector.reserve(size);
+    return vector;
   }
   
   // pragma MARK: std::optional<NativeCompletionOptions>
@@ -937,17 +986,6 @@ namespace margelo::nitro::codepad::bridge::swift {
   }
   inline Result_void_ create_Result_void_(const std::exception_ptr& error) noexcept {
     return Result<void>::withError(error);
-  }
-  
-  // pragma MARK: std::vector<std::string>
-  /**
-   * Specialized version of `std::vector<std::string>`.
-   */
-  using std__vector_std__string_ = std::vector<std::string>;
-  inline std::vector<std::string> create_std__vector_std__string_(size_t size) noexcept {
-    std::vector<std::string> vector;
-    vector.reserve(size);
-    return vector;
   }
   
   // pragma MARK: std::shared_ptr<HybridCodepadSpec>
