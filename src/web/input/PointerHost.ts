@@ -4,6 +4,17 @@ import { extendUnits, type Span } from './units';
 
 // The largest autoscroll step, in pixels a frame.
 const AUTOSCROLL_MAX = 40;
+// How long after a click its second one can still come.
+const SECOND_CLICK_MS = 300;
+// What can end a press, on the whole page.
+const ENDS = [
+  'pointerup',
+  'pointercancel',
+  'lostpointercapture',
+  'pointermove',
+  'pointerdown',
+  'blur',
+];
 
 export type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -18,6 +29,10 @@ export type PointerHooks = {
   stopLineScroll(): void;
   // The kind of every pointer that goes down on the editor, which decides whether handles show.
   pointerDown(kind: string): void;
+  // Whether something waits for the end of a press, as the room of a strip does. Without it none is watched.
+  waits(): boolean;
+  // No pointer is down on the editor any more, and no second click is to come.
+  released(): void;
   // The part of the editor the page shows, where a held drag starts to autoscroll.
   visibleBox(): Box;
   // Scrolls by the step, true when anything moved.
@@ -40,6 +55,9 @@ export class PointerHost {
   // The pointer of the last press, read by the mousedown that follows it.
   private pointerType = '';
   private pointerId = -1;
+  // The pointers that are down on the editor, and the wait for a second click after the last one.
+  private readonly held = new Set<number>();
+  private settling: ReturnType<typeof setTimeout> | undefined;
   // The touch or pen pointer the machine follows.
   private touchId = -1;
   private wordAnchor: Span = { start: 0, end: 0 };
@@ -109,6 +127,19 @@ export class PointerHost {
     return this.gestures.holdsTouch;
   }
 
+  // True while the text must not move under a pointer.
+  get pressed(): boolean {
+    return this.held.size > 0 || this.settling !== undefined;
+  }
+
+  // A key or a text came, so no second click will.
+  endWait(): void {
+    if (this.settling === undefined) return;
+    clearTimeout(this.settling);
+    this.settling = undefined;
+    this.hooks.released();
+  }
+
   // A mouse press on the text, from mousedown, whose detail is the click count.
   press(e: MouseEvent): void {
     if ((this.pointerType && this.pointerType !== 'mouse') || e.button !== 0) return;
@@ -151,6 +182,9 @@ export class PointerHost {
 
   destroy(): void {
     this.drag = null;
+    this.held.clear();
+    this.listenForEnd(false);
+    clearTimeout(this.settling);
     clearTimeout(this.longPressTimer);
     this.scroller.removeEventListener('pointerdown', this.down);
     this.scroller.removeEventListener('pointermove', this.move);
@@ -165,6 +199,7 @@ export class PointerHost {
     this.hooks.stopLineScroll();
     this.pointerType = e.pointerType;
     this.pointerId = e.pointerId;
+    if (this.hooks.waits()) this.hold(e.pointerId);
     this.hooks.pointerDown(e.pointerType);
     if (e.pointerType === 'mouse' || !e.isPrimary) return;
     this.touchId = e.pointerId;
@@ -211,6 +246,50 @@ export class PointerHost {
     const held = this.gestures.holdsTouch;
     this.gestures.cancel();
     this.endTouch(held);
+  };
+
+  private hold(pointerId: number): void {
+    clearTimeout(this.settling);
+    this.settling = undefined;
+    this.held.add(pointerId);
+    this.listenForEnd(true);
+  }
+
+  private listenForEnd(on: boolean): void {
+    const change = on ? 'addEventListener' : 'removeEventListener';
+    for (const type of ENDS) window[change](type, this.ended, true);
+  }
+
+  // Heard on the page, since a press that began no drag has no capture and can end anywhere.
+  private readonly ended = (e: Event) => {
+    if (e.type === 'blur') {
+      // A focus that moves inside the page comes here too.
+      if (e.target !== window) return;
+      this.held.clear();
+    } else if (e.type === 'pointerdown') {
+      // The first finger of a new touch, so the last ones are up, though nobody said so.
+      const { pointerId, pointerType, isPrimary } = e as PointerEvent;
+      if (!isPrimary || pointerType === 'mouse' || this.held.has(pointerId)) return;
+      this.held.clear();
+    } else {
+      const { pointerId, pointerType, buttons, target } = e as PointerEvent;
+      // A move with no button: it came up where the page heard nothing of it.
+      if (e.type === 'pointermove' && (pointerType === 'touch' || buttons !== 0)) return;
+      if (e.type === 'lostpointercapture' && target !== this.scroller) return;
+      if (!this.held.delete(pointerId)) return;
+    }
+    if (this.held.size > 0) return;
+    this.listenForEnd(false);
+    clearTimeout(this.settling);
+    this.settling = undefined;
+    if (this.pointerType !== 'mouse') {
+      this.hooks.released();
+      return;
+    }
+    this.settling = setTimeout(() => {
+      this.settling = undefined;
+      this.hooks.released();
+    }, SECOND_CLICK_MS);
   };
 
   // Capture moves from the pressed element to the scroller, and that element's loss must not end the drag.

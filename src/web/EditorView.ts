@@ -30,6 +30,7 @@ import {
   underlineLayer,
   underlinePieces,
 } from './decorations';
+import { div, put } from './dom';
 import { EditMenu } from './EditMenu';
 import { type DecodedFrame, decodeFrame } from './frame';
 import { HANDLE_HEIGHT, type HandleEnds, Handles } from './Handles';
@@ -43,7 +44,10 @@ import { lineUnit } from './input/units';
 import { WebInputSession } from './input/WebInputSession';
 import { ensureInjected, ensureLanguage, onRegistered } from './loader';
 import { probeKey, probing, registerView, requestPump } from './pump';
+import type { WordBox } from './SuggestionPopup';
+import { SuggestionsView } from './SuggestionsView';
 import { firstEndingAfter, SearchController } from './search';
+import { forgetWidths } from './suggestionStyle';
 import { type CssTheme, type CssTokenStyle, cssTheme } from './theme';
 
 export type ViewOptions = {
@@ -242,6 +246,10 @@ export class EditorView {
     this.invalidate();
   };
   private readonly completions: CompletionController;
+  // The list the editor draws itself, null without one.
+  private suggestionsView: SuggestionsView | null = null;
+  // What the strip has of the bottom since the last press ended.
+  private roomKept = 0;
   private listListens = false;
   // A press outside takes the focus before its click comes, so the list an app draws stays open until the press ends.
   private pressed = false;
@@ -445,6 +453,7 @@ export class EditorView {
         return listener && ((list) => this.safely(() => listener(list)));
       },
       rectAt: (offset) => this.caretRect(offset),
+      strip: () => this.suggestionsView?.opensStrip() ?? false,
       wake: requestPump,
     });
     this.input = new InputHost(this.root, this.session, {
@@ -494,6 +503,8 @@ export class EditorView {
         if (!this.destroyed) this.syncTextarea();
       },
       pointerDown: (kind) => this.pointerDown(kind),
+      waits: () => this.suggestionsView !== null,
+      released: () => this.invalidate(),
       showInsertion: () => this.showInsertion(),
       handleAt: (x, y) => this.handleAt(x, y),
       moveHandle: (kind, x, y) => this.moveHandle(kind, x, y),
@@ -594,8 +605,11 @@ export class EditorView {
     }
     if (before.completions !== this.o.completions || before.readOnly !== this.o.readOnly) {
       const enabled = this.o.completions.enabled && !this.o.readOnly;
+      this.drawList(enabled && this.o.completions.display !== 'none');
       this.completions.configure({ ...this.o.completions, enabled });
       this.listenForList(enabled);
+      // The room of a strip can come.
+      if (this.suggestionsView) this.pageCheck = true;
     }
     if (looks) this.applyOptions(metrics);
     // A line height alone changes no width and no wrapped row. Bold or italic tokens can, in a font that is not monospace.
@@ -972,6 +986,7 @@ export class EditorView {
       after.head === before.head
     )
       return;
+    if (this.core.revision !== revision) this.pointer.endWait();
     this.revealing = true;
     if (probing) probeKey(this, performance.now() - start);
   }
@@ -1031,8 +1046,22 @@ export class EditorView {
   private listKey(e: KeyboardEvent): boolean {
     const key = completionKey(e);
     if (!key) return false;
-    const result = this.completions.key(key);
+    const result = this.completions.key(key, this.suggestionsView?.pageRows);
+    if (result === 'handled') this.suggestionsView?.movedByKey();
     return result === 'accept' ? this.acceptCompletion(-1) : result === 'handled';
+  }
+
+  private drawList(on: boolean): void {
+    if (on === (this.suggestionsView !== null)) return;
+    this.suggestionsView?.destroy();
+    this.suggestionsView = on
+      ? new SuggestionsView(this.m, this.root, this.input, this.completions, {
+          options: () => this.o,
+          wordBox: (start, end) => this.wordBox(start, end),
+          accept: (id) => this.acceptItem(() => this.completions.acceptId(id)),
+          wake: requestPump,
+        })
+      : null;
   }
 
   // Opens the list at the caret and takes the focus, which a press on the app's button may have moved.
@@ -1059,10 +1088,14 @@ export class EditorView {
 
   // The focus comes back from the list an app draws, so typing goes on. True when it accepted.
   acceptCompletion(index: number): boolean {
+    return this.acceptItem(() => this.completions.accept(index));
+  }
+
+  private acceptItem(accept: () => boolean): boolean {
     if (this.destroyed || !this.completions.open) return false;
     let accepted = false;
     this.perform(() => {
-      accepted = this.completions.accept(index);
+      accepted = accept();
     });
     if (accepted && !this.focused) this.focus();
     return accepted;
@@ -1088,6 +1121,7 @@ export class EditorView {
   // Runs an edit or a move from a key or the ref, then shows the caret.
   private perform(edit: () => void, typed = false): void {
     this.hideMenu();
+    this.pointer.endWait();
     this.revealing = true;
     this.pressUsed = true;
     this.apply(edit, typed);
@@ -1395,9 +1429,22 @@ export class EditorView {
     return this.touchMode && this.input.focused && !this.o.readOnly;
   }
 
-  // The keyboard's top in page coordinates for the core, NO_KEYBOARD while it is down.
+  // The room of the strip any letter can bring, after the end of a press, or the text would move under the pointer.
+  private stripRoom(): number {
+    if (!this.pointer.pressed)
+      this.roomKept = this.input.focused ? (this.suggestionsView?.stripRoom() ?? 0) : 0;
+    return this.roomKept;
+  }
+
+  // How far above the keyboard the caret stays: over the app's own bar and the strip.
+  private keyboardRaise(): number {
+    return Math.max(0, this.o.keyboardOffset) + this.stripRoom();
+  }
+
+  // The top of the keyboard, or of what a strip stands on without one, in page coordinates. NO_KEYBOARD without either.
   private keyboardTop(): number {
-    return this.keyboardUp() ? Math.floor(Math.min(keyboardTopIn(), NO_KEYBOARD)) : NO_KEYBOARD;
+    const stands = this.keyboardUp() || this.stripRoom() > 0;
+    return stands ? Math.floor(Math.min(keyboardTopIn(), NO_KEYBOARD)) : NO_KEYBOARD;
   }
 
   // Follows the page scroller's size while a focused page-mode editor keeps its caret in view. The window has resize.
@@ -1428,7 +1475,7 @@ export class EditorView {
         Math.ceil(top),
         Math.floor(bottom),
         this.pageKeyboard,
-        Math.round(Math.max(0, o.keyboardOffset)),
+        Math.round(this.keyboardRaise()),
         rangeUp,
         rangeDown,
       );
@@ -1489,7 +1536,7 @@ export class EditorView {
     const keyboard =
       this.pageKeyboard === NO_KEYBOARD
         ? Infinity
-        : this.pageKeyboard - Math.round(Math.max(0, o.keyboardOffset));
+        : this.pageKeyboard - Math.round(this.keyboardRaise());
     const offset = host ? host.scrollTop : window.scrollY;
     return {
       scroller: host,
@@ -2000,6 +2047,33 @@ export class EditorView {
     return { x: edge.x - box.left, y: edge.top - box.top, width: 1, height: this.rowHeight };
   }
 
+  // A word in client coordinates: its left edge, right-to-left too, and all the rows it is on.
+  private wordBox(start: number, end: number): WordBox | null {
+    const line = this.core.lineAt(start);
+    const entry = this.attached.has(line) ? this.cache.get(line) : undefined;
+    if (!entry || entry.stale) return null;
+    const { top, height } = entry.el.getBoundingClientRect();
+    if (height === 0) return null;
+    const lineStart = this.core.lineStart(line);
+    const first = charRect(entry.el, start - lineStart, true)?.rect;
+    const last = charRect(entry.el, end - lineStart, false)?.rect;
+    const row = this.rowHeight * drawnScale(this.root, this.root.getBoundingClientRect());
+    const rowOf = (r: DOMRect) => Math.max(0, Math.floor((r.top + r.height / 2 - top) / row));
+    if (start === end || !first || !last) {
+      const caret = caretEdge(entry.el, start - lineStart);
+      const at = rowOf(new DOMRect(caret.x, caret.top, 0, caret.height));
+      return { left: caret.x, top: top + at * row, bottom: top + (at + 1) * row, line: entry.el };
+    }
+    const from = rowOf(first);
+    const to = rowOf(last);
+    return {
+      left: from === to ? Math.min(first.left, last.left) : first.left,
+      top: top + from * row,
+      bottom: top + (to + 1) * row,
+      line: entry.el,
+    };
+  }
+
   // Closes the list once a scroll of the editor, of the page or of anything between them hides the caret again.
   private followList(): void {
     const { scrollX: x, scrollY: y } = this.layout;
@@ -2055,6 +2129,7 @@ export class EditorView {
     if (this.destroyed) return;
     this.drawFrame();
     this.followList();
+    this.suggestionsView?.draw(this.listSeen);
     this.completions.report();
   }
 
@@ -2167,6 +2242,7 @@ export class EditorView {
     this.search.close();
     this.listenForList(false);
     this.watchList(false);
+    this.drawList(false);
     this.completions.close();
     this.core.close();
     // The engine finishes closing in the pump, which may have no other editor to run for.
@@ -2214,6 +2290,7 @@ export class EditorView {
   // A web font finished loading, maybe one of the page only. The same metrics keep the sizes of the lines out of view.
   private remeasure(): void {
     if (this.destroyed) return;
+    if (this.suggestionsView) forgetWidths();
     if (this.measureFont()) this.relayout();
     else this.dropLines();
     this.invalidate();
@@ -2310,8 +2387,9 @@ export class EditorView {
     // An editor that sizes to its text leaves the keyboard to the page, which revealInPage scrolls.
     const pageMode = !o.scrollEnabled && o.avoidKeyboard;
     let keyboard = o.avoidKeyboard && o.scrollEnabled ? overlapOf(this.root) : 0;
-    const raise = Math.max(0, o.keyboardOffset);
-    if (o.avoidKeyboard && o.scrollEnabled && raise > 0 && (keyboard > 0 || this.keyboardUp()))
+    const raise = this.keyboardRaise();
+    const stands = keyboard > 0 || this.keyboardUp() || this.stripRoom() > 0;
+    if (o.avoidKeyboard && o.scrollEnabled && raise > 0 && stands)
       keyboard = overlapOf(this.root, raise);
     if (keyboard > this.keyboard && this.input.focused) this.revealing = true;
     this.keyboard = keyboard;
@@ -2916,12 +2994,6 @@ function blinkStyle(): void {
   document.head.append(style);
 }
 
-function div(css: string): HTMLDivElement {
-  const el = document.createElement('div');
-  el.style.cssText = css;
-  return el;
-}
-
 // Beyond the rounding a page position leaves in a measured size.
 function differs(a: number, b: number): boolean {
   return Math.abs(a - b) > 0.01;
@@ -2999,21 +3071,6 @@ function scrollAbove(el: Element): number {
     if (parent && parent !== document.scrollingElement) above += parent.scrollTop;
   }
   return above + window.scrollY;
-}
-
-const written = new WeakMap<HTMLElement, Record<string, string>>();
-
-// Writes a style, or the text under key text, only when it changed, so an unchanged draw keeps the layout valid.
-function put(el: HTMLElement, key: string, value: string): void {
-  let last = written.get(el);
-  if (!last) {
-    last = {};
-    written.set(el, last);
-  }
-  if (last[key] === value) return;
-  last[key] = value;
-  if (key === 'text') el.textContent = value;
-  else el.style.setProperty(key, value);
 }
 
 // The first integer in [lo, hi) where test holds, or hi, for a test that stays true once it holds.

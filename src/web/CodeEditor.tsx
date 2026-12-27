@@ -107,10 +107,10 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
   });
   const initial = useRef(initialValue);
 
-  // The view reads the rows of the list only for a listener.
+  // An app that listens gets the rows of the list, also of one the view draws.
   const listens = listenerOf(onCompletionsChange) !== undefined;
   // Compared by content, so inline options and an inline count do not reach the view at each render.
-  const completionsKey = JSON.stringify(completionOptions(completions, listens));
+  const completionsKey = JSON.stringify(completionOptions(completions, listens, 'web'));
   const completionConfig = useMemo<NativeCompletionOptions>(
     () => JSON.parse(completionsKey),
     [completionsKey],

@@ -29,8 +29,11 @@ const MAX_MIN_LENGTH = 20;
 const DISPLAYS: readonly unknown[] = ['auto', 'popup', 'strip', 'none'];
 // Until the editor draws a list, one that says nothing is for the app to draw.
 const DEFAULT_DISPLAY = 'none';
-// The values of display with which the editor draws the list itself.
-const DRAWN: readonly string[] = [];
+// The values of display with which the editor draws the list itself, by platform.
+const DRAWN: Record<'web' | 'native', readonly CompletionDisplay[]> = {
+  web: ['auto', 'popup', 'strip'],
+  native: [],
+};
 // The most suggestions with a text of their own.
 export const COUNTED = 100;
 const NO_LABELS: NativeCompletionLabels = { loading: '', empty: '', counts: [], kinds: [] };
@@ -128,6 +131,7 @@ function kindsOf(kinds: CompletionLabels['kinds']): string[] {
 export function completionOptions(
   prop: boolean | StyledCompletionOptions | undefined,
   listens: boolean,
+  platform: keyof typeof DRAWN = 'native',
 ): NativeCompletionOptions {
   const asked = prop === true || (typeof prop === 'object' && prop !== null);
   const options = typeof prop === 'object' && prop !== null ? prop : {};
@@ -136,7 +140,7 @@ export function completionOptions(
     options.display && DISPLAYS.includes(options.display) ? options.display : DEFAULT_DISPLAY;
   const length = typeof minLength === 'number' ? Math.trunc(minLength) : Number.NaN;
   // The keys of a list nobody sees would put in words nobody chose.
-  const enabled = asked && (listens || DRAWN.includes(display));
+  const enabled = asked && (listens || DRAWN[platform].includes(display));
   return {
     enabled,
     builtIn: builtIn !== false,

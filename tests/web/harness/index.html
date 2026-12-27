@@ -13,12 +13,15 @@
     <div id="b" class="box"></div>
     <div id="c"></div>
     <script type="module">
+      import { popupColors } from '/lib/module/completionStyle.js';
       import {
         CompletionRequests,
         completionOptions,
         completionsEvent,
       } from '/lib/module/completions.js';
+      import { githubDark } from '/lib/module/themes/githubDark.js';
       import { githubLight } from '/lib/module/themes/githubLight.js';
+      import { oneDark } from '/lib/module/themes/oneDark.js';
       import { configureWeb } from '/lib/module/web/configure.js';
       import { EditorView } from '/lib/module/web/EditorView.js';
       import { ensureLanguage, loadCore } from '/lib/module/web/loader.js';
@@ -67,8 +70,9 @@
           }));
         });
       }
+      const themes = { githubDark, githubLight, oneDark };
       // The completions prop on a view, as the component wires it. Every event and request goes into the lists returned.
-      function complete(view, completions) {
+      function complete(view, completions, { listens = true, theme = 'githubLight', popup } = {}) {
         const events = [];
         const asked = [];
         const provider = (request) => {
@@ -80,9 +84,13 @@
           (id, answer) => view.answerCompletions(id, answer),
         );
         view.setOptions({
-          completions: completionOptions(completions, true),
+          completions: completionOptions(completions, listens, 'web'),
+          theme: themes[theme],
+          popup: popupColors({ ...themes[theme], popup }),
           onCompletionRequest: (request) => requests.ask(request),
-          onCompletions: (list) => events.push(completionsEvent(list, requests)),
+          onCompletions: listens
+            ? (list) => events.push(completionsEvent(list, requests))
+            : undefined,
         });
         return { events, asked };
       }

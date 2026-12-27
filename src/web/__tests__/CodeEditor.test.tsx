@@ -4,7 +4,7 @@ import { createRef, Suspense, startTransition, use, useLayoutEffect, useState } 
 import { TextInput } from 'react-native';
 import { popupColors } from '../../completionStyle';
 import { githubDark } from '../../themes/githubDark';
-import type { CodeEditorRef } from '../../types';
+import type { CodeEditorRef, CompletionOptions } from '../../types';
 import type { ViewOptions } from '../EditorView';
 
 // A view that draws in the microtask after its construction, as the page pump draws before React commits.
@@ -356,6 +356,16 @@ test('completions stay off while nobody listens, since nobody would see the list
   expect(options()?.onCompletions).toBeDefined();
   await api.rerender(<CodeEditor completions />);
   expect(options()?.completions?.enabled).toBe(false);
+});
+
+test('a list the editor draws is on without a listener, with its colors', async () => {
+  const drawn = { display: 'popup' } as unknown as CompletionOptions;
+  await render(<CodeEditor theme={githubDark} completions={drawn} />);
+  await act(async () => mockCore.resolve({}));
+  const options = mockViews.at(-1)?.options;
+  expect(options?.completions).toMatchObject({ enabled: true, display: 'popup' });
+  expect(options?.popup).toEqual(popupColors(githubDark));
+  expect(options?.onCompletions).toBeUndefined();
 });
 
 test.each([[null], [false], ['log']])('%p for a listener counts as none', async (wrong) => {

@@ -441,7 +441,14 @@ describe('completionOptions', () => {
     expect(completionOptions({ display: 'none' }, true).enabled).toBe(true);
   });
 
-  it('passes a display it knows and takes anything else as none, since nothing draws a list yet', () => {
+  it('is on without a listener on the web once a display is asked for that the editor draws there', () => {
+    const enabled = (display?: string) =>
+      completionOptions({ display } as StyledCompletionOptions, false, 'web').enabled;
+    expect(['auto', 'popup', 'strip'].map(enabled)).toEqual([true, true, true]);
+    expect(['none', 'Popup', undefined].map(enabled)).toEqual([false, false, false]);
+  });
+
+  it('passes a display it knows and takes anything else as none', () => {
     const display = (value: unknown) =>
       completionOptions({ display: value } as StyledCompletionOptions, true).display;
     expect(['auto', 'popup', 'strip', 'none'].map(display)).toEqual([
