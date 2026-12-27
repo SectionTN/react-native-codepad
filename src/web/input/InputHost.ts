@@ -21,6 +21,8 @@ const SUGGESTION_ATTRIBUTES: [string, string, string][] = [
   ['spellcheck', 'true', 'false'],
 ];
 
+const LIST_ATTRIBUTES = ['aria-haspopup', 'aria-controls', 'aria-activedescendant'];
+
 // Input that no key made, a correction by the system included. One without a type comes from a script or an extension.
 const NOT_TYPED = new Set([
   '',
@@ -166,6 +168,24 @@ export class InputHost {
   setSuggestions(suggestions: Suggestions): void {
     for (const [name, on, off] of SUGGESTION_ATTRIBUTES)
       this.textarea.setAttribute(name, suggestions === 'on' ? on : off);
+  }
+
+  // Whether suggestions can show for what is typed.
+  offerList(on: boolean): void {
+    if (on) this.textarea.setAttribute('aria-autocomplete', 'list');
+    else
+      for (const name of ['aria-autocomplete', ...LIST_ATTRIBUTES])
+        this.textarea.removeAttribute(name);
+  }
+
+  // Names the open list and its highlighted row by their ids, null for none. A textarea can take no other role for it.
+  describeList(list: string | null, row: string | null): void {
+    const values = [list && 'listbox', list, row];
+    LIST_ATTRIBUTES.forEach((name, i) => {
+      const value = values[i];
+      if (!value) this.textarea.removeAttribute(name);
+      else if (this.textarea.getAttribute(name) !== value) this.textarea.setAttribute(name, value);
+    });
   }
 
   // A read only textarea brings no keyboard on a phone, while selection still works.

@@ -74,6 +74,48 @@ export type CompletionRequest = {
   languageId: string | null;
 };
 
+// The side of the caret's line the popup is on.
+export type CompletionSide = 'unplaced' | 'below' | 'above';
+
+// What the popup goes around and into, in CSS pixels of the window with their fractions.
+export type CompletionSpace = {
+  // The left edge of the word, in right-to-left text too.
+  wordX: number;
+  // The line is all the rows the word is on when it wraps.
+  lineTop: number;
+  lineBottom: number;
+  // The free area: inside the safe area, above the keyboard and its offset.
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  // Whole pixels of the screen, so that the last row is not cut.
+  rowHeight: number;
+  // What the rows want, held to 180 to 420 and to the free width less 16.
+  width: number;
+  // From the popup's left edge to a label, the same while the list is open.
+  labelInset: number;
+  rows: number;
+  // The side of the last box while the list is open.
+  side?: CompletionSide;
+  // The width of the last box while the list is open.
+  lastWidth?: number;
+};
+
+// Where the popup goes, in CSS pixels of the window: 4 from the line and 8 inside the free area, less where a row fits only so.
+export type CompletionBox = {
+  x: number;
+  y: number;
+  // Of the rows, so a border goes outside.
+  width: number;
+  // 0 for a list with rows means no room, for a view that has its size, and the list has to close.
+  height: number;
+  side: CompletionSide;
+  // The visible rows.
+  rows: number;
+};
+
+const SIDES: CompletionSide[] = ['unplaced', 'below', 'above'];
 const KEYS: CompletionKey[] = ['up', 'down', 'pageUp', 'pageDown', 'tab', 'enter', 'escape'];
 const KEY_RESULTS: CompletionKeyResult[] = ['pass', 'handled', 'accept'];
 const SOURCES: CompletionSource[] = ['provider', 'name', 'word'];
@@ -84,6 +126,45 @@ const REASONS: CompletionRequest['reason'][] = ['typing', 'character', 'manual']
 const STATE_INTS = 11;
 const ROW_INTS = 7;
 const REQUEST_INTS = 8;
+// The bytes of the lengths in cp_completion_box_in and in cp_completion_box, which their ints follow. See host.cpp.
+const SPACE_LENGTHS = 11 * 8;
+const BOX_LENGTHS = 4 * 8;
+
+// Not rounded. To draw it, round the edge at the line to pixels and count the rows from there.
+export function fitCompletionBox(m: CoreModule, space: CompletionSpace): CompletionBox {
+  const heap = heapOf(m);
+  const ptr = heap.ints32(SPACE_LENGTHS / 4 + 2);
+  const out = heap.output(BOX_LENGTHS + 8);
+  m.HEAPF64.set(
+    [
+      space.wordX,
+      space.lineTop,
+      space.lineBottom,
+      space.left,
+      space.top,
+      space.right,
+      space.bottom,
+      space.rowHeight,
+      space.width,
+      space.labelInset,
+      space.lastWidth ?? 0,
+    ],
+    ptr >> 3,
+  );
+  const side = SIDES.indexOf(space.side ?? 'unplaced');
+  m.HEAP32.set([clampInt(space.rows), side], (ptr + SPACE_LENGTHS) >> 2);
+  m._cp_completion_fit_box(ptr, out);
+  const at = out >> 3;
+  const counts = (out + BOX_LENGTHS) >> 2;
+  return {
+    x: m.HEAPF64[at] as number,
+    y: m.HEAPF64[at + 1] as number,
+    width: m.HEAPF64[at + 2] as number,
+    height: m.HEAPF64[at + 3] as number,
+    side: SIDES[m.HEAP32[counts] as number] as CompletionSide,
+    rows: m.HEAP32[counts + 1] as number,
+  };
+}
 
 // The suggestions for the word at the caret of one editor, kept in the core.
 export class Completions {

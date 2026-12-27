@@ -11,7 +11,9 @@ import com.margelo.nitro.core.Promise
 import java.nio.ByteOrder
 import me.sectiontn.codepad.core.ChangeOrigin
 import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionDisplay
 import me.sectiontn.codepad.core.CompletionKind
+import me.sectiontn.codepad.core.CompletionLabels
 import me.sectiontn.codepad.core.CompletionRequest
 import me.sectiontn.codepad.core.Decoration
 import me.sectiontn.codepad.core.Gap
@@ -27,6 +29,8 @@ import me.sectiontn.codepad.view.CodeEditorView
 import me.sectiontn.codepad.view.CompletionList
 import me.sectiontn.codepad.view.GapRect
 import me.sectiontn.codepad.view.InputMethodBridge
+import me.sectiontn.codepad.view.KindBadge
+import me.sectiontn.codepad.view.PopupColors
 import me.sectiontn.codepad.view.ThemeColors
 import me.sectiontn.codepad.view.TokenStyleColors
 
@@ -246,9 +250,7 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     }
     if (completionsDirty) {
       completionsDirty = false
-      editor.setCompletions(
-        completions?.let { CompletionConfig(it.enabled, it.builtIn, it.provider, it.triggerCharacters, it.minLength.toInt()) } ?: CompletionConfig(),
-      )
+      editor.setCompletions(completions?.let(::toConfig) ?: CompletionConfig())
     }
     if (decorationsDirty) {
       decorationsDirty = false
@@ -441,6 +443,21 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun acceptCompletion(index: Double): Promise<Boolean> = deferred { it.resolve(editor.acceptCompletion(toRow(index))) }
 
+  private fun toConfig(o: NativeCompletionOptions): CompletionConfig = CompletionConfig(
+    enabled = o.enabled,
+    builtIn = o.builtIn,
+    provider = o.provider,
+    triggerCharacters = o.triggerCharacters,
+    minLength = o.minLength.toInt(),
+    display = when (o.display) {
+      NativeCompletionDisplay.AUTO -> CompletionDisplay.Auto
+      NativeCompletionDisplay.POPUP -> CompletionDisplay.Popup
+      NativeCompletionDisplay.STRIP -> CompletionDisplay.Strip
+      NativeCompletionDisplay.NONE -> CompletionDisplay.App
+    },
+    labels = CompletionLabels(o.labels.loading, o.labels.empty, o.labels.counts.asList(), o.labels.kinds.asList()),
+  )
+
   // The app's number as it is. NaN and a fraction are no row, where toInt would make them one.
   private fun toRow(index: Double): Int = index.toInt().takeIf { it.toDouble() == index } ?: NO_ROW
 
@@ -574,6 +591,20 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     searchMatch = ThemeColors.parseColor(t.searchMatch),
     searchMatchActive = ThemeColors.parseColor(t.searchMatchActive),
     tokens = t.tokens.mapValues { (_, s) -> TokenStyleColors(ThemeColors.parseColor(s.color), s.bold, s.italic) },
+    popup = t.popup?.let(::toPopupColors),
+  )
+
+  private fun toPopupColors(p: NativePopupColors): PopupColors = PopupColors(
+    background = ThemeColors.parseColor(p.background),
+    foreground = ThemeColors.parseColor(p.foreground),
+    selectedForeground = ThemeColors.parseColor(p.selectedForeground),
+    detail = ThemeColors.parseColor(p.detail),
+    selectedDetail = ThemeColors.parseColor(p.selectedDetail),
+    border = ThemeColors.parseColor(p.border),
+    selected = ThemeColors.parseColor(p.selected),
+    match = ThemeColors.parseColor(p.match),
+    selectedMatch = ThemeColors.parseColor(p.selectedMatch),
+    badges = p.badges.map { KindBadge.of(it.letter, it.color, it.selectedColor, it.fill) },
   )
 
   private companion object {

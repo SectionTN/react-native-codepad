@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { HostInstance } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
+import { popupColors, type StyledTheme } from './completionStyle';
 import {
   CompletionRequests,
   completionOptions,
@@ -20,11 +21,13 @@ import type {
   CodeEditorViewMethods,
   CodeEditorViewProps,
   NativeChangeEvent,
+  NativeCompletionOptions,
   NativeCompletionRequest,
   NativeCompletions,
   NativeContentSize,
   NativeDecoration,
   NativeGap,
+  NativePopupColors,
   NativeScrollEvent,
   NativeSearchHit,
   NativeSelection,
@@ -41,7 +44,6 @@ import type {
   ContentInsets,
   Decoration,
   SearchHit,
-  Theme,
 } from './types';
 
 const NativeCodeEditor = getHostComponent<CodeEditorViewProps, CodeEditorViewMethods>(
@@ -91,7 +93,7 @@ export function toNativeDecorations(decorations: Decoration[]): NativeDecoration
 const toHit = (hit: NativeSearchHit): SearchHit | null => (hit.total === 0 ? null : hit);
 
 /** Every token crosses to native as a full struct. The string shorthand exists only in TypeScript. */
-export function normalizeTheme(theme: Theme): NativeTheme {
+export function normalizeTheme(theme: StyledTheme, popup?: NativePopupColors): NativeTheme {
   const tokens: Record<string, NativeTokenStyle> = {};
   for (const [name, style] of Object.entries(theme.tokens)) {
     tokens[name] =
@@ -99,8 +101,9 @@ export function normalizeTheme(theme: Theme): NativeTheme {
         ? { color: style, bold: false, italic: false }
         : { color: style.color, bold: style.bold ?? false, italic: style.italic ?? false };
   }
-  const { tokens: _tokens, ...colors } = theme;
-  return { ...colors, tokens };
+  // Native reads a whole popup or none, so the part a theme gives stays here.
+  const { tokens: _tokens, popup: _popup, ...colors } = theme;
+  return popup ? { ...colors, tokens, popup } : { ...colors, tokens };
 }
 
 export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function CodeEditor(
@@ -165,7 +168,6 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
   onBlurRef.current = onBlur;
   const onContentSizeChangeRef = useRef(onContentSizeChange);
   onContentSizeChangeRef.current = onContentSizeChange;
-  const nativeTheme = useMemo(() => normalizeTheme(theme), [theme]);
 
   // Nitro re-sends a function prop and re-invokes hybridRef whenever the wrapped object changes,
   // so every callback() is created once and reads the latest handler through a ref.
@@ -242,13 +244,16 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
   );
 
   const listener = listenerOf(onCompletionsChange);
-  const { enabled, builtIn, provider, triggerCharacters, minLength } = completionOptions(
-    completions,
-    listener !== undefined,
+  // Compared by content, so inline options and an inline count do not send the prop at each render.
+  const completionsKey = JSON.stringify(completionOptions(completions, listener !== undefined));
+  const nativeCompletions = useMemo<NativeCompletionOptions>(
+    () => JSON.parse(completionsKey),
+    [completionsKey],
   );
-  const nativeCompletions = useMemo(
-    () => ({ enabled, builtIn, provider, triggerCharacters, minLength }),
-    [enabled, builtIn, provider, triggerCharacters, minLength],
+  const { enabled } = nativeCompletions;
+  const nativeTheme = useMemo(
+    () => normalizeTheme(theme, enabled ? popupColors(theme) : undefined),
+    [theme, enabled],
   );
   const providerRef = useRef<CompletionProvider | undefined>(undefined);
   providerRef.current = providerOf(completions);

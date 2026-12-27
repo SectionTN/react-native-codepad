@@ -24,6 +24,8 @@ final class ThemeColors: StyleResolver, @unchecked Sendable {
   let matchingBracket: CGColor
   let searchMatch: CGColor
   let searchMatchActive: CGColor
+  /// Nil without completions.
+  let popup: PopupColors?
   private let tokens: [String: TokenStyle]
   private let lock = NSLock()
   private var cache: [Int: TokenStyle?] = [:]
@@ -31,7 +33,7 @@ final class ThemeColors: StyleResolver, @unchecked Sendable {
   init(
     background: CGColor, foreground: CGColor, gutterBackground: CGColor, gutterForeground: CGColor,
     gutterActiveForeground: CGColor, activeLine: CGColor, selection: CGColor, cursor: CGColor, matchingBracket: CGColor,
-    searchMatch: CGColor, searchMatchActive: CGColor, tokens: [String: TokenStyle]
+    searchMatch: CGColor, searchMatchActive: CGColor, tokens: [String: TokenStyle], popup: PopupColors? = nil
   ) {
     self.background = background
     self.foreground = foreground
@@ -45,6 +47,7 @@ final class ThemeColors: StyleResolver, @unchecked Sendable {
     self.searchMatch = searchMatch
     self.searchMatchActive = searchMatchActive
     self.tokens = tokens
+    self.popup = popup
   }
 
   /// Longest dotted prefix wins: keyword.function falls back to keyword, then to the plain foreground.
@@ -65,7 +68,8 @@ final class ThemeColors: StyleResolver, @unchecked Sendable {
     ThemeColors(
       background: background, foreground: foreground, gutterBackground: gutterBackground, gutterForeground: gutterForeground,
       gutterActiveForeground: gutterActiveForeground, activeLine: activeLine, selection: selection, cursor: cursor,
-      matchingBracket: matchingBracket, searchMatch: searchMatch, searchMatchActive: searchMatchActive, tokens: next)
+      matchingBracket: matchingBracket, searchMatch: searchMatch, searchMatchActive: searchMatchActive, tokens: next,
+      popup: popup)
   }
 
   static func lookup(_ fullName: String, in tokens: [String: TokenStyle]) -> TokenStyle? {

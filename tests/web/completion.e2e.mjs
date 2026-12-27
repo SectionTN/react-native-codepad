@@ -297,7 +297,8 @@ for (const engine of [chromium, webkit]) {
       await scrollBy(page, 0, 30);
       const moved = await placed(page);
       assert.equal(moved.y, first.y - 30);
-      assert.equal(moved.x, first.x);
+      // A sixty-fourth of a pixel can come from the browser's own rounding.
+      assert.ok(Math.abs(moved.x - first.x) < 0.1);
       const same = await page.evaluate(() => {
         const [a, b] = window.app.events.slice(-2);
         return a.items === b.items;

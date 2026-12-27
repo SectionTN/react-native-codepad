@@ -6,6 +6,29 @@ export interface NativeTokenStyle {
   italic: boolean;
 }
 
+// color is the letter, or a small dot without one, selectedColor the same on the highlighted row. fill is the square behind it, clear without a letter.
+export interface NativeKindBadge {
+  letter: string;
+  color: string;
+  selectedColor: string;
+  fill: string;
+}
+
+// The finished colors of the suggestion list, opaque but for the fill of a badge. The selected ones are for the text of the highlighted row. match is drawn in bold.
+export interface NativePopupColors {
+  background: string;
+  foreground: string;
+  selectedForeground: string;
+  detail: string;
+  selectedDetail: string;
+  border: string;
+  selected: string;
+  match: string;
+  selectedMatch: string;
+  // One per kind, in the order of the CP_COMPLETION kinds of codepad.h.
+  badges: NativeKindBadge[];
+}
+
 export interface NativeTheme {
   background: string;
   foreground: string;
@@ -19,6 +42,8 @@ export interface NativeTheme {
   searchMatch: string;
   searchMatchActive: string;
   tokens: Record<string, NativeTokenStyle>;
+  // Only with completions.
+  popup?: NativePopupColors;
 }
 
 export interface NativeInsets {
@@ -148,6 +173,17 @@ export type NativeCompletionInside = 'code' | 'string' | 'comment' | 'text';
 
 export type NativeCompletionReason = 'typing' | 'character' | 'manual';
 
+export type NativeCompletionDisplay = 'auto' | 'popup' | 'strip' | 'none';
+
+export interface NativeCompletionLabels {
+  loading: string;
+  empty: string;
+  // What a screen reader says for 1 to 100 suggestions.
+  counts: string[];
+  // What it says for a kind, in the order of COMPLETION_KINDS.
+  kinds: string[];
+}
+
 export interface NativeCompletionOptions {
   enabled: boolean;
   builtIn: boolean;
@@ -155,6 +191,10 @@ export interface NativeCompletionOptions {
   provider: boolean;
   triggerCharacters: string;
   minLength: number;
+  // Which list the editor draws, none when the app draws it.
+  display: NativeCompletionDisplay;
+  // Empty for a list that native does not draw.
+  labels: NativeCompletionLabels;
 }
 
 // An id of 0 means that nobody waits for the last request any more.

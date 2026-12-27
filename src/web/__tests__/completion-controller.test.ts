@@ -36,6 +36,7 @@ function open(options: CompletionOptions | false, text = '') {
     request: (r) => requests.push(r),
     changed: () => (view.listens ? (e) => events.push(e) : undefined),
     rectAt,
+    strip: () => false,
     wake,
   });
   list.configure(completionOptions(options, true));

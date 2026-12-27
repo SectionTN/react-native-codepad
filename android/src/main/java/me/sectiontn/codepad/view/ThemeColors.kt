@@ -18,6 +18,8 @@ class ThemeColors(
   val searchMatch: Int,
   val searchMatchActive: Int,
   private val tokens: Map<String, TokenStyleColors>,
+  /** Null without completions. */
+  val popup: PopupColors? = null,
 ) {
   private val cache = HashMap<Int, TokenStyleColors?>()
 
@@ -31,7 +33,7 @@ class ThemeColors(
 
   fun withTokens(next: Map<String, TokenStyleColors>): ThemeColors = ThemeColors(
     background, foreground, gutterBackground, gutterForeground, gutterActiveForeground,
-    activeLine, selection, cursor, matchingBracket, searchMatch, searchMatchActive, next,
+    activeLine, selection, cursor, matchingBracket, searchMatch, searchMatchActive, next, popup,
   )
 
   private fun lookup(fullName: String): TokenStyleColors? {

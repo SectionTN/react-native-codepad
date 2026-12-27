@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { StyledCompletionOptions } from '../completionStyle';
 import {
   CompletionRequests,
   completionOptions,
@@ -7,13 +8,7 @@ import {
   packAnswer,
 } from '../completions';
 import type { NativeCompletionRequest } from '../specs/CodeEditorView.nitro';
-import type {
-  Completion,
-  CompletionAnswer,
-  CompletionOptions,
-  CompletionProvider,
-  CompletionRequest,
-} from '../types';
+import type { Completion, CompletionAnswer, CompletionProvider, CompletionRequest } from '../types';
 
 const ask = (id: number, word = 'co'): NativeCompletionRequest => ({
   id,
@@ -384,6 +379,8 @@ describe('completionOptions', () => {
     provider: false,
     triggerCharacters: '',
     minLength: 2,
+    display: 'none',
+    labels: { loading: '', empty: '', counts: [] as string[], kinds: [] as string[] },
   };
   it.each([
     ['nothing', undefined, off],
@@ -393,7 +390,14 @@ describe('completionOptions', () => {
     [
       'every option',
       { provider: () => null, builtIn: false, triggerCharacters: ['.', ':'], minLength: 3 },
-      { enabled: true, builtIn: false, provider: true, triggerCharacters: '.:', minLength: 3 },
+      {
+        ...off,
+        enabled: true,
+        builtIn: false,
+        provider: true,
+        triggerCharacters: '.:',
+        minLength: 3,
+      },
     ],
     // A longer one asks at its last character, where it is complete.
     [
@@ -433,10 +437,125 @@ describe('completionOptions', () => {
   it('is off without a listener, since the editor draws no list and its keys would put in words nobody saw', () => {
     expect(completionOptions(true, false)).toEqual(off);
     expect(completionOptions({ provider: () => null, display: 'none' }, false).enabled).toBe(false);
-    expect(
-      completionOptions({ display: 'auto' } as unknown as CompletionOptions, false).enabled,
-    ).toBe(false);
+    expect(completionOptions({ display: 'auto' }, false).enabled).toBe(false);
     expect(completionOptions({ display: 'none' }, true).enabled).toBe(true);
+  });
+
+  it('is on without a listener on the web once a display is asked for that the editor draws there', () => {
+    const enabled = (display?: string) =>
+      completionOptions({ display } as StyledCompletionOptions, false, 'web').enabled;
+    expect(['auto', 'popup', 'strip'].map(enabled)).toEqual([true, true, true]);
+    expect(['none', 'Popup', undefined].map(enabled)).toEqual([false, false, false]);
+  });
+
+  it('passes a display it knows and takes anything else as none', () => {
+    const display = (value: unknown) =>
+      completionOptions({ display: value } as StyledCompletionOptions, true).display;
+    expect(['auto', 'popup', 'strip', 'none'].map(display)).toEqual([
+      'auto',
+      'popup',
+      'strip',
+      'none',
+    ]);
+    expect(['Popup', '', null, undefined, 3].map(display)).toEqual(Array(5).fill('none'));
+  });
+});
+
+describe('the texts of the list', () => {
+  const texts = (labels?: unknown) =>
+    completionOptions({ display: 'auto', labels } as StyledCompletionOptions, true).labels;
+
+  it('are English without labels, with one suggestion in the singular', () => {
+    const { loading, empty, counts } = texts();
+    expect([loading, empty]).toEqual(['Loading suggestions', 'No suggestions']);
+    expect(counts).toHaveLength(100);
+    expect([counts[0], counts[1], counts[99]]).toEqual([
+      '1 suggestion',
+      '2 suggestions',
+      '100 suggestions',
+    ]);
+    expect(texts(null)).toEqual(texts());
+  });
+
+  it('say each kind by its name in English, and nothing for a plain name', () => {
+    expect(texts().kinds).toEqual([
+      'function',
+      'method',
+      'variable',
+      'constant',
+      'property',
+      'class',
+      'type',
+      'module',
+      'keyword',
+      'snippet',
+      '',
+    ]);
+  });
+
+  it("take the app's word for a kind, for a plain name too, and warn about what is none", () => {
+    const own = texts({ kinds: { function: 'fonction', text: 'nom', class: 5, func: 'f' } }).kinds;
+    expect(own).toEqual(['fonction', ...texts().kinds.slice(1, -1), 'nom']);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(texts({ kinds: { keyword: '' } }).kinds[8]).toBe('');
+    for (const wrong of [null, undefined]) expect(texts({ kinds: wrong })).toEqual(texts());
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(texts({ kinds: 'nom' })).toEqual(texts());
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('keep the default of each one that is missing', () => {
+    expect(texts({ loading: 'Chargement' })).toEqual({ ...texts(), loading: 'Chargement' });
+    expect(texts({ empty: 'Rien' })).toEqual({ ...texts(), empty: 'Rien' });
+    const counts = Array.from({ length: 100 }, (_, i) => `${i + 1} mots`);
+    expect(texts({ count: (n: number) => `${n} mots` })).toEqual({ ...texts(), counts });
+  });
+
+  it('take an empty text as it is, for a screen reader that says no count', () => {
+    expect(texts({ count: () => '' }).counts).toEqual(Array(100).fill(''));
+  });
+
+  it('take the default for what is no text, and warn once about each cause', () => {
+    const count = (n: number) => {
+      if (n === 3) throw new Error('no plural for 3');
+      return n === 2 ? undefined : `${n} mots`;
+    };
+    const { loading, counts } = texts({ loading: 5, count });
+    expect(loading).toBe('Loading suggestions');
+    expect(counts.slice(0, 4)).toEqual(['1 mots', '2 suggestions', '3 suggestions', '4 mots']);
+    expect(texts({ count: 'mots' }).counts).toEqual(texts().counts);
+    expect(warn).toHaveBeenCalledTimes(4);
+    texts({ loading: 6, count: (n: number) => count(n) });
+    expect(warn).toHaveBeenCalledTimes(4);
+  });
+
+  it('ask a function that stays the same for a few numbers only, until one says something else', () => {
+    const count = jest.fn((n: number) => `${n} words`);
+    const first = texts({ count });
+    const asked = count.mock.calls.length;
+    expect(texts({ count })).toEqual(first);
+    expect(count.mock.calls.length - asked).toBeLessThan(10);
+  });
+
+  // One number of each plural form, so a switch between languages that share a form is seen.
+  it.each([[1], [2], [3], [6], [7], [11], [100]])(
+    'follow a language switch that shows at %p',
+    (n) => {
+      let word = 'item';
+      const count = (of: number) => (of === n ? `${of} ${word}` : `${of} same`);
+      expect(texts({ count }).counts[n - 1]).toBe(`${n} item`);
+      word = 'itens';
+      expect(texts({ count }).counts[n - 1]).toBe(`${n} itens`);
+    },
+  );
+
+  it('are not worked out for an app that draws the list itself', () => {
+    const count = jest.fn(() => 'some');
+    const labels = { loading: 'x', empty: 'y', count };
+    const none = { loading: '', empty: '', counts: [], kinds: [] };
+    expect(completionOptions({ display: 'none', labels }, true).labels).toEqual(none);
+    expect(completionOptions({ display: 'auto', labels }, false).labels).toEqual(none);
+    expect(count).not.toHaveBeenCalled();
   });
 });
 

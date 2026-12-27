@@ -1,4 +1,10 @@
 import type {
+  CompletionDisplay,
+  CompletionLabels,
+  StyledCompletionOptions,
+} from './completionStyle';
+import type {
+  NativeCompletionLabels,
   NativeCompletionOptions,
   NativeCompletionRequest,
   NativeCompletionRow,
@@ -8,7 +14,6 @@ import type {
   Completion,
   CompletionAnswer,
   CompletionKind,
-  CompletionOptions,
   CompletionProvider,
   CompletionsEvent,
   Range,
@@ -21,8 +26,17 @@ const INT32_MAX = 2_147_483_647;
 const DEFAULT_MIN_LENGTH = 2;
 // The most letters the core waits for.
 const MAX_MIN_LENGTH = 20;
-// The values of display with which the editor draws the list itself.
-const DRAWN: readonly string[] = [];
+const DISPLAYS: readonly unknown[] = ['auto', 'popup', 'strip', 'none'];
+// Until the editor draws a list, one that says nothing is for the app to draw.
+const DEFAULT_DISPLAY = 'none';
+// The values of display with which the editor draws the list itself, by platform.
+const DRAWN: Record<'web' | 'native', readonly CompletionDisplay[]> = {
+  web: ['auto', 'popup', 'strip'],
+  native: [],
+};
+// The most suggestions with a text of their own.
+export const COUNTED = 100;
+const NO_LABELS: NativeCompletionLabels = { loading: '', empty: '', counts: [], kinds: [] };
 // A list on its way from native can still show an answer that newer ones replaced.
 const KEPT_ANSWERS = 3;
 
@@ -57,23 +71,76 @@ const warned = new Set<string>();
 const inDevelopment = () => typeof __DEV__ !== 'undefined' && __DEV__;
 
 // Once per message and only in development.
-function warn(message: string): void {
+export function warn(message: string): void {
   if (!inDevelopment() || warned.has(message)) return;
   warned.add(message);
   console.warn(`[codepad] completions: ${message}`);
 }
 
-/** The prop with its defaults filled in, as plain fields that compare from one render to the next. */
+function labelOf(value: unknown, field: string, fallback: string): string {
+  if (typeof value === 'string') return value;
+  if (value !== undefined && value !== null)
+    warn(`labels.${field} has to be a string, the English text is used instead.`);
+  return fallback;
+}
+
+const countOf = (n: number) => (n === 1 ? '1 suggestion' : `${n} suggestions`);
+const COUNTS = Array.from({ length: COUNTED }, (_, i) => countOf(i + 1));
+// The texts of a function that stays the same, so a render does not ask it a hundred times.
+const counted = new WeakMap<object, string[]>();
+// One number of each plural form, in the languages that have the most of them.
+const PLURALS = [1, 2, 3, 6, 7, 11, 100];
+
+function countsOf(count: CompletionLabels['count']): string[] {
+  if (typeof count !== 'function') {
+    if (count !== undefined && count !== null) warn('labels.count has to be a function.');
+    return COUNTS;
+  }
+  const text = (n: number): string => {
+    try {
+      const value: unknown = count(n);
+      if (typeof value === 'string') return value;
+      warn('labels.count has to give a string, the English text is used instead.');
+    } catch (error) {
+      warn(`labels.count failed, the English text is used instead. ${textOf(error)}`);
+    }
+    return countOf(n);
+  };
+  const last = counted.get(count);
+  // A function of the app can read its language from outside, which shows in one of these.
+  if (last && PLURALS.every((n) => text(n) === last[n - 1])) return last;
+  const texts = COUNTS.map((_, i) => text(i + 1));
+  counted.set(count, texts);
+  return texts;
+}
+
+// In the order of COMPLETION_KINDS.
+function kindsOf(kinds: CompletionLabels['kinds']): string[] {
+  const given = typeof kinds === 'object' && kinds !== null ? kinds : {};
+  if (kinds !== undefined && kinds !== null && given !== kinds)
+    warn('labels.kinds has to be an object, the English texts are used instead.');
+  for (const name of Object.keys(given))
+    if (!(COMPLETION_KINDS as readonly string[]).includes(name))
+      warn(`"${name}" in labels.kinds is not a kind.`);
+  return COMPLETION_KINDS.map((kind) =>
+    labelOf(given[kind], `kinds.${kind}`, kind === 'text' ? '' : kind),
+  );
+}
+
+/** The prop with its defaults filled in. Plain data, so two renders compare by what it holds. */
 export function completionOptions(
-  prop: boolean | CompletionOptions | undefined,
+  prop: boolean | StyledCompletionOptions | undefined,
   listens: boolean,
+  platform: keyof typeof DRAWN = 'native',
 ): NativeCompletionOptions {
   const asked = prop === true || (typeof prop === 'object' && prop !== null);
   const options = typeof prop === 'object' && prop !== null ? prop : {};
-  const { builtIn, provider, triggerCharacters, minLength, display = 'none' } = options;
+  const { builtIn, provider, triggerCharacters, minLength, labels } = options;
+  const display: CompletionDisplay =
+    options.display && DISPLAYS.includes(options.display) ? options.display : DEFAULT_DISPLAY;
   const length = typeof minLength === 'number' ? Math.trunc(minLength) : Number.NaN;
   // The keys of a list nobody sees would put in words nobody chose.
-  const enabled = asked && (listens || DRAWN.includes(display));
+  const enabled = asked && (listens || DRAWN[platform].includes(display));
   return {
     enabled,
     builtIn: builtIn !== false,
@@ -85,11 +152,21 @@ export function completionOptions(
     minLength: Number.isNaN(length)
       ? DEFAULT_MIN_LENGTH
       : Math.min(Math.max(length, 1), MAX_MIN_LENGTH),
+    display,
+    labels:
+      enabled && display !== 'none'
+        ? {
+            loading: labelOf(labels?.loading, 'loading', 'Loading suggestions'),
+            empty: labelOf(labels?.empty, 'empty', 'No suggestions'),
+            counts: countsOf(labels?.count),
+            kinds: kindsOf(labels?.kinds),
+          }
+        : NO_LABELS,
   };
 }
 
 export function providerOf(
-  prop: boolean | CompletionOptions | undefined,
+  prop: boolean | StyledCompletionOptions | undefined,
 ): CompletionProvider | undefined {
   return typeof prop === 'object' ? prop?.provider : undefined;
 }

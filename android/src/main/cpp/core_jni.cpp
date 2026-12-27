@@ -703,6 +703,21 @@ FN(completionAnswer)(JNIEnv *e, jclass, jlong editor, jint id, jintArray items, 
                               incomplete ? 1 : 0) != 0;
 }
 
+// space is the 11 lengths of cp_completion_box_in in field order, place x, y, width and height, counts side and rows.
+FN(completionFitBox)(JNIEnv *e, jclass, jdoubleArray space, jint rows, jint side, jdoubleArray place, jintArray counts)
+    -> void {
+  jdouble s[11] = {0};
+  e->GetDoubleArrayRegion(space, 0, 11, s);
+  if (e->ExceptionCheck()) return;
+  cp_completion_box_in in{s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], rows, side};
+  cp_completion_box box{};
+  cp_completion_fit_box(&in, &box);
+  const jdouble lengths[4] = {box.x, box.y, box.width, box.height};
+  const jint numbers[2] = {box.side, box.rows};
+  e->SetDoubleArrayRegion(place, 0, 4, lengths);
+  if (!e->ExceptionCheck()) e->SetIntArrayRegion(counts, 0, 2, numbers);
+}
+
 // The layout. Main thread only. Geometry crosses as the 17 ints of cp_geometry, in its field order.
 static_assert(sizeof(cp_geometry) == 17 * sizeof(int32_t), "cp_geometry is 17 packed ints");
 static_assert(sizeof(cp_layout_config) == 10 * sizeof(int32_t), "cp_layout_config is 10 packed ints");

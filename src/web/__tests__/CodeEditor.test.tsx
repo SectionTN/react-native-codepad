@@ -2,7 +2,9 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, render } from '@testing-library/react-native';
 import { createRef, Suspense, startTransition, use, useLayoutEffect, useState } from 'react';
 import { TextInput } from 'react-native';
-import type { CodeEditorRef } from '../../types';
+import { popupColors } from '../../completionStyle';
+import { githubDark } from '../../themes/githubDark';
+import type { CodeEditorRef, CompletionOptions } from '../../types';
 import type { ViewOptions } from '../EditorView';
 
 // A view that draws in the microtask after its construction, as the page pump draws before React commits.
@@ -356,11 +358,32 @@ test('completions stay off while nobody listens, since nobody would see the list
   expect(options()?.completions?.enabled).toBe(false);
 });
 
+test('a list the editor draws is on without a listener, with its colors', async () => {
+  const drawn = { display: 'popup' } as unknown as CompletionOptions;
+  await render(<CodeEditor theme={githubDark} completions={drawn} />);
+  await act(async () => mockCore.resolve({}));
+  const options = mockViews.at(-1)?.options;
+  expect(options?.completions).toMatchObject({ enabled: true, display: 'popup' });
+  expect(options?.popup).toEqual(popupColors(githubDark));
+  expect(options?.onCompletions).toBeUndefined();
+});
+
 test.each([[null], [false], ['log']])('%p for a listener counts as none', async (wrong) => {
   await render(<CodeEditor completions onCompletionsChange={wrong as unknown as undefined} />);
   await act(async () => mockCore.resolve({}));
   expect(mockViews.at(-1)?.options.completions?.enabled).toBe(false);
   expect(mockViews.at(-1)?.options.onCompletions).toBeUndefined();
+});
+
+test('the view gets the colors of the list with completions only', async () => {
+  const api = await render(<CodeEditor theme={githubDark} />);
+  await act(async () => mockCore.resolve({}));
+  const options = () => mockViews.at(-1)?.options;
+  expect(options()?.popup).toBeUndefined();
+  await api.rerender(<CodeEditor theme={githubDark} completions onCompletionsChange={() => {}} />);
+  expect(options()?.popup).toEqual(popupColors(githubDark));
+  await api.rerender(<CodeEditor theme={githubDark} />);
+  expect(options()?.popup).toBeUndefined();
 });
 
 test('an inline provider and listener send no option again', async () => {

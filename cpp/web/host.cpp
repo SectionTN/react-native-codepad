@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -14,6 +15,10 @@
 #include <vector>
 
 #define CPW extern "C" EMSCRIPTEN_KEEPALIVE
+
+// What fitCompletionBox in src/web/core/Completions.ts counts on.
+static_assert(offsetof(cp_completion_box_in, rows) == 11 * 8 && offsetof(cp_completion_box_in, side) == 11 * 8 + 4);
+static_assert(offsetof(cp_completion_box, side) == 4 * 8 && offsetof(cp_completion_box, rows) == 4 * 8 + 4);
 
 namespace {
 

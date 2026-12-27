@@ -11,10 +11,12 @@ import {
   CompletionFlags,
   type CompletionKey,
   type CompletionKeyResult,
+  type CompletionRow,
   type CompletionState,
 } from './core/Completions';
 import type { EditorCore } from './core/EditorCore';
 import { isAppleTouch, screenKeyboardUp } from './input/keyboardInset';
+import type { Span } from './input/units';
 
 const NOWHERE: Rect = { x: 0, y: 0, width: 0, height: 0 };
 // The browser's boxes come in fractions, so a page scroll can change the last digits of a place that did not move.
@@ -31,7 +33,9 @@ export type CompletionHooks = {
   changed(): ((list: NativeCompletions) => void) | undefined;
   // Where an offset is in the frame just drawn, as getCursorRect gives the caret. Null when its line is not drawn.
   rectAt(offset: number): Rect | null;
-  // Asks for a frame, which calls report.
+  // Whether a list that opens now is drawn as a strip.
+  strip(): boolean;
+  // Asks for a frame, which draws the list and calls report.
   wake(): void;
 };
 
@@ -43,6 +47,12 @@ function still(a: Rect, b: Rect): boolean {
 // Keeps the core's suggestion list in step with the input and tells the app about it.
 export class CompletionController {
   private enabled = false;
+  // Whether the editor draws the list, so that it is read without a listener and the highlight reaches every row.
+  private drawn = false;
+  // The word as it was when the last list opened, another object for each one.
+  opening: Span = { start: 0, end: 0 };
+  // Whether the last list was sent away, by Escape, a blur or the app, and did not end with its word.
+  dismissed = false;
   private state: CompletionState | null = null;
   // The request that waits for its delay, and the one the app works on.
   private waiting = 0;
@@ -53,12 +63,15 @@ export class CompletionController {
   private told = false;
   // The ids of the rows in the last event, by which an app's index finds its row in a list that moved on.
   private sent: number[] = [];
-  private rows: NativeCompletionRow[] = [];
+  private rowsSent: NativeCompletionRow[] = [];
+  private first: { version: number; rows: CompletionRow[] } = { version: -1, rows: [] };
   private rect = NOWHERE;
   // Whether the last text came from a keyboard on the screen, a guess until the first one.
   private onScreen = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   // Whether the last key names a physical one, which a key on a screen does not outside iOS.
   private physical = false;
+  // Whether the last pointer was a finger or a pen, null once text came after it.
+  private touched: boolean | null = null;
   private keyHeld = false;
   // Whether the arrows of a keyboard with keys moved the highlight last, and not the app.
   private steered = false;
@@ -72,9 +85,38 @@ export class CompletionController {
     return this.state?.open ?? false;
   }
 
+  get current(): CompletionState | null {
+    return this.state;
+  }
+
+  // Whether the last text came from a keyboard on the screen.
+  get typedOnScreen(): boolean {
+    return this.onScreen || screenKeyboardUp();
+  }
+
+  // Whether a finger is what the person uses now.
+  get byTouch(): boolean {
+    return this.touched ?? this.typedOnScreen;
+  }
+
+  // The rows an app gets and the list is as wide as, read once for each change.
+  head(): CompletionRow[] {
+    const version = this.state?.version ?? 0;
+    if (this.first.version !== version)
+      this.first = { version, rows: this.core.completions.rows(0, SENT_ROWS) };
+    return this.first.rows;
+  }
+
+  rows(first: number, count: number): CompletionRow[] {
+    const head = this.head();
+    const inside = first + count <= head.length || head.length < SENT_ROWS;
+    return inside ? head.slice(first, first + count) : this.core.completions.rows(first, count);
+  }
+
   configure(options: NativeCompletionOptions): void {
     if (!options.enabled && !this.enabled) return;
     this.enabled = options.enabled;
+    this.drawn = options.enabled && options.display !== 'none';
     this.core.completions.configure(options);
     this.sync();
   }
@@ -84,6 +126,11 @@ export class CompletionController {
     this.keyHeld = true;
     this.physical = !!e.code && e.code !== 'Unidentified';
     this.onScreen = !this.physical;
+    this.touched = null;
+  }
+
+  pointerDown(type: string): void {
+    this.touched = type !== 'mouse';
   }
 
   keyUp(): void {
@@ -94,7 +141,10 @@ export class CompletionController {
   afterInput(typed: boolean, byApp = false): void {
     if (!this.enabled) return;
     // A suggestion of the keyboard, a swipe or dictation comes without a key.
-    if (typed && !byApp && !this.keyHeld) this.onScreen = true;
+    if (typed && !byApp && !this.keyHeld) {
+      this.onScreen = true;
+      this.touched = null;
+    }
     this.sync(typed ? CompletionFlags.Typed : 0);
   }
 
@@ -102,14 +152,22 @@ export class CompletionController {
     if (this.enabled) this.sync();
   }
 
-  key(key: CompletionKey): CompletionKeyResult {
+  // page: the rows that show, by which Page Up and Page Down move. Without it they move as the core does.
+  key(key: CompletionKey, page = 0): CompletionKeyResult {
+    const before = this.state?.selected ?? -1;
     // An iPhone or iPad never tells its keyboards apart, but physical arrows prove one with keys, so Enter takes their row.
     const keys = key === 'enter' && this.steered && isAppleTouch();
     const flags = keys ? this.flags() & ~CompletionFlags.OnScreen : this.flags();
     const result = this.core.completions.key(key, flags);
+    if (key === 'escape' && result === 'handled') this.dismissed = true;
     this.sync();
+    const { count = 0, selected = 0 } = this.state ?? {};
+    if (page > 0 && this.open && result === 'handled') {
+      if (key === 'pageDown') this.highlight(Math.min(before + page, count - 1));
+      if (key === 'pageUp') this.highlight(Math.max(before - page, 0));
+    }
     // An app draws the rows it was sent, so the highlight wraps at the last of those.
-    if (this.open && (this.state?.selected ?? 0) >= SENT_ROWS)
+    if (!this.drawn && this.open && selected >= SENT_ROWS)
       this.highlight(key === 'down' ? 0 : SENT_ROWS - 1);
     if (result === 'handled') this.steered = this.physical;
     return result;
@@ -122,6 +180,7 @@ export class CompletionController {
 
   hide(): void {
     if (!this.enabled) return;
+    this.dismissed = true;
     this.core.completions.hide();
     this.sync();
   }
@@ -129,17 +188,29 @@ export class CompletionController {
   // index is a row of the last event, -1 for no highlight.
   select(index: number): void {
     if (!this.open) return;
-    this.steered = false;
     const id = this.sent[index];
-    const now = this.core.completions.rows(0, SENT_ROWS).findIndex((row) => row.id === id);
+    const now = this.head().findIndex((row) => row.id === id);
     if (now >= 0 || index === -1) this.highlight(now);
+  }
+
+  // index is a row of the list as it is now. Only the arrows prove a keyboard with keys, so Enter takes no row after this.
+  highlight(index: number): void {
+    // Tab takes the first chip of a strip, so none is marked.
+    if (this.state?.strip) return;
+    this.steered = false;
+    this.core.completions.select(index);
+    this.sync();
   }
 
   // Inside an edit of the view, which syncs after it. index as in select, -1 for the highlighted row or the first.
   accept(index: number): boolean {
-    if (!this.open) return false;
     const id = index === -1 ? -1 : this.sent[index];
-    return id !== undefined && this.core.completions.accept(id);
+    return id !== undefined && this.acceptId(id);
+  }
+
+  // The item with this id, also when a letter took its row away since.
+  acceptId(id: number): boolean {
+    return this.open && this.core.completions.accept(id);
   }
 
   answer(id: number, { items, text, incomplete }: PackedAnswer): void {
@@ -165,13 +236,13 @@ export class CompletionController {
     this.told = state.open;
     this.rect = rect;
     if (!same) {
-      const rows = state.open ? this.core.completions.rows(0, SENT_ROWS) : [];
+      const rows = state.open ? this.head() : [];
       this.sent = rows.map((row) => row.id);
-      this.rows = rows.map(({ index, label, kind }) => ({ index, label, kind }));
+      this.rowsSent = rows.map(({ index, label, kind }) => ({ index, label, kind }));
     }
     listener({
       open: state.open,
-      rows: this.rows,
+      rows: this.rowsSent,
       total: state.count,
       selected: state.selected,
       start: state.start,
@@ -193,18 +264,16 @@ export class CompletionController {
     this.forget();
   }
 
-  private highlight(index: number): void {
-    this.core.completions.select(index);
-    this.sync();
-  }
-
   private flags(): number {
-    const onScreen = this.onScreen || screenKeyboardUp();
     const composing = this.hooks.composing();
     // Android composes plain words too. Keys, iPhones and iPads compose only what is not finished.
     const suspended =
       composing !== null && (this.physical || isAppleTouch() || !NAME.test(composing));
-    return (onScreen ? CompletionFlags.OnScreen : 0) | (suspended ? CompletionFlags.Suspended : 0);
+    return (
+      (this.typedOnScreen ? CompletionFlags.OnScreen : 0) |
+      (suspended ? CompletionFlags.Suspended : 0) |
+      (this.drawn && this.hooks.strip() ? CompletionFlags.Strip : 0)
+    );
   }
 
   private sync(flags = 0): void {
@@ -212,8 +281,14 @@ export class CompletionController {
   }
 
   private took(state: CompletionState): void {
+    if (state.open && !this.open) {
+      this.opening = { start: state.start, end: state.end };
+      this.dismissed = false;
+    }
+    const moved = state.version !== this.state?.version;
     this.state = state;
-    if (state.version !== this.sentVersion && this.hooks.changed()) this.hooks.wake();
+    if (this.drawn && moved) this.hooks.wake();
+    else if (state.version !== this.sentVersion && this.hooks.changed()) this.hooks.wake();
     const { request } = state;
     if (request === (this.asked || this.waiting)) return;
     const given = this.asked;

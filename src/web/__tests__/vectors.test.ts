@@ -9,18 +9,22 @@ import {
   ROOT,
   webGrammars,
 } from '../../../tests/web/core';
-import type { Decoration } from '../../types';
+import type { CompletionKind, Decoration } from '../../types';
 import {
+  type CompletionBox,
   CompletionFlags,
   type CompletionKey,
   type CompletionKeyResult,
   type CompletionRequest,
   type CompletionRow,
+  type CompletionSide,
   type CompletionState,
+  fitCompletionBox,
 } from '../core/Completions';
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
+import { countLabel, kindLabel } from '../suggestionStyle';
 
 type Json = Record<string, unknown>;
 
@@ -65,6 +69,8 @@ class VectorRunner {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private pressedId = -1;
   private versionBefore = 0;
+  // The next popup op starts from its side and width, as a view does while its list is open.
+  private box: CompletionBox | null = null;
 
   constructor(private readonly testCase: Json) {
     this.core = new EditorCore(m, (testCase.text as string | undefined) ?? '');
@@ -283,6 +289,24 @@ class VectorRunner {
           );
         }
         break;
+      case 'popup':
+        this.box = popup(op, bool(op, 'opens', false) ? null : this.box);
+        break;
+      case 'countLabel': {
+        const { template, own } = op as { template?: string; own?: string };
+        const n = int(op, 'n');
+        const text = (of: number) => String(template).replaceAll('#', String(of));
+        const counts =
+          template === undefined ? [] : Array.from({ length: 100 }, (_, i) => text(i + 1));
+        if (own !== undefined) counts[Math.min(n, 100) - 1] = own;
+        this.lastResult = countLabel({ loading: '', empty: '', counts, kinds: [] }, n);
+        break;
+      }
+      case 'kindLabel': {
+        const { kinds, kind } = op as { kinds: string[]; kind: CompletionKind };
+        this.lastResult = kindLabel({ loading: '', empty: '', counts: [], kinds }, kind);
+        break;
+      }
       case 'pageReveal': {
         const [rowTop, rowBottom] = op.row as number[];
         const [visibleTop, visibleBottom] = op.visible as number[];
@@ -436,6 +460,14 @@ class VectorRunner {
       for (const [k, v] of Object.entries(expect.gapRows as Json)) expected[k] = v as number;
       same('gapRows', Object.fromEntries(core.gapRows()), expected);
     }
+    if (expect.box) {
+      const box = this.box as CompletionBox;
+      const place = [box.x, box.y, box.width, box.height];
+      const wanted = expect.box as number[];
+      if (!isNear(place, wanted)) same('box', place, wanted);
+      same('side', box.side, sideOf(string(expect, 'side')));
+      same('shown', box.rows, expect.shown);
+    }
     if (typeof expect.text === 'string') same('text', core.text(), expect.text);
     if (typeof expect.length === 'number') same('length', core.length, expect.length);
     if (typeof expect.lineCount === 'number') same('lineCount', core.lineCount, expect.lineCount);
@@ -559,7 +591,7 @@ class VectorRunner {
   }
 
   private checkResult(expected: unknown, at: string): void {
-    if (typeof expected === 'boolean' || typeof expected === 'number') {
+    if (['boolean', 'number', 'string'].includes(typeof expected)) {
       expectEqual(`result ${at}`, this.lastResult, expected);
     } else {
       throw new Error(`result ${at}: unsupported expectation ${String(expected)}`);
@@ -569,6 +601,32 @@ class VectorRunner {
 
 function expectEqual(what: string, actual: unknown, expected: unknown): void {
   expect({ what, value: actual }).toEqual({ what, value: expected });
+}
+
+function sideOf(name: string): CompletionSide {
+  if (name === 'none') return 'unplaced';
+  if (name === 'below' || name === 'above') return name;
+  throw new Error(`unknown side ${name}`);
+}
+
+function popup(op: Json, last: CompletionBox | null): CompletionBox {
+  const [lineTop, lineBottom] = op.line as [number, number];
+  const [left, top, right, bottom] = op.free as [number, number, number, number];
+  return fitCompletionBox(m, {
+    wordX: int(op, 'word'),
+    lineTop,
+    lineBottom,
+    left,
+    top,
+    right,
+    bottom,
+    rowHeight: int(op, 'row'),
+    rows: int(op, 'rows'),
+    width: int(op, 'width'),
+    labelInset: int(op, 'inset'),
+    side: op.side ? sideOf(string(op, 'side')) : last?.side,
+    lastWidth: last?.width,
+  });
 }
 
 // The buffer cp_completion_answer reads.
@@ -743,4 +801,15 @@ if (dir && !existsSync(javascript))
   expect(gone.core.completions.answer(gone.request, items, text, false)).toBe(false);
   expect(next.core.completions.sync(0, 0).loading).toBe(true);
   next.core.close();
+});
+
+function isNear(place: number[], wanted: number[]): boolean {
+  // Asked this way, since NaN is neither more nor less than anything.
+  return place.every((v, i) => Math.abs(v - (wanted[i] as number)) <= 1e-5);
+}
+
+test('a vector takes no place that is not a number', () => {
+  expect(isNear([86, 124.000001], [86, 124])).toBe(true);
+  for (const wrong of [Number.NaN, Number.POSITIVE_INFINITY, 87])
+    expect(isNear([wrong, 124], [86, 124])).toBe(false);
 });

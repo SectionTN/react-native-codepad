@@ -28,9 +28,14 @@
 #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
 #endif
 
-
+// Forward declaration of `NativeCompletionDisplay` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionDisplay; }
+// Forward declaration of `NativeCompletionLabels` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionLabels; }
 
 #include <string>
+#include "NativeCompletionDisplay.hpp"
+#include "NativeCompletionLabels.hpp"
 
 namespace margelo::nitro::codepad {
 
@@ -44,10 +49,12 @@ namespace margelo::nitro::codepad {
     bool provider     SWIFT_PRIVATE;
     std::string triggerCharacters     SWIFT_PRIVATE;
     double minLength     SWIFT_PRIVATE;
+    NativeCompletionDisplay display     SWIFT_PRIVATE;
+    NativeCompletionLabels labels     SWIFT_PRIVATE;
 
   public:
     NativeCompletionOptions() = default;
-    explicit NativeCompletionOptions(bool enabled, bool builtIn, bool provider, std::string triggerCharacters, double minLength): enabled(enabled), builtIn(builtIn), provider(provider), triggerCharacters(triggerCharacters), minLength(minLength) {}
+    explicit NativeCompletionOptions(bool enabled, bool builtIn, bool provider, std::string triggerCharacters, double minLength, NativeCompletionDisplay display, NativeCompletionLabels labels): enabled(enabled), builtIn(builtIn), provider(provider), triggerCharacters(triggerCharacters), minLength(minLength), display(display), labels(labels) {}
 
   public:
     friend bool operator==(const NativeCompletionOptions& lhs, const NativeCompletionOptions& rhs) = default;
@@ -67,7 +74,9 @@ namespace margelo::nitro {
         JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "builtIn"))),
         JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "provider"))),
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "triggerCharacters"))),
-        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "minLength")))
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "minLength"))),
+        JSIConverter<margelo::nitro::codepad::NativeCompletionDisplay>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "display"))),
+        JSIConverter<margelo::nitro::codepad::NativeCompletionLabels>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "labels")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::codepad::NativeCompletionOptions& arg) {
@@ -77,6 +86,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "provider"), JSIConverter<bool>::toJSI(runtime, arg.provider));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "triggerCharacters"), JSIConverter<std::string>::toJSI(runtime, arg.triggerCharacters));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "minLength"), JSIConverter<double>::toJSI(runtime, arg.minLength));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "display"), JSIConverter<margelo::nitro::codepad::NativeCompletionDisplay>::toJSI(runtime, arg.display));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "labels"), JSIConverter<margelo::nitro::codepad::NativeCompletionLabels>::toJSI(runtime, arg.labels));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -92,6 +103,8 @@ namespace margelo::nitro {
       if (!JSIConverter<bool>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "provider")))) return false;
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "triggerCharacters")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "minLength")))) return false;
+      if (!JSIConverter<margelo::nitro::codepad::NativeCompletionDisplay>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "display")))) return false;
+      if (!JSIConverter<margelo::nitro::codepad::NativeCompletionLabels>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "labels")))) return false;
       return true;
     }
   };

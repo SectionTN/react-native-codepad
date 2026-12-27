@@ -11,7 +11,52 @@ data class CompletionConfig(
   /** The characters that ask the provider right away. */
   val triggerCharacters: String = "",
   val minLength: Int = 2,
+  /** What draws the list. The core does not read it. */
+  val display: CompletionDisplay = CompletionDisplay.App,
+  val labels: CompletionLabels = CompletionLabels(),
 )
+
+/** With [App] the app draws the list, which JavaScript calls none. */
+enum class CompletionDisplay { Auto, Popup, Strip, App }
+
+/** The texts of the list, empty while the app draws it. */
+data class CompletionLabels(
+  val loading: String = "",
+  val empty: String = "",
+  /** What a screen reader says for 1 to 100 suggestions. */
+  val counts: List<String> = emptyList(),
+  /** What it says for a kind, in the order of [CompletionKind]. */
+  val kinds: List<String> = emptyList(),
+) {
+  fun kind(kind: CompletionKind): String = kinds.getOrElse(kind.ordinal) { "" }
+
+  /** Above 100 the number takes the place of each 100 in the last text, in the digits of that text. */
+  fun count(n: Int): String {
+    if (n <= COUNTED) return counts.getOrElse(n - 1) { "" }
+    return DIGITS.replace(counts.getOrElse(COUNTED - 1) { "" }) { run -> numberFor(run.value, n) }
+  }
+
+  // The run itself when it is not a 100 in the digits of one script.
+  private fun numberFor(run: String, n: Int): String {
+    val first = run.codePointAt(0)
+    val zero = first - Character.digit(first, 10)
+    val value = StringBuilder()
+    var at = 0
+    while (at < run.length) {
+      val point = run.codePointAt(at)
+      if (point - zero !in 0..9) return run
+      value.append(point - zero)
+      at += Character.charCount(point)
+    }
+    if (value.trimStart('0').toString() != "$COUNTED") return run
+    return buildString { for (digit in "$n") appendCodePoint(zero + (digit - '0')) }
+  }
+
+  private companion object {
+    const val COUNTED = 100
+    val DIGITS = Regex("""\p{Nd}+""")
+  }
+}
 
 /** What the keyboard and the screen look like at a sync, as bits. */
 object CompletionFlags {
@@ -84,6 +129,61 @@ data class CompletionRequest(
   enum class Inside { Code, String, Comment, Text }
 
   enum class Reason { Typing, Character, Manual }
+}
+
+/** The side of the caret's line the popup is on. */
+enum class CompletionSide { Unplaced, Below, Above }
+
+/** What the popup goes around and into, in dp of the window with their fractions. */
+data class CompletionSpace(
+  /** The left edge of the word, in right-to-left text too. */
+  val wordX: Double,
+  /** The line is all the rows the word is on when it wraps. */
+  val lineTop: Double,
+  val lineBottom: Double,
+  /** The free area: inside the safe area, above the keyboard and its offset. */
+  val left: Double,
+  val top: Double,
+  val right: Double,
+  val bottom: Double,
+  /** Whole pixels of the screen, so that the last row is not cut. */
+  val rowHeight: Double,
+  /** What the rows want, held to 180 to 420 and to the free width less 16. */
+  val width: Double,
+  /** From the popup's left edge to a label, the same while the list is open. */
+  val labelInset: Double,
+  val rows: Int,
+  /** The side of the last box while the list is open. */
+  val side: CompletionSide = CompletionSide.Unplaced,
+  /** The width of the last box while the list is open. */
+  val lastWidth: Double = 0.0,
+)
+
+/** Where the popup goes, in dp of the window: 4 from the line and 8 inside the free area, less where a row fits only so. */
+data class CompletionBox(
+  val x: Double,
+  val y: Double,
+  /** Of the rows, so a border goes outside. */
+  val width: Double,
+  /** 0 for a list with rows means no room, for a view that has its size, and the list has to close. */
+  val height: Double,
+  val side: CompletionSide,
+  /** The visible rows. */
+  val rows: Int,
+) {
+  companion object {
+    /** Not rounded. To draw it, round the edge at the line to pixels and count the rows from there. */
+    fun fit(space: CompletionSpace): CompletionBox {
+      // In the field order of cp_completion_box_in.
+      val lengths = with(space) {
+        doubleArrayOf(wordX, lineTop, lineBottom, left, top, right, bottom, rowHeight, width, labelInset, lastWidth)
+      }
+      val place = DoubleArray(4)
+      val counts = IntArray(2)
+      CoreNative.completionFitBox(lengths, space.rows, space.side.ordinal, place, counts)
+      return CompletionBox(place[0], place[1], place[2], place[3], CompletionSide.entries[counts[0]], counts[1])
+    }
+  }
 }
 
 /** The suggestions for the word at the caret of one editor, kept in the core. Main thread only. */

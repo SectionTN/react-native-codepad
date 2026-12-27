@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { div } from '../dom';
+import type { Box } from './PointerHost';
 
 // The editor's overlap with what the visual viewport lost from the layout viewport, which a keyboard covers.
 export function keyboardOverlap(
@@ -45,12 +47,70 @@ export function isAppleTouch(): boolean {
   return /iPhone|iPad|iPod/.test(platform) || (/Mac/.test(platform) && maxTouchPoints > 1);
 }
 
+// An iPad, whose windows a person makes smaller by hand.
+function isPad(): boolean {
+  return isAppleTouch() && !/iPhone|iPod/.test(navigator.platform);
+}
+
 // Whether a keyboard on the screen is up, where its keys do not say so: always on those two, else when it covers the page.
 export function screenKeyboardUp(): boolean {
   if (isAppleTouch()) return true;
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
   if (!vv) return false;
   return document.documentElement.clientHeight - vv.height * vv.scale > LOWEST_KEYBOARD;
+}
+
+// The tallest the window was at its width, which says how much a page shrank it for the keyboard.
+const tallest = { width: 0, height: 0 };
+
+export function seeWindow(): void {
+  const { clientHeight } = document.documentElement;
+  if (window.innerWidth !== tallest.width) {
+    tallest.width = window.innerWidth;
+    tallest.height = 0;
+  }
+  tallest.height = Math.max(tallest.height, clientHeight);
+}
+
+// Whether a keyboard takes the bottom of the window. A floating one, a bar of shortcuts and a pinch zoom do not count.
+export function keyboardDocked(typedOnScreen: boolean): boolean {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  if (!vv || Math.abs(vv.scale - 1) > 0.01) return false;
+  const { clientHeight } = document.documentElement;
+  if (clientHeight - vv.height > LOWEST_KEYBOARD) return true;
+  // The window itself got lower, which a person can do to it on a computer and on an iPad too.
+  seeWindow();
+  return typedOnScreen && !isPad() && tallest.height - clientHeight > LOWEST_KEYBOARD;
+}
+
+const safe = { left: 0, right: 0, bottom: 0 };
+let safeFor = '';
+
+// What a notch and the bar at the bottom take. Only CSS knows, asked once for each size and way the phone is held.
+export function safeArea(): Readonly<typeof safe> {
+  const angle = window.screen.orientation?.angle ?? window.orientation;
+  const now = `${window.innerWidth} ${window.innerHeight} ${angle}`;
+  if (now === safeFor) return safe;
+  safeFor = now;
+  const probe = div(
+    'position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);',
+  );
+  document.body.append(probe);
+  const { paddingLeft, paddingRight, paddingBottom } = getComputedStyle(probe);
+  safe.left = Number.parseFloat(paddingLeft) || 0;
+  safe.right = Number.parseFloat(paddingRight) || 0;
+  safe.bottom = Number.parseFloat(paddingBottom) || 0;
+  probe.remove();
+  return safe;
+}
+
+// What the window shows, in client coordinates.
+export function freeArea(): Box {
+  const vv = window.visualViewport;
+  const { clientWidth, clientHeight } = document.documentElement;
+  if (!vv) return { left: 0, top: 0, right: clientWidth, bottom: clientHeight };
+  const { offsetLeft: left, offsetTop: top } = vv;
+  return { left, top, right: left + vv.width, bottom: top + vv.height };
 }
 
 // Calls back when the visual viewport moves or resizes, as the keyboard opens, closes or animates. Returns the removal.

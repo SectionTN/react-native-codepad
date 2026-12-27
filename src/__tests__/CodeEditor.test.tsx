@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { render } from '@testing-library/react-native';
 import { Activity, createRef } from 'react';
 import { CodeEditor } from '../CodeEditor';
+import { popupColors, type StyledCompletionOptions } from '../completionStyle';
 import type { CodeEditorViewProps } from '../specs/CodeEditorView.nitro';
 import { textInputState } from '../textInputState';
 import { githubLight } from '../themes/githubLight';
@@ -479,6 +480,8 @@ describe('CodeEditor', () => {
       provider: true,
       triggerCharacters: '',
       minLength: 2,
+      display: 'none',
+      labels: { loading: '', empty: '', counts: [], kinds: [] },
     });
     const latest = jest.fn(() => []);
     await api.rerender(
@@ -494,6 +497,42 @@ describe('CodeEditor', () => {
       <CodeEditor completions={{ provider: latest, minLength: 1 }} onCompletionsChange={listen} />,
     );
     expect(host(api).completions).toMatchObject({ minLength: 1 });
+  });
+
+  it('sends the texts of the list again only when one says something else, whatever the function is', async () => {
+    const editor = (labels: StyledCompletionOptions['labels']) => {
+      const completions: StyledCompletionOptions = { display: 'popup', labels };
+      return (
+        <CodeEditor
+          completions={completions as CodeEditorProps['completions']}
+          onCompletionsChange={listen}
+        />
+      );
+    };
+    const api = await render(editor({ count: (n) => `${n} words` }));
+    const sent = host(api).completions;
+    expect(sent).toMatchObject({ display: 'popup' });
+    expect(sent.labels.counts[4]).toBe('5 words');
+    await api.rerender(editor({ count: (n) => `${n} words` }));
+    expect(host(api).completions).toBe(sent);
+    await api.rerender(editor({ count: (n) => (n === 77 ? 'many words' : `${n} words`) }));
+    expect(host(api).completions.labels.counts[76]).toBe('many words');
+  });
+
+  it('sends the colors of the list with completions only, once per theme', async () => {
+    const theme = { ...githubLight, popup: { match: '#0550ae' } };
+    const editor = (props: CodeEditorProps) => <CodeEditor theme={theme} {...props} />;
+    const api = await render(editor({}));
+    // Native reads a whole popup or none, so what a theme gives in part has to stay here.
+    expect(host(api).theme).not.toHaveProperty('popup');
+    await api.rerender(editor({ completions: true, onCompletionsChange: listen }));
+    const sent = host(api).theme;
+    expect(sent.popup).toEqual(popupColors(theme));
+    expect(sent.popup?.match).toBe('#0550ae');
+    await api.rerender(editor({ completions: { minLength: 3 }, onCompletionsChange: listen }));
+    expect(host(api).theme).toBe(sent);
+    await api.rerender(editor({ completions: false, onCompletionsChange: listen }));
+    expect(host(api).theme).not.toHaveProperty('popup');
   });
 
   it('turns completions off with an object, never with a null', async () => {

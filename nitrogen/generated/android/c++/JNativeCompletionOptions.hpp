@@ -10,7 +10,12 @@
 #include <fbjni/fbjni.h>
 #include "NativeCompletionOptions.hpp"
 
+#include "JNativeCompletionDisplay.hpp"
+#include "JNativeCompletionLabels.hpp"
+#include "NativeCompletionDisplay.hpp"
+#include "NativeCompletionLabels.hpp"
 #include <string>
+#include <vector>
 
 namespace margelo::nitro::codepad {
 
@@ -41,12 +46,18 @@ namespace margelo::nitro::codepad {
       jni::local_ref<jni::JString> triggerCharacters = this->getFieldValue(fieldTriggerCharacters);
       static const auto fieldMinLength = clazz->getField<double>("minLength");
       double minLength = this->getFieldValue(fieldMinLength);
+      static const auto fieldDisplay = clazz->getField<JNativeCompletionDisplay>("display");
+      jni::local_ref<JNativeCompletionDisplay> display = this->getFieldValue(fieldDisplay);
+      static const auto fieldLabels = clazz->getField<JNativeCompletionLabels>("labels");
+      jni::local_ref<JNativeCompletionLabels> labels = this->getFieldValue(fieldLabels);
       return NativeCompletionOptions(
         static_cast<bool>(enabled),
         static_cast<bool>(builtIn),
         static_cast<bool>(provider),
         triggerCharacters->toStdString(),
-        minLength
+        minLength,
+        display->toCpp(),
+        labels->toCpp()
       );
     }
 
@@ -56,7 +67,7 @@ namespace margelo::nitro::codepad {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeCompletionOptions::javaobject> fromCpp(const NativeCompletionOptions& value) {
-      using JSignature = JNativeCompletionOptions(jboolean, jboolean, jboolean, jni::alias_ref<jni::JString>, double);
+      using JSignature = JNativeCompletionOptions(jboolean, jboolean, jboolean, jni::alias_ref<jni::JString>, double, jni::alias_ref<JNativeCompletionDisplay>, jni::alias_ref<JNativeCompletionLabels>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -65,7 +76,9 @@ namespace margelo::nitro::codepad {
         value.builtIn,
         value.provider,
         jni::make_jstring(value.triggerCharacters),
-        value.minLength
+        value.minLength,
+        JNativeCompletionDisplay::fromCpp(value.display),
+        JNativeCompletionLabels::fromCpp(value.labels)
       );
     }
   };

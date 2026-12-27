@@ -33,6 +33,8 @@ class VectorRunner(private val case: JSONObject) {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private var pressedId = -1
   private var versionBefore = 0
+  // The next popup op starts from its side and width, as a view does while its list is open.
+  private var box: CompletionBox? = null
 
   // Made by the language op.
   private val engine = object : AutoCloseable {
@@ -217,6 +219,20 @@ class VectorRunner(private val case: JSONObject) {
         keyResult = core.completions.key(key, if (op.optBoolean("onScreen", false)) CompletionFlags.ON_SCREEN else 0)
         syncCompletions()
       }
+      "popup" -> popup(op)
+      "countLabel" -> {
+        val template = if (op.has("template")) op.getString("template") else null
+        val n = op.getInt("n")
+        val counts = ArrayList<String>()
+        if (template != null) for (of in 1..100) counts.add(template.replace("#", "$of"))
+        if (op.has("own")) counts[minOf(n, 100) - 1] = op.getString("own")
+        lastResult = CompletionLabels(counts = counts).count(n)
+      }
+      "kindLabel" -> {
+        val kinds = op.getJSONArray("kinds").let { array -> List(array.length()) { array.getString(it) } }
+        val kind = CompletionKind.valueOf(op.getString("kind").replaceFirstChar(Char::uppercase))
+        lastResult = CompletionLabels(kinds = kinds).kind(kind)
+      }
       // A finger goes down on a row. An accept with pressed is the same finger going up.
       "press" -> pressedId = core.completions.rows(op.getInt("row"), 1)[0].id
       "accept" -> {
@@ -259,6 +275,36 @@ class VectorRunner(private val case: JSONObject) {
     val tail = if (whole) 0 else old.drop(head).commonSuffixWith(text.drop(head)).length
     if (old != text) core.inputReplace(start + head, end - tail, text.substring(head, text.length - tail))
     core.setSelection(start + text.length, start + text.length)
+  }
+
+  private fun popup(op: JSONObject) {
+    val line = op.getJSONArray("line")
+    val free = op.getJSONArray("free")
+    val last = if (op.optBoolean("opens", false)) null else box
+    box = CompletionBox.fit(
+      CompletionSpace(
+        wordX = op.getDouble("word"),
+        lineTop = line.getDouble(0),
+        lineBottom = line.getDouble(1),
+        left = free.getDouble(0),
+        top = free.getDouble(1),
+        right = free.getDouble(2),
+        bottom = free.getDouble(3),
+        rowHeight = op.getDouble("row"),
+        width = op.getDouble("width"),
+        labelInset = op.getDouble("inset"),
+        rows = op.getInt("rows"),
+        side = if (op.has("side")) sideOf(op.getString("side")) else last?.side ?: CompletionSide.Unplaced,
+        lastWidth = last?.width ?: 0.0,
+      ),
+    )
+  }
+
+  private fun sideOf(name: String): CompletionSide = when (name) {
+    "none" -> CompletionSide.Unplaced
+    "below" -> CompletionSide.Below
+    "above" -> CompletionSide.Above
+    else -> error("unknown side $name")
   }
 
   // The buffer cp_completion_answer reads.
@@ -317,6 +363,14 @@ class VectorRunner(private val case: JSONObject) {
     if (expect.has("gapRows")) {
       val o = expect.getJSONObject("gapRows")
       assertEquals("gapRows $where", o.keys().asSequence().associate { it.toInt() to o.getInt(it) }, core.decorations.gapRows())
+    }
+    if (expect.has("box")) {
+      val a = expect.getJSONArray("box")
+      val at = box!!
+      val place = doubleArrayOf(at.x, at.y, at.width, at.height)
+      assertArrayEquals("box $where", DoubleArray(a.length()) { a.getDouble(it) }, place, 1e-5)
+      assertEquals("side $where", sideOf(expect.getString("side")), at.side)
+      assertEquals("shown $where", expect.getInt("shown"), at.rows)
     }
     val doc = core.document
     if (expect.has("text")) assertEquals("text $where", expect.getString("text"), doc.text())

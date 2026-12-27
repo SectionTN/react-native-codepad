@@ -53,7 +53,10 @@ data class NativeTheme(
   val searchMatchActive: String,
   @DoNotStrip
   @Keep
-  val tokens: Map<String, NativeTokenStyle>
+  val tokens: Map<String, NativeTokenStyle>,
+  @DoNotStrip
+  @Keep
+  val popup: NativePopupColors?
 ) {
   /* primary constructor */
 
@@ -72,6 +75,7 @@ data class NativeTheme(
       && Objects.deepEquals(this.searchMatch, other.searchMatch)
       && Objects.deepEquals(this.searchMatchActive, other.searchMatchActive)
       && Objects.deepEquals(this.tokens, other.tokens)
+      && Objects.deepEquals(this.popup, other.popup)
   }
 
   override fun hashCode(): Int {
@@ -87,7 +91,8 @@ data class NativeTheme(
       matchingBracket,
       searchMatch,
       searchMatchActive,
-      tokens
+      tokens,
+      popup
     ).contentDeepHashCode()
   }
 
@@ -99,8 +104,8 @@ data class NativeTheme(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(background: String, foreground: String, gutterBackground: String, gutterForeground: String, gutterActiveForeground: String, activeLine: String, selection: String, cursor: String, matchingBracket: String, searchMatch: String, searchMatchActive: String, tokens: Map<String, NativeTokenStyle>): NativeTheme {
-      return NativeTheme(background, foreground, gutterBackground, gutterForeground, gutterActiveForeground, activeLine, selection, cursor, matchingBracket, searchMatch, searchMatchActive, tokens)
+    private fun fromCpp(background: String, foreground: String, gutterBackground: String, gutterForeground: String, gutterActiveForeground: String, activeLine: String, selection: String, cursor: String, matchingBracket: String, searchMatch: String, searchMatchActive: String, tokens: Map<String, NativeTokenStyle>, popup: NativePopupColors?): NativeTheme {
+      return NativeTheme(background, foreground, gutterBackground, gutterForeground, gutterActiveForeground, activeLine, selection, cursor, matchingBracket, searchMatch, searchMatchActive, tokens, popup)
     }
   }
 }

@@ -13,6 +13,61 @@ struct CompletionConfig: Hashable, Sendable {
   /// The characters that ask the provider right away.
   var triggerCharacters = ""
   var minLength = 2
+  /// What draws the list. The core does not read it.
+  var display = CompletionDisplay.app
+  var labels = CompletionLabels()
+}
+
+/// With `app` the app draws the list, which JavaScript calls none.
+enum CompletionDisplay: Sendable {
+  case auto, popup, strip, app
+}
+
+/// The texts of the list, empty while the app draws it.
+struct CompletionLabels: Hashable, Sendable {
+  private static let counted = 100
+
+  var loading = ""
+  var empty = ""
+  /// What a screen reader says for 1 to 100 suggestions.
+  var counts: [String] = []
+  /// What it says for a kind, in the order of `CompletionKind`.
+  var kinds: [String] = []
+
+  func kind(_ kind: CompletionKind) -> String {
+    let index = Int(kind.rawValue)
+    return kinds.indices.contains(index) ? kinds[index] : ""
+  }
+
+  /// Above 100 the number takes the place of each 100 in the last text, in the digits of that text.
+  func count(_ n: Int) -> String {
+    let index = min(n, Self.counted) - 1
+    guard counts.indices.contains(index) else { return "" }
+    if n <= Self.counted { return counts[index] }
+    var out = String.UnicodeScalarView()
+    var run: [Unicode.Scalar] = []
+    for scalar in counts[index].unicodeScalars {
+      if scalar.properties.generalCategory == .decimalNumber {
+        run.append(scalar)
+      } else {
+        out.append(contentsOf: Self.number(for: run, n))
+        run = []
+        out.append(scalar)
+      }
+    }
+    out.append(contentsOf: Self.number(for: run, n))
+    return String(out)
+  }
+
+  /// The run itself when it is not a 100 in the digits of one script.
+  private static func number(for run: [Unicode.Scalar], _ n: Int) -> [Unicode.Scalar] {
+    guard let first = run.first, let digit = first.properties.numericValue else { return run }
+    let zero = Int(first.value) - Int(digit)
+    let values = run.map { Int($0.value) - zero }
+    guard values.allSatisfy({ (0...9).contains($0) }) else { return run }
+    guard Array(values.drop { $0 == 0 }) == [1, 0, 0] else { return run }
+    return String(n).utf8.compactMap { Unicode.Scalar(UInt32(zero + Int($0) - 48)) }
+  }
 }
 
 /// What the keyboard and the screen look like at a sync.
@@ -98,6 +153,72 @@ struct CompletionRequest: Hashable, Sendable {
   let revision: Int
   /// The language at the caret, nil without one.
   let languageId: String?
+}
+
+/// The side of the caret's line the popup is on.
+enum CompletionSide: Int32, Sendable {
+  case unplaced, below, above
+}
+
+/// What the popup goes around and into, in points of the window with their fractions.
+struct CompletionSpace: Hashable, Sendable {
+  /// The left edge of the word, in right-to-left text too.
+  var wordX: Double
+  /// The line is all the rows the word is on when it wraps.
+  var lineTop: Double
+  var lineBottom: Double
+  /// The free area: inside the safe area, above the keyboard and its offset.
+  var left: Double
+  var top: Double
+  var right: Double
+  var bottom: Double
+  /// Whole pixels of the screen, so that the last row is not cut.
+  var rowHeight: Double
+  /// What the rows want, held to 180 to 420 and to the free width less 16.
+  var width: Double
+  /// From the popup's left edge to a label, the same while the list is open.
+  var labelInset: Double
+  var rows: Int
+  /// The side of the last box while the list is open.
+  var side = CompletionSide.unplaced
+  /// The width of the last box while the list is open.
+  var lastWidth = 0.0
+}
+
+/// Where the popup goes, in points of the window: 4 from the line and 8 inside the free area, less where a row fits only so.
+struct CompletionBox: Hashable, Sendable {
+  let x: Double
+  let y: Double
+  /// Of the rows, so a border goes outside.
+  let width: Double
+  /// 0 for a list with rows means no room, for a view that has its size, and the list has to close.
+  let height: Double
+  let side: CompletionSide
+  /// The visible rows.
+  let rows: Int
+
+  /// Not rounded. To draw it, round the edge at the line to pixels and count the rows from there.
+  static func fit(_ space: CompletionSpace) -> CompletionBox {
+    var numbers = cp_completion_box_in()
+    numbers.word_x = space.wordX
+    numbers.line_top = space.lineTop
+    numbers.line_bottom = space.lineBottom
+    numbers.left = space.left
+    numbers.top = space.top
+    numbers.right = space.right
+    numbers.bottom = space.bottom
+    numbers.row_height = space.rowHeight
+    numbers.width = space.width
+    numbers.label_inset = space.labelInset
+    numbers.last_width = space.lastWidth
+    numbers.rows = Int32(clamping: space.rows)
+    numbers.side = space.side.rawValue
+    var box = cp_completion_box()
+    cp_completion_fit_box(&numbers, &box)
+    return CompletionBox(
+      x: box.x, y: box.y, width: box.width, height: box.height, side: CompletionSide(rawValue: box.side)!,
+      rows: Int(box.rows))
+  }
 }
 
 /// The suggestions for the word at the caret of one editor, kept in the core. Main thread only.

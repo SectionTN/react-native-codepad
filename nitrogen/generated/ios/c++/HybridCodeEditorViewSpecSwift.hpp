@@ -16,6 +16,10 @@ namespace Codepad { class HybridCodeEditorViewSpec_cxx; }
 namespace margelo::nitro::codepad { struct NativeTheme; }
 // Forward declaration of `NativeTokenStyle` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeTokenStyle; }
+// Forward declaration of `NativePopupColors` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativePopupColors; }
+// Forward declaration of `NativeKindBadge` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeKindBadge; }
 // Forward declaration of `NativeInsets` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeInsets; }
 // Forward declaration of `NativeSuggestions` to properly resolve imports.
@@ -42,6 +46,10 @@ namespace margelo::nitro::codepad { struct NativeGap; }
 namespace margelo::nitro::codepad { struct NativeRect; }
 // Forward declaration of `NativeCompletionOptions` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionDisplay` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionDisplay; }
+// Forward declaration of `NativeCompletionLabels` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionLabels; }
 // Forward declaration of `NativeCompletionRequest` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
 // Forward declaration of `NativeCompletionInside` to properly resolve imports.
@@ -74,6 +82,9 @@ namespace NitroModules { class ArrayBufferHolder; }
 #include "NativeTheme.hpp"
 #include "NativeTokenStyle.hpp"
 #include <unordered_map>
+#include "NativePopupColors.hpp"
+#include "NativeKindBadge.hpp"
+#include <vector>
 #include "NativeInsets.hpp"
 #include "NativeSuggestions.hpp"
 #include <functional>
@@ -83,12 +94,13 @@ namespace NitroModules { class ArrayBufferHolder; }
 #include "NativeChangeOrigin.hpp"
 #include "NativeContentSize.hpp"
 #include "NativeDecoration.hpp"
-#include <vector>
 #include "NativeDecorationKind.hpp"
 #include "NativeUnderlineStyle.hpp"
 #include "NativeGap.hpp"
 #include "NativeRect.hpp"
 #include "NativeCompletionOptions.hpp"
+#include "NativeCompletionDisplay.hpp"
+#include "NativeCompletionLabels.hpp"
 #include "NativeCompletionRequest.hpp"
 #include "NativeCompletionInside.hpp"
 #include "NativeCompletionReason.hpp"
