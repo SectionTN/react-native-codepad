@@ -15,6 +15,8 @@ export interface CompletionLabels {
   empty?: string;
   /** What a screen reader says when the list opens. Called for 1 to 100, and a longer list puts its number in place of the 100. A function defined outside the component is called least. */
   count?: (n: number) => string;
+  /** What a screen reader says for the kind of a row, such as function. Text says nothing by default, as most names of a file have that kind. */
+  kinds?: Partial<Record<CompletionKind, string>>;
 }
 
 /** Colors of the suggestion list. Each one that is missing comes from the theme's other colors. */

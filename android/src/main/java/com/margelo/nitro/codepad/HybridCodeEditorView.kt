@@ -455,7 +455,7 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       NativeCompletionDisplay.STRIP -> CompletionDisplay.Strip
       NativeCompletionDisplay.NONE -> CompletionDisplay.App
     },
-    labels = CompletionLabels(o.labels.loading, o.labels.empty, o.labels.counts.asList()),
+    labels = CompletionLabels(o.labels.loading, o.labels.empty, o.labels.counts.asList(), o.labels.kinds.asList()),
   )
 
   // The app's number as it is. NaN and a fraction are no row, where toInt would make them one.

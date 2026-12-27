@@ -481,7 +481,7 @@ describe('CodeEditor', () => {
       triggerCharacters: '',
       minLength: 2,
       display: 'none',
-      labels: { loading: '', empty: '', counts: [] },
+      labels: { loading: '', empty: '', counts: [], kinds: [] },
     });
     const latest = jest.fn(() => []);
     await api.rerender(

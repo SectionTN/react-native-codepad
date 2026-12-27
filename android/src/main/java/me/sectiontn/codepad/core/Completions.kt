@@ -25,7 +25,11 @@ data class CompletionLabels(
   val empty: String = "",
   /** What a screen reader says for 1 to 100 suggestions. */
   val counts: List<String> = emptyList(),
+  /** What it says for a kind, in the order of [CompletionKind]. */
+  val kinds: List<String> = emptyList(),
 ) {
+  fun kind(kind: CompletionKind): String = kinds.getOrElse(kind.ordinal) { "" }
+
   /** Above 100 the number takes the place of each 100 in the last text, in the digits of that text. */
   fun count(n: Int): String {
     if (n <= COUNTED) return counts.getOrElse(n - 1) { "" }

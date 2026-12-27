@@ -33,7 +33,7 @@ const DEFAULT_DISPLAY = 'none';
 const DRAWN: readonly string[] = [];
 // The most suggestions with a text of their own.
 export const COUNTED = 100;
-const NO_LABELS: NativeCompletionLabels = { loading: '', empty: '', counts: [] };
+const NO_LABELS: NativeCompletionLabels = { loading: '', empty: '', counts: [], kinds: [] };
 // A list on its way from native can still show an answer that newer ones replaced.
 const KEPT_ANSWERS = 3;
 
@@ -111,6 +111,19 @@ function countsOf(count: CompletionLabels['count']): string[] {
   return texts;
 }
 
+// In the order of COMPLETION_KINDS.
+function kindsOf(kinds: CompletionLabels['kinds']): string[] {
+  const given = typeof kinds === 'object' && kinds !== null ? kinds : {};
+  if (kinds !== undefined && kinds !== null && given !== kinds)
+    warn('labels.kinds has to be an object, the English texts are used instead.');
+  for (const name of Object.keys(given))
+    if (!(COMPLETION_KINDS as readonly string[]).includes(name))
+      warn(`"${name}" in labels.kinds is not a kind.`);
+  return COMPLETION_KINDS.map((kind) =>
+    labelOf(given[kind], `kinds.${kind}`, kind === 'text' ? '' : kind),
+  );
+}
+
 /** The prop with its defaults filled in. Plain data, so two renders compare by what it holds. */
 export function completionOptions(
   prop: boolean | StyledCompletionOptions | undefined,
@@ -142,6 +155,7 @@ export function completionOptions(
             loading: labelOf(labels?.loading, 'loading', 'Loading suggestions'),
             empty: labelOf(labels?.empty, 'empty', 'No suggestions'),
             counts: countsOf(labels?.count),
+            kinds: kindsOf(labels?.kinds),
           }
         : NO_LABELS,
   };

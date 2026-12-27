@@ -38,6 +38,8 @@ namespace margelo::nitro::codepad {
       jni::local_ref<jni::JString> empty = this->getFieldValue(fieldEmpty);
       static const auto fieldCounts = clazz->getField<jni::JArrayClass<jni::JString>>("counts");
       jni::local_ref<jni::JArrayClass<jni::JString>> counts = this->getFieldValue(fieldCounts);
+      static const auto fieldKinds = clazz->getField<jni::JArrayClass<jni::JString>>("kinds");
+      jni::local_ref<jni::JArrayClass<jni::JString>> kinds = this->getFieldValue(fieldKinds);
       return NativeCompletionLabels(
         loading->toStdString(),
         empty->toStdString(),
@@ -50,7 +52,17 @@ namespace margelo::nitro::codepad {
             __vector.push_back(__element->toStdString());
           }
           return __vector;
-        }(counts)
+        }(counts),
+        [&](auto&& __input) {
+          size_t __size = __input->size();
+          std::vector<std::string> __vector;
+          __vector.reserve(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            auto __element = __input->getElement(__i);
+            __vector.push_back(__element->toStdString());
+          }
+          return __vector;
+        }(kinds)
       );
     }
 
@@ -60,7 +72,7 @@ namespace margelo::nitro::codepad {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeCompletionLabels::javaobject> fromCpp(const NativeCompletionLabels& value) {
-      using JSignature = JNativeCompletionLabels(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>);
+      using JSignature = JNativeCompletionLabels(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayClass<jni::JString>>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -76,7 +88,17 @@ namespace margelo::nitro::codepad {
             __array->setElement(__i, *__elementJni);
           }
           return __array;
-        }(value.counts)
+        }(value.counts),
+        [&](auto&& __input) {
+          size_t __size = __input.size();
+          jni::local_ref<jni::JArrayClass<jni::JString>> __array = jni::JArrayClass<jni::JString>::newArray(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            const auto& __element = __input[__i];
+            auto __elementJni = jni::make_jstring(__element);
+            __array->setElement(__i, *__elementJni);
+          }
+          return __array;
+        }(value.kinds)
       );
     }
   };

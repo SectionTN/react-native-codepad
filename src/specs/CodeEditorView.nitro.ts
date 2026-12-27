@@ -180,6 +180,8 @@ export interface NativeCompletionLabels {
   empty: string;
   // What a screen reader says for 1 to 100 suggestions.
   counts: string[];
+  // What it says for a kind, in the order of COMPLETION_KINDS.
+  kinds: string[];
 }
 
 export interface NativeCompletionOptions {

@@ -380,7 +380,7 @@ describe('completionOptions', () => {
     triggerCharacters: '',
     minLength: 2,
     display: 'none',
-    labels: { loading: '', empty: '', counts: [] as string[] },
+    labels: { loading: '', empty: '', counts: [] as string[], kinds: [] as string[] },
   };
   it.each([
     ['nothing', undefined, off],
@@ -470,6 +470,33 @@ describe('the texts of the list', () => {
     expect(texts(null)).toEqual(texts());
   });
 
+  it('say each kind by its name in English, and nothing for a plain name', () => {
+    expect(texts().kinds).toEqual([
+      'function',
+      'method',
+      'variable',
+      'constant',
+      'property',
+      'class',
+      'type',
+      'module',
+      'keyword',
+      'snippet',
+      '',
+    ]);
+  });
+
+  it("take the app's word for a kind, for a plain name too, and warn about what is none", () => {
+    const own = texts({ kinds: { function: 'fonction', text: 'nom', class: 5, func: 'f' } }).kinds;
+    expect(own).toEqual(['fonction', ...texts().kinds.slice(1, -1), 'nom']);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(texts({ kinds: { keyword: '' } }).kinds[8]).toBe('');
+    for (const wrong of [null, undefined]) expect(texts({ kinds: wrong })).toEqual(texts());
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(texts({ kinds: 'nom' })).toEqual(texts());
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
   it('keep the default of each one that is missing', () => {
     expect(texts({ loading: 'Chargement' })).toEqual({ ...texts(), loading: 'Chargement' });
     expect(texts({ empty: 'Rien' })).toEqual({ ...texts(), empty: 'Rien' });
@@ -518,7 +545,7 @@ describe('the texts of the list', () => {
   it('are not worked out for an app that draws the list itself', () => {
     const count = jest.fn(() => 'some');
     const labels = { loading: 'x', empty: 'y', count };
-    const none = { loading: '', empty: '', counts: [] };
+    const none = { loading: '', empty: '', counts: [], kinds: [] };
     expect(completionOptions({ display: 'none', labels }, true).labels).toEqual(none);
     expect(completionOptions({ display: 'auto', labels }, false).labels).toEqual(none);
     expect(count).not.toHaveBeenCalled();

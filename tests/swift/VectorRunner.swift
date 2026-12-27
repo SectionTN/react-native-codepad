@@ -220,6 +220,10 @@ final class VectorRunner {
       var counts = template.map { t in (1...100).map { t.replacingOccurrences(of: "#", with: String($0)) } } ?? []
       if let own = op["own"] as? String { counts[min(n, 100) - 1] = own }
       lastResult = CompletionLabels(counts: counts).count(n)
+    case "kindLabel":
+      let all = (Int32(0)...10).compactMap(CompletionKind.init(rawValue:))
+      let kind = all.first { "\($0)" == string(op, "kind") }!
+      lastResult = CompletionLabels(kinds: op["kinds"] as? [String] ?? []).kind(kind)
     // A finger goes down on a row. An accept with pressed is the same finger going up.
     case "press": pressedId = core.completions.rows(int(op, "row"), 1)[0].id
     case "accept":

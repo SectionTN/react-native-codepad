@@ -467,7 +467,8 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
     CompletionConfig(
       enabled: o.enabled, builtIn: o.builtIn, provider: o.provider, triggerCharacters: o.triggerCharacters,
       minLength: int(o.minLength), display: toDisplay(o.display),
-      labels: CompletionLabels(loading: o.labels.loading, empty: o.labels.empty, counts: o.labels.counts))
+      labels: CompletionLabels(
+        loading: o.labels.loading, empty: o.labels.empty, counts: o.labels.counts, kinds: o.labels.kinds))
   }
 
   private static func toDisplay(_ display: NativeCompletionDisplay) -> CompletionDisplay {

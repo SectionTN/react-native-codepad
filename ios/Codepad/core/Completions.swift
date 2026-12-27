@@ -31,6 +31,13 @@ struct CompletionLabels: Hashable, Sendable {
   var empty = ""
   /// What a screen reader says for 1 to 100 suggestions.
   var counts: [String] = []
+  /// What it says for a kind, in the order of `CompletionKind`.
+  var kinds: [String] = []
+
+  func kind(_ kind: CompletionKind) -> String {
+    let index = Int(kind.rawValue)
+    return kinds.indices.contains(index) ? kinds[index] : ""
+  }
 
   /// Above 100 the number takes the place of each 100 in the last text, in the digits of that text.
   func count(_ n: Int) -> String {

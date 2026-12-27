@@ -228,6 +228,11 @@ class VectorRunner(private val case: JSONObject) {
         if (op.has("own")) counts[minOf(n, 100) - 1] = op.getString("own")
         lastResult = CompletionLabels(counts = counts).count(n)
       }
+      "kindLabel" -> {
+        val kinds = op.getJSONArray("kinds").let { array -> List(array.length()) { array.getString(it) } }
+        val kind = CompletionKind.valueOf(op.getString("kind").replaceFirstChar(Char::uppercase))
+        lastResult = CompletionLabels(kinds = kinds).kind(kind)
+      }
       // A finger goes down on a row. An accept with pressed is the same finger going up.
       "press" -> pressedId = core.completions.rows(op.getInt("row"), 1)[0].id
       "accept" -> {

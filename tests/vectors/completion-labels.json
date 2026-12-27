@@ -32,6 +32,12 @@
     { "name": "no suggestion has no text, and neither has an editor without texts", "ops": [
       { "op": "countLabel", "template": "# words", "n": 0, "expect": { "result": "" } },
       { "op": "countLabel", "n": 5, "expect": { "result": "" } },
-      { "op": "countLabel", "n": 250, "expect": { "result": "" } }] }
+      { "op": "countLabel", "n": 250, "expect": { "result": "" } }] },
+    { "name": "a kind says the word at its place, in the order of the kinds", "ops": [
+      { "op": "kindLabel", "kinds": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"], "kind": "function", "expect": { "result": "a" } },
+      { "op": "kindLabel", "kinds": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"], "kind": "class", "expect": { "result": "f" } },
+      { "op": "kindLabel", "kinds": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"], "kind": "text", "expect": { "result": "k" } }] },
+    { "name": "an editor without texts has no word for a kind", "ops": [
+      { "op": "kindLabel", "kinds": [], "kind": "keyword", "expect": { "result": "" } }] }
   ]
 }

@@ -9,7 +9,7 @@ import {
   ROOT,
   webGrammars,
 } from '../../../tests/web/core';
-import type { Decoration } from '../../types';
+import type { CompletionKind, Decoration } from '../../types';
 import {
   type CompletionBox,
   CompletionFlags,
@@ -24,7 +24,7 @@ import {
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
-import { countLabel } from '../suggestionStyle';
+import { countLabel, kindLabel } from '../suggestionStyle';
 
 type Json = Record<string, unknown>;
 
@@ -299,7 +299,12 @@ class VectorRunner {
         const counts =
           template === undefined ? [] : Array.from({ length: 100 }, (_, i) => text(i + 1));
         if (own !== undefined) counts[Math.min(n, 100) - 1] = own;
-        this.lastResult = countLabel({ loading: '', empty: '', counts }, n);
+        this.lastResult = countLabel({ loading: '', empty: '', counts, kinds: [] }, n);
+        break;
+      }
+      case 'kindLabel': {
+        const { kinds, kind } = op as { kinds: string[]; kind: CompletionKind };
+        this.lastResult = kindLabel({ loading: '', empty: '', counts: [], kinds }, kind);
         break;
       }
       case 'pageReveal': {

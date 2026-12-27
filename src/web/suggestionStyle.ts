@@ -29,6 +29,11 @@ export function countLabel({ counts }: NativeCompletionLabels, n: number): strin
   });
 }
 
+/** What a screen reader says for a kind, empty for one that says nothing. */
+export function kindLabel({ kinds }: NativeCompletionLabels, kind: CompletionKind): string {
+  return kinds[COMPLETION_KINDS.indexOf(kind)] ?? '';
+}
+
 /** The badge of a kind, and the one of a plain name for a kind the list does not know. */
 export function badgeFor({ badges }: NativePopupColors, kind: CompletionKind): NativeKindBadge {
   const known = badges[COMPLETION_KINDS.indexOf(kind)];
