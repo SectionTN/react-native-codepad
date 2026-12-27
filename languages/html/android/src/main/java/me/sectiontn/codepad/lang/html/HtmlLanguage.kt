@@ -321,6 +321,6 @@ class HtmlLanguage : LanguageProvider {
     private val COMPLETIONS: String = """!doctype
 names	attribute_name	tag_name
 signs	-
-text	text"""
+text	text	raw_text"""
   }
 }
