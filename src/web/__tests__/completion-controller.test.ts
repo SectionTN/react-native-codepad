@@ -203,6 +203,18 @@ suite('CompletionController', () => {
     expect(t.event()).toBeUndefined();
   });
 
+  it('keeps the word in place when a letter comes with a fraction of a pixel', () => {
+    const t = open({}, 'console ');
+    t.type('co');
+    const place = t.event()?.rect;
+    t.view.origin = { x: 40 + 1 / 64, y: 10 - 1 / 64 };
+    t.type('n');
+    expect(t.event()?.rect).toEqual(place);
+    t.view.origin = { x: 41, y: 10 };
+    t.type('s');
+    expect(t.event()?.rect).toMatchObject({ x: 105, y: 10 });
+  });
+
   it('keeps the last place while the line is not drawn', () => {
     const t = open({}, 'console ');
     t.type('co');

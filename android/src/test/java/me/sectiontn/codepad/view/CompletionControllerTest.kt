@@ -152,6 +152,13 @@ class CompletionControllerTest {
     assertEquals(CompletionPlace(104f, 10f, 1f, 20f), t.event()?.place)
     t.type("n")
     assertEquals(CompletionPlace(104f, 10f, 1f, 20f), t.event()?.place)
+    // A letter and a fraction of a pixel come together.
+    t.origin = 40.05f to 9.95f
+    t.type("s")
+    assertEquals(CompletionPlace(104f, 10f, 1f, 20f), t.event()?.place)
+    t.origin = 41f to 10f
+    t.type("o")
+    assertEquals(CompletionPlace(105f, 10f, 1f, 20f), t.event()?.place)
   }
 
   @Test

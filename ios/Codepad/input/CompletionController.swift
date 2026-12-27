@@ -216,8 +216,10 @@ final class CompletionController {
     let same = state.version == sentVersion
     if stale || (same && !state.open) { return }
     guard let listener = host.listener else { return }
-    let now = state.open ? host.place(at: state.start) ?? place : .zero
-    if same && Self.isNear(now, place) { return }
+    let found = state.open ? host.place(at: state.start) ?? place : .zero
+    // The place sent last, so a letter that comes with a fraction of a point does not move the list.
+    let now = Self.isNear(found, place) ? place : found
+    if same && now == place { return }
     sentVersion = state.version
     if !state.open && !told { return }
     told = state.open

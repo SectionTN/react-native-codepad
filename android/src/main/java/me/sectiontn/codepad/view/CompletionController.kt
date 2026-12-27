@@ -214,8 +214,10 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     // In the middle of a batch the offsets belong to the text before it.
     if (stale || (same && !state.open)) return
     val listener = host.listener ?: return
-    val now = if (state.open) host.placeAt(state.start) ?: place else CompletionPlace.NOWHERE
-    if (same && now.isNear(place)) return
+    val found = if (state.open) host.placeAt(state.start) ?: place else CompletionPlace.NOWHERE
+    // The place sent last, so a letter that comes with a fraction of a pixel does not move the list.
+    val now = if (found.isNear(place)) place else found
+    if (same && now == place) return
     sentVersion = state.version
     if (!state.open && !told) return
     told = state.open

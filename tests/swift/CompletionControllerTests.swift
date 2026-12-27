@@ -165,6 +165,18 @@ final class CompletionControllerTests: XCTestCase {
     XCTAssertNotNil(t.event())
   }
 
+  func testTheWordStaysInPlaceWhenALetterComesWithAFractionOfAPoint() {
+    let t = CompletionHarness("console ")
+    t.type("co")
+    XCTAssertEqual(t.event()?.place, start)
+    t.origin = CGPoint(x: 40.05, y: 9.95)
+    t.type("n")
+    XCTAssertEqual(t.event()?.place, start)
+    t.origin = CGPoint(x: 41, y: 10)
+    t.type("s")
+    XCTAssertEqual(t.event()?.place, start.offsetBy(dx: 1, dy: 0))
+  }
+
   func testKeepsTheLastPlaceWhileTheLineIsNotDrawn() {
     let t = CompletionHarness("console ")
     t.type("co")

@@ -149,8 +149,10 @@ export class CompletionController {
     if (!state || (same && !state.open)) return;
     const listener = this.hooks.changed();
     if (!listener) return;
-    const rect = state.open ? (this.hooks.rectAt(state.start) ?? this.rect) : NOWHERE;
-    if (same && still(rect, this.rect)) return;
+    const found = state.open ? (this.hooks.rectAt(state.start) ?? this.rect) : NOWHERE;
+    // The place sent last, so a letter that comes with a fraction of a pixel does not move the list.
+    const rect = still(found, this.rect) ? this.rect : found;
+    if (same && rect === this.rect) return;
     this.sentVersion = state.version;
     if (!state.open && !this.told) return;
     this.told = state.open;
