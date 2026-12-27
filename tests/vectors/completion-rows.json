@@ -1,0 +1,40 @@
+{
+  "area": "completion-rows",
+  "cases": [
+    { "name": "the letters that matched are drawn as runs", "ops": [
+      { "op": "labelRuns", "label": "MAX_RETRIES", "matched": [4, 5, 6], "expect": { "result": "MAX_[RET]RIES" } },
+      { "op": "labelRuns", "label": "console", "matched": [0, 2, 3], "expect": { "result": "[c]o[ns]ole" } },
+      { "op": "labelRuns", "label": "reset", "matched": [], "expect": { "result": "reset" } },
+      { "op": "labelRuns", "label": "", "matched": [], "expect": { "result": "" } }] },
+    { "name": "a run never ends inside a letter made of several characters", "ops": [
+      { "op": "labelRuns", "label": "a\uD83D\uDE00b", "matched": [2], "expect": { "result": "a[\uD83D\uDE00]b" } },
+      { "op": "labelRuns", "label": "\uD83D\uDC69\u200D\uD83D\uDCBBx", "matched": [0], "expect": { "result": "[\uD83D\uDC69\u200D\uD83D\uDCBB]x" } },
+      { "op": "labelRuns", "label": "\uD83D\uDC4D\uD83C\uDFFDx", "matched": [0], "expect": { "result": "[\uD83D\uDC4D\uD83C\uDFFD]x" } },
+      { "op": "labelRuns", "label": "cafe\u0301s", "matched": [3], "expect": { "result": "caf[e\u0301]s" } },
+      { "op": "labelRuns", "label": "\uD83C\uDDF9\uD83C\uDDF3n", "matched": [2], "expect": { "result": "[\uD83C\uDDF9\uD83C\uDDF3]n" } }] },
+    { "name": "a label with half a letter or a mark on its own keeps all of its text", "ops": [
+      { "op": "labelRuns", "label": "\u0301x", "matched": [0], "expect": { "result": "[\u0301]x" } },
+      { "op": "labelRuns", "label": "\uD83D", "matched": [0], "expect": { "result": "[\uD83D]" } },
+      { "op": "labelRuns", "label": "a\u200D", "matched": [1], "expect": { "result": "a[\u200D]" } },
+      { "op": "labelRuns", "label": "a\nb", "matched": [2], "expect": { "result": "a\n[b]" } }] },
+    { "name": "a key keeps one more row in view on both sides of the highlight", "ops": [
+      { "op": "scrollToRow", "at": 0, "row": 6, "from": 5, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 0 } },
+      { "op": "scrollToRow", "at": 0, "row": 7, "from": 6, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 10 } },
+      { "op": "scrollToRow", "at": 60, "row": 5, "from": 6, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 40 } },
+      { "op": "scrollToRow", "at": 0, "row": 15, "from": 7, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 90 } }] },
+    { "name": "a list scrolled away from its highlight comes back with a row before it", "ops": [
+      { "op": "scrollToRow", "at": 200, "row": 6, "from": 5, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 50 } },
+      { "op": "scrollToRow", "at": 0, "row": 20, "from": 21, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 140 } }] },
+    { "name": "at the ends of the list there is no row to keep", "ops": [
+      { "op": "scrollToRow", "at": 10, "row": 0, "from": 1, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 0 } },
+      { "op": "scrollToRow", "at": 210, "row": 29, "from": 28, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 220 } },
+      { "op": "scrollToRow", "at": 0, "row": 29, "from": 0, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 220 } },
+      { "op": "scrollToRow", "at": 220, "row": 0, "from": 29, "rows": 30, "rowHeight": 10, "height": 80, "expect": { "result": 0 } },
+      { "op": "scrollToRow", "at": 0, "row": 2, "from": 1, "rows": 3, "rowHeight": 10, "height": 80, "expect": { "result": 0 } }] },
+    { "name": "with room for two rows the one the highlight moves to counts, with room for one the highlight", "ops": [
+      { "op": "scrollToRow", "at": 0, "row": 5, "from": 4, "rows": 30, "rowHeight": 10, "height": 20, "expect": { "result": 50 } },
+      { "op": "scrollToRow", "at": 40, "row": 3, "from": 4, "rows": 30, "rowHeight": 10, "height": 20, "expect": { "result": 20 } },
+      { "op": "scrollToRow", "at": 0, "row": 5, "from": 4, "rows": 30, "rowHeight": 10, "height": 10, "expect": { "result": 50 } },
+      { "op": "scrollToRow", "at": 50, "row": 3, "from": 4, "rows": 30, "rowHeight": 10, "height": 10, "expect": { "result": 30 } }] }
+  ]
+}

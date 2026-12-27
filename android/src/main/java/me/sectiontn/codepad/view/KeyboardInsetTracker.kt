@@ -4,57 +4,67 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import android.view.WindowManager
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** Listens to the window's IME insets on behalf of one view and reports the keyboard's top in window pixels. */
-internal class KeyboardInsetTracker(private val view: View, private val apply: (keyboardTop: Int) -> Unit) {
-  // The window applies the end state before an IME animation's first frame. Skipping it lets a page ride the frames.
-  private var animating = false
+/** What the system bars and a cutout take from the view's window, also where a parent took it already. */
+internal fun View.windowBars(): Insets =
+  ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()) ?: Insets.NONE
 
-  // Progress frames arrive on every view with a callback; androidx emulates them below API 30.
+/** Listens to the window's IME insets on behalf of one view and reports the keyboard's top in window pixels. */
+internal class KeyboardInsetTracker(private val view: View, apply: (keyboardTop: Int, keyboard: Keyboard) -> Unit) : KeyboardWatch.Window {
+  private val watch = KeyboardWatch(this, apply)
+
+  // Progress frames arrive on every view with a callback, androidx emulates them below API 30.
   private val callback = object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
     override fun onPrepare(animation: WindowInsetsAnimationCompat) {
-      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) animating = true
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) watch.starts()
     }
 
     override fun onProgress(insets: WindowInsetsCompat, running: List<WindowInsetsAnimationCompat>): WindowInsetsCompat {
-      if (running.any { it.typeMask and WindowInsetsCompat.Type.ime() != 0 }) update(insets)
+      if (running.any { it.typeMask and WindowInsetsCompat.Type.ime() != 0 }) watch.moves(ime(insets))
       return insets
     }
 
     override fun onEnd(animation: WindowInsetsAnimationCompat) {
-      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) animating = false
-      ViewCompat.getRootWindowInsets(view)?.let(::update)
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) watch.ends() else watch.look()
     }
   }
 
   fun start() {
     ViewCompat.setWindowInsetsAnimationCallback(view, callback)
     ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
-      if (!animating) update(insets)
+      watch.insets(ime(insets))
       insets
     }
-    ViewCompat.getRootWindowInsets(view)?.let(::update)
+    watch.look()
   }
+
+  /** For a window that is not edge to edge: its content root takes the insets, and the listeners hear nothing. */
+  fun check() = watch.check()
 
   fun stop() {
     ViewCompat.setWindowInsetsAnimationCallback(view, null)
     ViewCompat.setOnApplyWindowInsetsListener(view, null)
-    apply(Int.MAX_VALUE)
+    watch.stop()
   }
 
-  private fun update(insets: WindowInsetsCompat) {
-    val mode = activity(view.context)?.window?.attributes?.softInputMode ?: 0
-    if (!KeyboardInset.applies(mode)) {
-      apply(Int.MAX_VALUE)
-      return
-    }
-    val root = view.rootView ?: return
-    val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-    apply(KeyboardInset.keyboardTop(root.height, ime))
+  override val height: Int get() = view.rootView.height
+
+  override fun keyboard(): Keyboard {
+    val insets = ViewCompat.getRootWindowInsets(view) ?: return Keyboard()
+    val ime = ime(insets)
+    return Keyboard(ime, ime, insets.isVisible(WindowInsetsCompat.Type.ime()), pans = !KeyboardInset.applies(softInputMode()))
   }
+
+  private fun ime(insets: WindowInsetsCompat): Int = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+
+  // Of the view's own window, which is a dialog's inside a React Native Modal.
+  private fun softInputMode(): Int = (view.rootView.layoutParams as? WindowManager.LayoutParams)?.softInputMode
+    ?: activity(view.context)?.window?.attributes?.softInputMode ?: 0
 
   private fun activity(context: Context): Activity? {
     var c: Context? = context

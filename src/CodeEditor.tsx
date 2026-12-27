@@ -6,7 +6,7 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import type { HostInstance } from 'react-native';
+import { type HostInstance, Platform } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
 import { popupColors, type StyledTheme } from './completionStyle';
 import {
@@ -245,7 +245,10 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
 
   const listener = listenerOf(onCompletionsChange);
   // Compared by content, so inline options and an inline count do not send the prop at each render.
-  const completionsKey = JSON.stringify(completionOptions(completions, listener !== undefined));
+  const platform = Platform.OS === 'android' ? 'android' : 'ios';
+  const completionsKey = JSON.stringify(
+    completionOptions(completions, listener !== undefined, platform),
+  );
   const nativeCompletions = useMemo<NativeCompletionOptions>(
     () => JSON.parse(completionsKey),
     [completionsKey],

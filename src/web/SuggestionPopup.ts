@@ -5,7 +5,13 @@ import { div, put } from './dom';
 import type { Box } from './input/PointerHost';
 import { type SuggestionFrame, SuggestionPanel } from './SuggestionPanel';
 import { lessMotion, Motion } from './suggestionMotion';
-import { labelWidth, type SuggestionStyle, smallWidth, toPixels } from './suggestionStyle';
+import {
+  labelWidth,
+  type SuggestionStyle,
+  scrollToRow,
+  smallWidth,
+  toPixels,
+} from './suggestionStyle';
 
 // The word a list belongs to in client coordinates: its left edge, and all the rows it is on. line: what draws it.
 export type WordBox = { left: number; top: number; bottom: number; line: HTMLElement };
@@ -114,7 +120,14 @@ export class SuggestionPopup extends SuggestionPanel {
     if (frame.changed || lower) {
       let at = frame.fresh ? 0 : this.at;
       if ((frame.follow || lower) && frame.selected >= 0)
-        at = this.showing(at, frame.selected, box.height);
+        at = scrollToRow(
+          at,
+          frame.selected,
+          frame.fresh ? 0 : this.highlighted,
+          rows,
+          rowHeight,
+          box.height,
+        );
       this.scrollTo(Math.max(0, Math.min(at, end)));
     }
     this.draw(
@@ -134,19 +147,6 @@ export class SuggestionPopup extends SuggestionPanel {
     this.light(frame, this.at !== before);
     if (this.enters) this.enter(word.left - left + BORDER, below ? 0 : box.height + BORDER * 2);
     return true;
-  }
-
-  // The scroll nearest to at that shows a row with one more on each side, so that the one that fades is another.
-  private showing(at: number, index: number, height: number): number {
-    const { rowHeight } = this.style as SuggestionStyle;
-    const more = height >= rowHeight * 2 ? rowHeight : 0;
-    const row = index * rowHeight;
-    const highest = Math.max(0, row - more);
-    const lowest = row + rowHeight + more - height;
-    // Where both do not fit, the side the highlight moves to counts.
-    return index >= this.highlighted
-      ? Math.max(Math.min(at, highest), lowest)
-      : Math.min(Math.max(at, lowest), highest);
   }
 
   // Fades out as it stands, then calls done.

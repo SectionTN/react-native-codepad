@@ -30,9 +30,10 @@ const DISPLAYS: readonly unknown[] = ['auto', 'popup', 'strip', 'none'];
 // Until the editor draws a list, one that says nothing is for the app to draw.
 const DEFAULT_DISPLAY = 'none';
 // The values of display with which the editor draws the list itself, by platform.
-const DRAWN: Record<'web' | 'native', readonly CompletionDisplay[]> = {
+const DRAWN: Record<'web' | 'android' | 'ios', readonly CompletionDisplay[]> = {
   web: ['auto', 'popup', 'strip'],
-  native: [],
+  android: ['auto', 'popup', 'strip'],
+  ios: [],
 };
 // The most suggestions with a text of their own.
 export const COUNTED = 100;
@@ -131,7 +132,7 @@ function kindsOf(kinds: CompletionLabels['kinds']): string[] {
 export function completionOptions(
   prop: boolean | StyledCompletionOptions | undefined,
   listens: boolean,
-  platform: keyof typeof DRAWN = 'native',
+  platform: keyof typeof DRAWN = 'ios',
 ): NativeCompletionOptions {
   const asked = prop === true || (typeof prop === 'object' && prop !== null);
   const options = typeof prop === 'object' && prop !== null ? prop : {};

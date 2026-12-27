@@ -24,6 +24,8 @@ internal class CompletionHarness(text: String = "", config: CompletionConfig = C
     private set
 
   var listens = true
+  /** A list that opens now is drawn as a strip. */
+  var asStrip = false
   /** Where the view draws offset 0, null for a line it does not draw. */
   var origin: Pair<Float, Float>? = 40f to 10f
   var placesRead = 0
@@ -69,6 +71,8 @@ internal class CompletionHarness(text: String = "", config: CompletionConfig = C
   override fun dropRequest() {
     requests.add(null)
   }
+
+  override fun strip(): Boolean = asStrip
 
   override fun placeAt(offset: Int): CompletionPlace? {
     placesRead++

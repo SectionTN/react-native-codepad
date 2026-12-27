@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.text.TextPaint
 import android.util.Log
 import android.util.TypedValue
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -26,6 +27,8 @@ import android.widget.Magnifier
 import me.sectiontn.codepad.core.Change
 import me.sectiontn.codepad.core.ChangeOrigin
 import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionDisplay
+import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.CompletionKeyResult
 import me.sectiontn.codepad.core.CompletionRequest
 import me.sectiontn.codepad.core.Decoration
@@ -161,13 +164,16 @@ class CodeEditorView(context: Context) : View(context) {
   private val completionHost = CompletionHost()
   private var completions = CompletionController(core, completionHost)
   private var completionConfig = CompletionConfig()
+
+  // Null while the editor draws no list.
+  private var suggestionOverlay: SuggestionOverlay? = null
   private val composedText = ComposedText { bridge.converts() }
 
   // The keyboard app sends the key being dispatched, whatever device it names.
   private var keyFromKeyboard = false
 
-  // The open list took Escape, until the key comes up.
-  private var escapeTaken = false
+  // The open list took Escape or Back, until the key comes up.
+  private var closeKeyTaken = false
   private var watchingScroll = false
   private var listScrolled = false
 
@@ -273,6 +279,26 @@ class CodeEditorView(context: Context) : View(context) {
   private var avoidsKeyboard = false
   private var keyboardInset = 0
   private var keyboardTop = Int.MAX_VALUE
+  private var keyboard = Keyboard()
+
+  // What a strip that any letter can bring takes over the keyboard, so that a letter scrolls nothing.
+  private var stripRoom = 0
+  private val roomHold = RoomHold(object : RoomHold.Host {
+    override fun post(delayMillis: Long, task: Runnable) {
+      mainHandler.postDelayed(task, delayMillis)
+    }
+
+    override fun cancel(task: Runnable) = mainHandler.removeCallbacks(task)
+
+    override fun released() = updateStripRoom()
+  })
+  private var watchingWindow = false
+
+  // A window that makes room for the keyboard by itself keeps its insets, so only its layout tells of them.
+  private val onWindowLayout = ViewTreeObserver.OnGlobalLayoutListener {
+    keyboardTracker?.check()
+    if (stripRoom > 0) updateKeyboardInset()
+  }
   private val windowSpot = IntArray(2)
   // Page mode under avoidKeyboard: a reveal due before the next draw, the room at the last check, a reveal left short.
   private var pageRevealPending = false
@@ -379,6 +405,8 @@ class CodeEditorView(context: Context) : View(context) {
     applyFont(typeface ?: Typeface.MONOSPACE, sizeDp)
     // A line height alone changes no width and no wrapped row.
     relayout(keepsSizes = paint.typeface == oldTypeface && paint.textSize == oldSize)
+    // The chips of a strip are as high as the font needs.
+    if (suggestionOverlay != null) updateStripRoom()
   }
 
   fun setLineNumbers(enabled: Boolean) {
@@ -424,13 +452,28 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private fun configureCompletions() {
-    completions.configure(completionConfig.copy(enabled = completionConfig.enabled && !isReadOnly))
+    val enabled = completionConfig.enabled && !isReadOnly
+    drawList(enabled && completionConfig.display != CompletionDisplay.App)
+    completions.configure(completionConfig.copy(enabled = enabled))
     watchScroll()
   }
+
+  private fun drawList(on: Boolean) {
+    if (on != (suggestionOverlay != null)) {
+      suggestionOverlay?.stop()
+      suggestionOverlay = if (on) SuggestionOverlay(this, completions, OverlayHost()) else null
+      followKeyboard()
+    }
+    updateStripRoom()
+  }
+
+  /** The list in the root of the window while the editor draws one. Read by the instrumented tests. */
+  val suggestionList: View? get() = suggestionOverlay?.view
 
   /** Opens the list at the caret. The editor takes the focus, since a list gets its keys there, but shows no keyboard. */
   fun showCompletions() {
     if (!completions.enabled) return
+    checkKeyboard()
     focusKeepingPage()
     // A list at a caret that no row shows would have no place.
     revealPending = true
@@ -444,11 +487,13 @@ class CodeEditorView(context: Context) : View(context) {
   fun selectCompletion(index: Int) = completions.select(index)
 
   /** Takes a row of the list the app was sent last, -1 for the highlighted one. False when nothing was accepted. */
-  fun acceptCompletion(index: Int): Boolean {
+  fun acceptCompletion(index: Int): Boolean = acceptItem { first -> completions.accept(index, first) }
+
+  private fun acceptItem(accept: (first: () -> Unit) -> Boolean): Boolean {
     var accepted = false
     var composed = false
     inputWork(typed = false) {
-      accepted = completions.accept(index) {
+      accepted = accept {
         composed = ime.composing != null
         ime.finishComposingText()
       }
@@ -530,20 +575,43 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   /** The keyboard's top in window pixels from KeyboardInsetTracker, Int.MAX_VALUE with none. Tests inject one here. */
-  fun applyKeyboardTop(px: Int) {
+  fun applyKeyboardTop(px: Int, seen: Keyboard = keyboard) {
+    val before = keyboard
     val moved = px != keyboardTop
+    keyboard = seen
     keyboardTop = px
+    updateStripRoom()
     updateKeyboardInset()
     // The tracker repeats an unchanged top on every insets pass, which must not undo a scroll by hand.
-    if (moved) pageChanged()
+    if (moved && avoidsKeyboard) pageChanged()
+    if (seen != before) suggestionOverlay?.keyboardChanged(before)
   }
 
-  // A scrolling editor takes its overlap with the keyboard's top raised by keyboardOffset as a bottom inset.
+  private fun updateStripRoom() {
+    if (roomHold.holds) return
+    val room = if (isFocused && avoidsKeyboard) suggestionOverlay?.room() ?: 0 else 0
+    if (room == stripRoom) return
+    stripRoom = room
+    updateKeyboardInset()
+    pageChanged()
+  }
+
+  // The lowest window y for the caret's row in both modes, over the keyboard, keyboardOffset and the strip.
+  private fun caretLimit(): Int {
+    val floor = if (stripRoom == 0) 0 else rootView.height - maxOf(keyboard.now, windowBars().bottom)
+    return KeyboardInset.caretLimit(keyboardTop, keyboardOffset, stripRoom, floor)
+  }
+
+  // A scrolling editor takes its overlap with what the caret has to stay over as a bottom inset.
   private fun updateKeyboardInset() {
     var inset = 0
-    if (isScrollEnabled && keyboardTop != Int.MAX_VALUE) {
+    if (isScrollEnabled && avoidsKeyboard) {
       getLocationInWindow(windowSpot)
-      inset = KeyboardInset.overlap(windowSpot[1] + height, keyboardTop - keyboardOffset)
+      val end = windowSpot[1] + height
+      val seen = rootView.height - keyboard.now
+      // adjustPan brings the end of an editor that fits onto the keyboard. It leaves a taller one where it is.
+      val panned = keyboard.pans && height <= seen - windowBars().top
+      inset = KeyboardInset.overlap(if (panned) minOf(end, seen) else end, caretLimit())
     }
     if (inset == keyboardInset) return
     keyboardInset = inset
@@ -570,14 +638,14 @@ class CodeEditorView(context: Context) : View(context) {
     getLocationInWindow(windowSpot)
     val rowTop = windowSpot[1] + viewport.lineTop(line) + entry.layout.rowOf(head - core.document.lineStart(line)) * m.rowHeight
     page.getLocationInWindow(windowSpot)
+    val limit = caretLimit()
     // The scroller clamps its own scrollBy, so a direction it can move in is open-ended here.
     val delta = CoreNative.pageRevealDelta(
-      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, keyboardTop, keyboardOffset,
+      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, limit, 0,
       if (page.canScrollVertically(-1)) Int.MAX_VALUE else 0, if (page.canScrollVertically(1)) Int.MAX_VALUE else 0,
     )
     val wanted = CoreNative.pageRevealDelta(
-      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, keyboardTop, keyboardOffset,
-      Int.MAX_VALUE, Int.MAX_VALUE,
+      rowTop, rowTop + m.rowHeight, windowSpot[1], windowSpot[1] + page.height, limit, 0, Int.MAX_VALUE, Int.MAX_VALUE,
     )
     val before = page.scrollY
     if (delta != 0) page.scrollBy(0, delta)
@@ -634,8 +702,8 @@ class CodeEditorView(context: Context) : View(context) {
     page.getLocationInWindow(windowSpot)
     val above = scrollAbove(page)
     val top = windowSpot[1] + above
-    val limit = if (keyboardTop == Int.MAX_VALUE) Long.MAX_VALUE / 4 else (keyboardTop - keyboardOffset).toLong()
-    return PageRoom(page, top, top + page.height, limit, above)
+    val limit = caretLimit()
+    return PageRoom(page, top, top + page.height, if (limit == Int.MAX_VALUE) Long.MAX_VALUE / 4 else limit.toLong(), above)
   }
 
   // Less room than the last check, both at the current scroll, reveals: scrolling never does, more room only retries.
@@ -698,11 +766,13 @@ class CodeEditorView(context: Context) : View(context) {
   /** Follows the window's IME insets while attached; off by default. */
   fun setAvoidKeyboard(on: Boolean) {
     avoidsKeyboard = on
-    if (on && isAttachedToWindow) startKeyboardTracker() else stopKeyboardTracker()
+    followKeyboard()
+    updateStripRoom()
+    updateKeyboardInset()
     watchPage()
   }
 
-  val isAvoidingKeyboard: Boolean get() = keyboardTracker != null
+  val isAvoidingKeyboard: Boolean get() = avoidsKeyboard && keyboardTracker != null
 
   /** While the keyboard is up, its top counts this much higher, for a toolbar riding the keyboard. */
   fun setKeyboardOffset(value: Float) {
@@ -711,6 +781,7 @@ class CodeEditorView(context: Context) : View(context) {
     keyboardOffset = px
     updateKeyboardInset()
     pageChanged()
+    suggestionOverlay?.wake()
   }
 
   private fun applyInsets() {
@@ -720,6 +791,23 @@ class CodeEditorView(context: Context) : View(context) {
       else -> invalidate()
     }
     if (isFocused) revealPending = true
+  }
+
+  // A drawn list stands on the keyboard, also in an editor that does not avoid it.
+  private fun followKeyboard() {
+    if (isAttachedToWindow && (avoidsKeyboard || suggestionOverlay != null)) startKeyboardTracker() else stopKeyboardTracker()
+    val on = isAttachedToWindow && suggestionOverlay != null
+    if (on != watchingWindow) watchWindow(on)
+  }
+
+  private fun watchWindow(on: Boolean) {
+    watchingWindow = on
+    if (on) viewTreeObserver.addOnGlobalLayoutListener(onWindowLayout) else viewTreeObserver.removeOnGlobalLayoutListener(onWindowLayout)
+  }
+
+  // Before a list can open, which is a strip or a popup by the keyboard there is.
+  private fun checkKeyboard() {
+    if (suggestionOverlay != null) keyboardTracker?.check()
   }
 
   private fun startKeyboardTracker() {
@@ -845,6 +933,8 @@ class CodeEditorView(context: Context) : View(context) {
     brackets = BracketHighlight(core).also { it.enabled = brackets.enabled }
     search?.close()
     search = null
+    suggestionOverlay?.stop()
+    suggestionOverlay = null
     completions.close()
     completions = CompletionController(core, completionHost)
   }
@@ -1134,6 +1224,8 @@ class CodeEditorView(context: Context) : View(context) {
 
   /** Runs a key handler or keyboard call, syncs the suggestion list after it and adds its time to the next paint line. */
   internal fun <T> inputWork(typed: Boolean = true, block: () -> T): T {
+    roomHold.typed()
+    checkKeyboard()
     val started = SystemClock.uptimeMillis()
     val list = completions
     list.beginInput()
@@ -1272,13 +1364,87 @@ class CodeEditorView(context: Context) : View(context) {
       onCompletionRequestListener?.invoke(null, "")
     }
 
+    override fun strip(): Boolean = suggestionOverlay?.stripStands ?: false
+
     override fun placeAt(offset: Int): CompletionPlace? {
       val line = docLineAt(offset)
       val rect = painter.caretRect(rowMetrics(), line, offset - docLineStart(line)) ?: return null
       return CompletionPlace(rect.left / density, rect.top / density, rect.width() / density, rect.height() / density)
     }
 
-    override fun changed() = invalidate()
+    override fun changed() {
+      invalidate()
+      suggestionOverlay?.wake()
+    }
+  }
+
+  private inner class OverlayHost : SuggestionOverlay.Host {
+    override val config: CompletionConfig get() = completionConfig
+
+    override val colors: PopupColors? get() = theme.popup
+
+    override val typeface: Typeface get() = paint.typeface
+
+    override val fontSize: Float get() = paint.textSize / density
+
+    override val keyboard: Keyboard get() = this@CodeEditorView.keyboard
+
+    override val keyboardOffset: Int get() = this@CodeEditorView.keyboardOffset
+
+    override fun settle(): Boolean {
+      completions.flush()
+      if (!completions.settled) return false
+      if (!completions.open) return true
+      // A fling moves its view inside the draw, so it takes its step now. The draw finds it at the same place.
+      var p: View? = this@CodeEditorView
+      while (p != null) {
+        if (p === this@CodeEditorView || p.canScrollVertically(1) || p.canScrollVertically(-1) || p.canScrollHorizontally(1) || p.canScrollHorizontally(-1)) {
+          p.computeScroll()
+        }
+        p = p.parent as? View
+      }
+      if (watchingPage && (revealPending || pageRevealPending)) {
+        pageRevealPending = false
+        revealInPage()
+      }
+      if (revealPending) {
+        revealPending = false
+        revealCaret()
+      }
+      layoutVisibleLines()
+      return true
+    }
+
+    override fun wordInView(): Boolean = caretInView()
+
+    override fun wordBox(start: Int, end: Int, out: RectF) {
+      val m = rowMetrics()
+      val line = docLineAt(start)
+      val layout = (cache[line] ?: layoutLine(line)).layout
+      val from = start - docLineStart(line)
+      val to = end - docLineStart(line)
+      val first = layout.rowOf(from)
+      // The end of a word can be the start of the next row.
+      val last = if (to > from) layout.rowOf(to - 1) else first
+      // In right-to-left text the word starts at its right edge.
+      val left = if (layout.rowOf(to) == first) minOf(layout.caretX(from), layout.caretX(to)) else layout.caretX(from)
+      val top = viewport.lineTop(line).toFloat()
+      out.set(viewport.viewX(left), top + first * m.rowHeight, viewport.viewX(left), top + (last + 1) * m.rowHeight)
+      toRoot(out)
+    }
+
+    override fun accept(id: Int): Boolean = acceptItem { first -> completions.acceptId(id, first) }
+  }
+
+  // From the editor to the root of its window, through the scroll and the transform of everything between them.
+  private fun toRoot(box: RectF) {
+    var view: View = this
+    while (true) {
+      val parent = view.parent as? View ?: return
+      view.matrix.mapRect(box)
+      box.offset((view.left - parent.scrollX).toFloat(), (view.top - parent.scrollY).toFloat())
+      view = parent
+    }
   }
 
   private inner class MenuHost : EditMenu.Host {
@@ -1419,6 +1585,8 @@ class CodeEditorView(context: Context) : View(context) {
     }
     // In page mode a resize leaves the page alone unless it gives a short reveal its room or moved the text.
     if (oldh != 0 && isFocused && (!watchingPage || pageStillShort() || moved)) revealPending = true
+    // React Native lays a view out alone, and no layout of the window follows.
+    if (stripRoom > 0) updateKeyboardInset()
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1426,6 +1594,8 @@ class CodeEditorView(context: Context) : View(context) {
     touchY = event.y
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        if (suggestionOverlay != null) roomHold.down()
+        completions.pointerDown(event.isFromSource(InputDevice.SOURCE_MOUSE))
         velocity?.recycle()
         velocity = VelocityTracker.obtain().also { it.addMovement(event) }
         if (!scroller.isFinished) scroller.abort()
@@ -1447,11 +1617,13 @@ class CodeEditorView(context: Context) : View(context) {
         }
         velocity = null
         gestures.up(event.x, event.y, event.eventTime, vx, vy)
+        roomHold.up(finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && !event.isFromSource(InputDevice.SOURCE_MOUSE))
       }
       MotionEvent.ACTION_CANCEL -> {
         velocity?.recycle()
         velocity = null
         gestures.cancel()
+        roomHold.up(finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && !event.isFromSource(InputDevice.SOURCE_MOUSE))
       }
       else -> return super.onTouchEvent(event)
     }
@@ -1488,16 +1660,21 @@ class CodeEditorView(context: Context) : View(context) {
       } else if (handlesKey(keyCode, event)) {
         completions.keyDown(keyCode, fromScreen(event))
       }
-      if (keyCode == KeyEvent.KEYCODE_ESCAPE && takesEscape(event)) return true
+      if ((keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BACK) && takesCloseKey(event)) return true
     }
     return super.onKeyPreIme(keyCode, event)
   }
 
-  // Taken before the views get it, since the dialog of a React Native Modal closes when Escape comes up.
-  private fun takesEscape(event: KeyEvent): Boolean {
-    if (event.action == KeyEvent.ACTION_UP) return escapeTaken.also { escapeTaken = false }
-    if (event.repeatCount == 0) escapeTaken = listKey(event.keyCode, event)
-    return escapeTaken
+  // Taken before the views get it, since the dialog of a React Native Modal closes when Escape or Back comes up.
+  private fun takesCloseKey(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_UP) return closeKeyTaken.also { closeKeyTaken = false }
+    if (event.repeatCount > 0) return closeKeyTaken
+    closeKeyTaken = if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+      suggestionOverlay?.takesBack == true && completions.key(CompletionKey.Escape) == CompletionKeyResult.Handled
+    } else {
+      listKey(event.keyCode, event)
+    }
+    return closeKeyTaken
   }
 
   private fun fromScreen(event: KeyEvent): Boolean = keyFromKeyboard || KeyCommands.fromScreen(event.deviceId, event.flags)
@@ -1506,9 +1683,13 @@ class CodeEditorView(context: Context) : View(context) {
   private fun listKey(keyCode: Int, event: KeyEvent): Boolean {
     if (!completions.open) return false
     val key = KeyCommands.completionKey(keyCode, event.metaState) ?: return false
-    return when (completions.key(key)) {
+    roomHold.typed()
+    return when (completions.key(key, suggestionOverlay?.pageRows ?: 0)) {
       CompletionKeyResult.Pass -> false
-      CompletionKeyResult.Handled -> true
+      CompletionKeyResult.Handled -> {
+        suggestionOverlay?.keyMoves()
+        true
+      }
       CompletionKeyResult.Accept -> acceptCompletion(-1)
     }
   }
@@ -1606,6 +1787,7 @@ class CodeEditorView(context: Context) : View(context) {
     super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     focused = gainFocus
     watchPage()
+    if (suggestionOverlay != null) updateStripRoom()
     if (gainFocus) {
       // The keyboard may already be up for another field, so its top never changes: show the caret now, as iOS does.
       revealPending = true
@@ -1620,19 +1802,28 @@ class CodeEditorView(context: Context) : View(context) {
     onFocusListener?.invoke(gainFocus)
   }
 
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (!hasWindowFocus && suggestionOverlay != null) completions.hide()
+  }
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     if (dropped) return
     engine()
-    if (avoidsKeyboard) startKeyboardTracker()
+    followKeyboard()
     watchPage()
     watchScroll()
+    suggestionOverlay?.wake()
     if (autoFocusPending) runAutoFocus()
   }
 
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
     stopKeyboardTracker()
+    if (watchingWindow) watchWindow(false)
+    suggestionOverlay?.stop()
+    roomHold.clear()
     if (watchingPage) {
       watchingPage = false
       viewTreeObserver.removeOnGlobalLayoutListener(onPageLayout)
@@ -1671,6 +1862,8 @@ class CodeEditorView(context: Context) : View(context) {
   fun close() {
     dropped = true
     mainHandler.removeCallbacks(leaveList)
+    suggestionOverlay?.stop()
+    suggestionOverlay = null
     completions.close()
     if (!isAttachedToWindow) release()
   }
