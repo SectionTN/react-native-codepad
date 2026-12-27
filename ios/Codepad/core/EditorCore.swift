@@ -21,6 +21,7 @@ final class EditorCore: @unchecked Sendable {
   let history: UndoManager
   let decorations: DecorationSet
   let completions: Completions
+  let snippets: Snippets
 
   var settings = EditorSettings() {
     didSet { pushSettings() }
@@ -29,8 +30,8 @@ final class EditorCore: @unchecked Sendable {
   var onChange: ((Change, ChangeOrigin) -> Void)?
   var onSelectionChange: ((Selection) -> Void)?
 
-  // The change the last edit reported, so the edit methods can return it.
-  private var lastChange: Change?
+  // The first change the edit in progress reported, so it can return it. An edit from a listener gets its own.
+  private var firstChange: Change?
 
   init(_ initialText: String = "", clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
     let host = Host(clock: clock)
@@ -44,12 +45,13 @@ final class EditorCore: @unchecked Sendable {
     }
     callbacks.on_selection = { ctx, anchor, head in
       let core = Unmanaged<Host>.fromOpaque(ctx!).takeUnretainedValue().core
-      core?.onSelectionChange?(Selection(anchor: Int(anchor), head: Int(head)))
+      core?.selected(Selection(anchor: Int(anchor), head: Int(head)))
     }
     document = Document(initialText, host: callbacks, context: host)
     history = UndoManager(document)
     decorations = DecorationSet(document)
     completions = Completions(document)
+    snippets = Snippets(document)
     host.core = self
     pushSettings()
   }
@@ -78,14 +80,16 @@ final class EditorCore: @unchecked Sendable {
   /// `caretAfter` puts a collapsed caret after the inserted text instead of mapping the selection.
   @discardableResult
   func applyChange(_ start: Int, _ end: Int, _ text: String, origin: ChangeOrigin, typing: Bool, caretAfter: Bool) -> Change {
-    lastChange = nil
+    let outer = firstChange
+    firstChange = nil
+    defer { firstChange = outer }
     let units = Array(text.utf16)
     units.withUnsafeBufferPointer {
       cp_editor_replace(
         document.handle, Document.unsigned(start), Document.unsigned(end), $0.baseAddress, UInt32($0.count),
         EditorCore.code(origin), typing ? 1 : 0, caretAfter ? 1 : 0)
     }
-    return lastChange!
+    return firstChange!
   }
 
   func insertText(_ text: String, origin: ChangeOrigin = .api) {
@@ -265,8 +269,15 @@ final class EditorCore: @unchecked Sendable {
       removed: EditorCore.string(removed, Int(c.removed_len)),
       inserted: EditorCore.string(inserted, Int(c.inserted_len)),
       revision: Int(c.revision))
-    lastChange = change
+    if firstChange == nil { firstChange = change }
     onChange?(change, EditorCore.origin(origin))
+  }
+
+  // It comes before the change of the edit in progress, so what a listener edits here must not pass for that change.
+  private func selected(_ selection: Selection) {
+    let own = firstChange
+    defer { firstChange = own }
+    onSelectionChange?(selection)
   }
 
   private static func string(_ units: UnsafePointer<UInt16>?, _ count: Int) -> String {

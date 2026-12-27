@@ -21,6 +21,7 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
   val undo = UndoManager(this)
   val decorations = DecorationSet(this)
   val completions = Completions(this)
+  val snippets = Snippets(this)
 
   var settings = EditorSettings()
     set(value) {
@@ -123,6 +124,12 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
   fun setDecorations(items: List<Decoration>, revision: Int): Boolean = decorations.replace(items, revision)
 
   internal fun acceptCompletion(id: Int): Boolean = mutate { CoreNative.completionAccept(it, id) }
+
+  internal fun endGroup() = mutate { CoreNative.editorEndGroup(it) }
+
+  internal fun moveSnippet(forward: Boolean): Boolean = mutate { CoreNative.snippetMove(it, forward) }
+
+  internal fun endSnippet() = mutate { CoreNative.snippetEnd(it) }
 
   /** One code point at a time, through auto close and auto indent. */
   fun typeText(text: String) = mutate { CoreNative.editorType(it, text) }

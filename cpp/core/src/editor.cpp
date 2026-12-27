@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "autoclose.hpp"
@@ -123,7 +124,13 @@ void Editor::forward(const Document::Pending &p) {
 }
 
 void Editor::move_selection(Selection next, bool from_edit) {
-  if (next != selection()) store(next);
+  bool by_hand = !from_edit && snippets.active();
+  if (by_hand) next = snippets.leave(next);
+  // A listener can have made the text shorter since next was found.
+  next = clamped(next);
+  bool moved = next != selection();
+  if (moved) store(next);
+  if (by_hand) snippets.selected(next, moved);
   if (next == reported_) return;
   if (!from_edit) undo_.selection_dirty = true;
   reported_ = next;
@@ -133,6 +140,12 @@ void Editor::move_selection(Selection next, bool from_edit) {
 Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, int32_t origin, bool typing,
                        bool caret_after) {
   Selection before = selection();
+  std::shared_ptr<const SnippetState> stops;
+  if (snippets.active()) stops = snippets.saved();
+  const snippet::Read *read = std::exchange(read_, nullptr);
+  bool recorded = origin == CP_ORIGIN_INPUT || origin == CP_ORIGIN_API;
+  EditBy made_by = origin == CP_ORIGIN_INPUT ? EditBy::kKeyboard : recorded ? EditBy::kApp : EditBy::kUnrecorded;
+  EditBy by = std::exchange(by_, std::nullopt).value_or(made_by);
   Document::Pending p = doc.prepare(start, end, text);
   Selection after = caret_after ? Selection::caret(static_cast<int32_t>(p.change.new_end())) : mapped(before, p.change);
   {
@@ -143,24 +156,72 @@ Change Editor::replace(uint32_t start, uint32_t end, std::u16string_view text, i
   forward(p);
   decorations.edited(p.change, doc);
   completion.edited(p.change, origin, before);
+  if (snippets.active()) snippets.edited(p.change, by);
+  if (read != nullptr) after = snippets.begin(static_cast<int32_t>(p.change.start), *read);
   if (layout_) {
     layout_->edited(p.change, doc, decorations.items());
     layout_->set_newline_typed(origin == CP_ORIGIN_INPUT && p.change.inserted.find(u'\n') != std::u16string::npos);
   }
   move_selection(after, true);
-  if (origin == CP_ORIGIN_INPUT || origin == CP_ORIGIN_API) {
+  if (recorded) {
     if (joins_last_) {
       undo_.join_last(p.change, after);
     } else {
-      undo_.record(p.change, before, after, typing);
+      undo_.record(p.change, before, after, typing, stops ? &stops : nullptr);
     }
     sync_history();
   }
+  copy_origin_ = origin;
   notify(p.change, origin);
+  if (snippets.active()) follow_copies();
   return std::move(p.change);
 }
 
-void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, int32_t origin) {
+void Editor::write_copy(uint32_t start, uint32_t end, std::u16string_view text, CopyAt place) {
+  Selection before = selection();
+  Document::Pending p = doc.prepare(start, end, text);
+  auto by = static_cast<int32_t>(p.change.delta());
+  // The place decides where the caret touches the copy. A listener can have put it anywhere else.
+  auto map = [&](int32_t offset) {
+    if (place == CopyAt::kAhead && offset >= static_cast<int32_t>(p.change.end())) return offset + by;
+    if (place == CopyAt::kBehind && offset <= static_cast<int32_t>(p.change.start)) return offset;
+    return map_offset(offset, p.change);
+  };
+  Selection after{map(before.anchor), map(before.head)};
+  if (place == CopyAt::kAhead) ahead_ += by;
+  {
+    std::unique_lock lock(doc.mutex());
+    doc.commit(p);
+    store(after);
+  }
+  forward(p);
+  decorations.edited(p.change, doc);
+  completion.edited(p.change, CP_ORIGIN_API, before);
+  snippets.wrote(p.change);
+  if (layout_) layout_->edited(p.change, doc, decorations.items());
+  undo_.join_copy(p.change, after);
+  if (after != before) move_selection(after, true);
+  notify(p.change, copy_origin_);
+}
+
+void Editor::follow_copies() {
+  if (steps_ == 0 && snippets.active()) snippets.follow();
+}
+
+void Editor::begin_step(Selection before) {
+  steps_++;
+  undo_.begin_group(before, snippets.saved());
+}
+
+void Editor::end_step() {
+  steps_--;
+  follow_copies();
+  undo_.end_group(selection());
+  sync_history();
+}
+
+void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, int32_t origin,
+                    const std::shared_ptr<const SnippetState> *landing) {
   Selection before = selection();
   Document::Pending p = doc.prepare(start, end, text);
   {
@@ -171,6 +232,11 @@ void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, in
   forward(p);
   decorations.edited(p.change, doc);
   completion.edited(p.change, origin, before);
+  if (landing != nullptr) {
+    snippets.restore(landing->get());
+  } else if (snippets.active()) {
+    snippets.edited(p.change, EditBy::kHistory);
+  }
   completion.replaced();
   replaced_++;
   if (layout_) {
@@ -181,10 +247,12 @@ void Editor::replay(uint32_t start, uint32_t end, const std::u16string &text, in
 }
 
 void Editor::set_text(std::u16string_view text, bool keep_history) {
+  snippets.clear();
   replace(0, doc.length(), text, CP_ORIGIN_API, false, false);
   move_selection({0, 0}, true);
   if (!keep_history) {
     undo_.clear();
+    host_groups_ = 0;
     sync_history();
   }
   decorations.reset(doc.revision());
@@ -193,13 +261,22 @@ void Editor::set_text(std::u16string_view text, bool keep_history) {
   replaced_++;
 }
 
-void Editor::apply(std::vector<TextEdit> edits) {
-  undo_.begin_group(selection());
+void Editor::start_snippet(int32_t at, const snippet::Read &read) {
+  // A copy can have to take over letters that stood in front of its stop.
+  begin_step(selection());
+  move_selection(snippets.begin(at, read), false);
+  end_step();
+}
+
+void Editor::apply(std::vector<TextEdit> edits, const snippet::Read *read) {
+  begin_step(selection());
   bool newline = false;
   uint32_t replaced = replaced_;
   while (!edits.empty()) {
     TextEdit edit = std::move(edits.back());
     edits.pop_back();
+    read_ = edit.caret ? read : nullptr;
+    by_ = edit.caret ? EditBy::kAccept : EditBy::kExtra;
     int32_t revision = replace(edit.start, edit.end, edit.text, CP_ORIGIN_INPUT, false, edit.caret).revision;
     if (edit.caret) newline = edit.text.find(u'\n') != std::u16string::npos;
     if (doc.revision() == revision) continue;
@@ -218,8 +295,7 @@ void Editor::apply(std::vector<TextEdit> edits) {
   }
   // A line added above the caret is no reason to scroll to the start of its line.
   if (layout_) layout_->set_newline_typed(newline);
-  undo_.end_group(selection());
-  sync_history();
+  end_step();
 }
 
 void Editor::insert(std::u16string_view text, int32_t origin) {
@@ -230,6 +306,7 @@ void Editor::insert(std::u16string_view text, int32_t origin) {
 void Editor::type(std::u16string_view text) {
   auto breaks = std::count(text.begin(), text.end(), u'\n');
   uint32_t caret = static_cast<uint32_t>(selection().min());
+  ahead_ = 0;
   int32_t revision = doc.revision();
   size_t i = 0;
   while (i < text.size()) {
@@ -247,6 +324,7 @@ void Editor::type(std::u16string_view text) {
   // A space at the end of a longer text was not typed alone.
   if (text.size() > 1 && unicode::is_white_space(text.back())) completion.forget_typed();
   if (breaks > 0 || doc.revision() == revision || !settings.auto_indent) return;
+  caret = static_cast<uint32_t>(static_cast<int32_t>(caret) + ahead_);
   uint32_t start = doc.line_start(doc.line_at(caret));
   auto end = static_cast<uint32_t>(selection().head);
   if (end > caret) dedent_typed(caret - start, end - start);
@@ -264,18 +342,20 @@ void Editor::type_unit(std::u16string_view unit) {
         return;
       case autoclose::Kind::kInsertPair: {
         const char16_t pair[] = {a.open, a.close};
+        steps_++;
         replace(lo, hi, std::u16string_view(pair, 2), CP_ORIGIN_INPUT, false, false);
         move_selection(Selection::caret(static_cast<int32_t>(lo) + 1), true);
         undo_.amend_selection_after(selection());
+        steps_--;
+        follow_copies();
         return;
       }
       case autoclose::Kind::kWrap:
-        undo_.begin_group(s);
+        begin_step(s);
         replace(hi, hi, std::u16string_view(&a.close, 1), CP_ORIGIN_INPUT, false, false);
         replace(lo, lo, std::u16string_view(&a.open, 1), CP_ORIGIN_INPUT, false, false);
         move_selection({static_cast<int32_t>(lo) + 1, static_cast<int32_t>(hi) + 1}, true);
-        undo_.end_group(selection());
-        sync_history();
+        end_step();
         return;
       case autoclose::Kind::kNone:
         break;
@@ -291,14 +371,13 @@ void Editor::newline(bool grammar) {
   indenter::Newline nl = indenter::newline(doc, start, end, settings);
   std::optional<int32_t> left;
   if (grammar && settings.auto_indent && engine_) left = indent_from_grammar(start, end, nl);
-  undo_.begin_group(s);
+  begin_step(s);
   replace(start, end, nl.text, CP_ORIGIN_INPUT, false, false);
   move_selection(Selection::caret(static_cast<int32_t>(start + nl.caret_offset)), true);
   if (left) set_line_indent(doc.line_at(start), *left);
   // The indent of the line above is an edit of its own.
   if (layout_) layout_->set_newline_typed(true);
-  undo_.end_group(selection());
-  sync_history();
+  end_step();
 }
 
 IndentTree Editor::indent_tree(const Document &text, int32_t line, const Document::Pending *pending) {
@@ -482,13 +561,12 @@ void Editor::indent() {
   int32_t first = 0;
   int32_t last = 0;
   indenter::selected_lines(doc, static_cast<uint32_t>(s.min()), static_cast<uint32_t>(s.max()), first, last);
-  undo_.begin_group(s);
+  begin_step(s);
   for (int32_t line = first; line <= last; line++) {
     uint32_t start = doc.line_start(line);
     replace(start, start, unit, CP_ORIGIN_INPUT, false, false);
   }
-  undo_.end_group(selection());
-  sync_history();
+  end_step();
 }
 
 void Editor::outdent() {
@@ -496,14 +574,13 @@ void Editor::outdent() {
   int32_t first = 0;
   int32_t last = 0;
   indenter::selected_lines(doc, static_cast<uint32_t>(s.min()), static_cast<uint32_t>(s.max()), first, last);
-  undo_.begin_group(s);
+  begin_step(s);
   for (int32_t line = first; line <= last; line++) {
     uint32_t start = doc.line_start(line);
     uint32_t n = indenter::outdent_count(doc.text(start, start + doc.line_length(line)), settings);
     if (n > 0) replace(start, start + n, u"", CP_ORIGIN_INPUT, false, false);
   }
-  undo_.end_group(selection());
-  sync_history();
+  end_step();
 }
 
 void Editor::backspace() {
@@ -534,24 +611,38 @@ void Editor::erase_forward() {
 }
 
 bool Editor::undo() {
-  const UndoManager::Group *group = undo_.pop_undo();
+  UndoManager::Group *group = undo_.pop_undo();
   sync_history();
   if (group == nullptr) return false;
   std::vector<Change> changes = group->changes;
   Selection before = group->before;
-  for (auto it = changes.rbegin(); it != changes.rend(); ++it) replay(it->start, it->new_end(), it->removed, CP_ORIGIN_UNDO);
-  move_selection(clamped(before), true);
+  std::shared_ptr<const SnippetState> landing = std::exchange(group->snippets, snippets.saved());
+  int32_t last = doc.revision() + static_cast<int32_t>(changes.size()) - 1;
+  for (size_t i = changes.size(); i-- > 0;) {
+    // After an edit of a listener on the way the stops belong to no text there is.
+    if (i == 0 && doc.revision() != last) landing.reset();
+    replay(changes[i].start, changes[i].new_end(), changes[i].removed, CP_ORIGIN_UNDO, i == 0 ? &landing : nullptr);
+  }
+  move_selection(before, true);
+  snippets.selected(selection(), false);
   return true;
 }
 
 bool Editor::redo() {
-  const UndoManager::Group *group = undo_.pop_redo();
+  UndoManager::Group *group = undo_.pop_redo();
   sync_history();
   if (group == nullptr) return false;
   std::vector<Change> changes = group->changes;
   Selection after = group->after;
-  for (const Change &c : changes) replay(c.start, c.end(), c.inserted, CP_ORIGIN_REDO);
-  move_selection(clamped(after), true);
+  std::shared_ptr<const SnippetState> landing = std::exchange(group->snippets, snippets.saved());
+  int32_t last = doc.revision() + static_cast<int32_t>(changes.size()) - 1;
+  for (const Change &c : changes) {
+    bool lands = &c == &changes.back();
+    if (lands && doc.revision() != last) landing.reset();
+    replay(c.start, c.end(), c.inserted, CP_ORIGIN_REDO, lands ? &landing : nullptr);
+  }
+  move_selection(after, true);
+  snippets.selected(selection(), false);
   return true;
 }
 
@@ -628,9 +719,14 @@ void Editor::select_word_at(uint32_t offset) {
 
 bool Editor::deletes_pair(uint32_t caret) const { return autoclose::deletes_pair(doc, caret); }
 
-void Editor::begin_group() { undo_.begin_group(selection()); }
+void Editor::begin_group() {
+  host_groups_++;
+  undo_.begin_group(selection(), snippets.saved());
+}
 
 void Editor::end_group() {
+  if (host_groups_ > 0) host_groups_--;
+  follow_copies();
   undo_.end_group(selection());
   sync_history();
 }
@@ -701,11 +797,11 @@ int32_t Editor::replace_all(std::u16string_view text) {
   ensure_matches();
   if (!search_ || search_->matches.empty()) return 0;
   std::vector<int32_t> targets = search_->matches;
-  begin_group();
+  begin_step(selection());
   for (size_t i = targets.size(); i >= 2; i -= 2) {
     replace(static_cast<uint32_t>(targets[i - 2]), static_cast<uint32_t>(targets[i - 1]), text, CP_ORIGIN_API, false, false);
   }
-  end_group();
+  end_step();
   ensure_matches();
   return static_cast<int32_t>(targets.size() / 2);
 }

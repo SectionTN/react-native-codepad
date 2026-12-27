@@ -32,6 +32,7 @@ final class VectorRunner {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private var pressedId = -1
   private var versionBefore = 0
+  private var snippetBefore = 0
   // The next popup op starts from its side and width, as a view does while its list is open.
   private var box: CompletionBox? = nil
 
@@ -85,6 +86,7 @@ final class VectorRunner {
       asked = nil
       keyResult = nil
       versionBefore = completionState?.version ?? 0
+      snippetBefore = core.snippets.state.version
       apply(op)
       if let expect = op["expect"] as? [String: Any] {
         check(expect, "after op \(i + 1) (\(string(op, "op")))")
@@ -96,13 +98,15 @@ final class VectorRunner {
   private func apply(_ op: [String: Any]) {
     let name = string(op, "op")
     switch name {
-    case "replace": core.replace(int(op, "start"), int(op, "end"), string(op, "text"))
+    case "replace":
+      let origin = ChangeOrigin(rawValue: op["origin"] as? String ?? "api")!
+      core.replace(int(op, "start"), int(op, "end"), string(op, "text"), origin: origin)
     case "setSelection": core.setSelection(anchor: int(op, "anchor"), head: int(op, "head"))
     case "selectAll": core.selectAll()
     case "move": core.move(unitOf(string(op, "unit")), forward: int(op, "dir") > 0, extend: bool(op, "extend", false))
     case "selectWord": core.selectWordAt(int(op, "offset"))
     case "type": core.typeText(string(op, "text"))
-    case "insertText": core.insertText(string(op, "text"))
+    case "insertText": core.insertText(repeated(op))
     case "setText": core.setText(string(op, "text"), keepHistory: bool(op, "keepHistory", false))
     case "backspace": core.backspace()
     case "delete": core.delete()
@@ -128,7 +132,7 @@ final class VectorRunner {
     case "findNext": lastResult = core.findNext()
     case "findPrevious": lastResult = core.findPrevious()
     case "replaceCurrent": lastResult = core.replaceCurrent(string(op, "text"))
-    case "replaceAll": lastResult = core.replaceAll(string(op, "text"))
+    case "replaceAll": lastResult = core.replaceAll(repeated(op))
     case "clearSearch": core.clearSearch()
     case "config":
       core.settings = EditorSettings(
@@ -237,6 +241,18 @@ final class VectorRunner {
       lastResult = core.completions.answer(
         id, items: packed.items, text: packed.text, incomplete: bool(op, "incomplete", false))
       syncCompletions()
+    // Opens the list by hand and takes the one row of the answer.
+    case "snippet":
+      core.completions.configure(CompletionConfig(enabled: true, builtIn: false, provider: true))
+      took(core.completions.show(engine?.latest, completionFlags))
+      let packed = packAnswer([["label": "x", "insert": string(op, "text"), "filter": asked?.word ?? "", "snippet": true]])
+      let answered = core.completions.answer(askedIds.last ?? 0, items: packed.items, text: packed.text, incomplete: false)
+      XCTAssertTrue(answered, "nobody waits for the snippet")
+      lastResult = core.completions.accept()
+      syncCompletions(.typed)
+    case "next": lastResult = core.snippets.move(forward: true)
+    case "previous": lastResult = core.snippets.move(forward: false)
+    case "endSnippet": core.snippets.end()
     default: XCTFail("op not implemented: \(name)")
     }
   }
@@ -309,7 +325,10 @@ final class VectorRunner {
       let lengths = ["label", "insert", "detail", "filter", "sort"].map { add(o[$0]) }
       let range = o["range"] as? [Int] ?? [-1, -1]
       let extra = o["extra"] as? [[Any]] ?? []
-      items += lengths + [Int32(o["kind"] as? Int ?? Int(CP_COMPLETION_TEXT)), 0, Int32(range[0]), Int32(range[1]), Int32(extra.count)]
+      let kind = Int32(o["kind"] as? Int ?? Int(CP_COMPLETION_TEXT))
+      let snippet: Int32 = bool(o, "snippet", false) ? 1 : 0
+      items += lengths
+      items += [kind, snippet, Int32(range[0]), Int32(range[1]), Int32(extra.count)]
       for e in extra { items += [Int32(e[0] as! Int), Int32(e[1] as! Int), add(e[2])] }
     }
     return (items, text)
@@ -430,8 +449,26 @@ final class VectorRunner {
         XCTAssertNil(lastError, "no error expected \(at)")
       }
     }
+    checkSnippet(expect, at)
     checkLayout(expect, at)
     checkCompletions(expect, at)
+  }
+
+  // stop is the current one or null, stops the ranges and flags of all: c for current, = for its copies, 0 for the last.
+  private func checkSnippet(_ expect: [String: Any], _ at: String) {
+    let state = core.snippets.state
+    if expect.keys.contains("stop") {
+      XCTAssertEqual(state.active ? [state.range.start, state.range.end] : nil, expect["stop"] as? [Int], "stop \(at)")
+    }
+    if let v = expect["hasPrevious"] as? Bool { XCTAssertEqual(state.hasPrevious, v, "hasPrevious \(at)") }
+    if let v = expect["nextIsLast"] as? Bool { XCTAssertEqual(state.nextIsLast, v, "nextIsLast \(at)") }
+    if let v = expect["stops"] as? [String] {
+      let stops = core.snippets.stops.map { s in
+        "\(s.range.start) \(s.range.end)" + (s.current ? " c" : "") + (s.copy ? " =" : "") + (s.last ? " 0" : "")
+      }
+      XCTAssertEqual(stops, v, "stops \(at)")
+    }
+    if let v = expect["snippetMoved"] as? Bool { XCTAssertEqual(state.version != snippetBefore, v, "snippetMoved \(at)") }
   }
 
   private func checkCompletions(_ expect: [String: Any], _ at: String) {
@@ -527,6 +564,11 @@ final class VectorRunner {
       return ""
     }
     return v
+  }
+
+  // The op's text, times over for one too long to write out.
+  private func repeated(_ op: [String: Any]) -> String {
+    String(repeating: string(op, "text"), count: op["times"] as? Int ?? 1)
   }
 
   private func bool(_ o: [String: Any], _ key: String, _ fallback: Bool) -> Bool {

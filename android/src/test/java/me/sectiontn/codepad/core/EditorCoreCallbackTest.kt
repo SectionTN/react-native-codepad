@@ -55,6 +55,30 @@ class EditorCoreCallbackTest {
     core.close()
   }
 
+  // The copies of a linked stop in front of the caret are written when the keyboard's group ends.
+  @Test
+  fun aThrowingChangeListenerSurfacesFromTheEndOfAGroup() {
+    val core = EditorCore()
+    core.completions.configure(CompletionConfig(enabled = true, provider = true))
+    val request = core.completions.show(0L, 0).request
+    // A label of 1 unit, an insert of 9 and an empty filter, read as a snippet.
+    core.completions.answer(request, intArrayOf(1, 9, -1, 0, -1, 0, 1, -1, -1, 0), "x\${1:i} \$1", incomplete = false)
+    core.completions.accept()
+    core.setSelection(3, 3)
+    core.undo.beginGroup()
+    core.inputReplace(3, 3, "j")
+    assertEquals("i ij", core.document.text())
+    core.onChange = { _, _ -> throw IllegalStateException("change") }
+    val thrown = assertThrows(IllegalStateException::class.java) { core.undo.endGroup() }
+    assertEquals("change", thrown.message)
+    assertEquals("ij ij", core.document.text())
+    val changes = ArrayList<Change>()
+    core.onChange = { change, _ -> changes.add(change) }
+    core.typeText("k")
+    assertEquals(2, changes.size)
+    core.close()
+  }
+
   // "x\nco" with a suggestion that puts console over co and A over the x, and what the listener does to the first change.
   private fun accept(listen: (EditorCore) -> Unit): EditorCore {
     val core = EditorCore("x\nc")

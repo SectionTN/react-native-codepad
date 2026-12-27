@@ -10,6 +10,8 @@
 
 namespace codepad {
 
+struct SnippetState;
+
 struct Selection {
   int32_t anchor = 0;
   int32_t head = 0;
@@ -33,6 +35,10 @@ class UndoManager {
     int64_t time = 0;
     Kind kind = Kind::kOther;
     bool typing = false;
+    // It holds the copies of a linked stop, so the last change is not the one that typing goes on with.
+    bool copied = false;
+    // The snippets before the group, or the ones after it while it waits for a redo. Null without any.
+    std::shared_ptr<const SnippetState> snippets;
   };
 
   explicit UndoManager(std::function<int64_t()> clock) : clock_(std::move(clock)) {}
@@ -40,15 +46,20 @@ class UndoManager {
   bool can_undo() const { return !undo_.empty(); }
   bool can_redo() const { return !redo_.empty(); }
 
-  void begin_group(Selection selection);
+  // snippets is what undo goes back to, null for none.
+  void begin_group(Selection selection, std::shared_ptr<const SnippetState> snippets = nullptr);
   void end_group(Selection selection);
-  void record(const Change &change, Selection before, Selection after, bool typing);
+  // snippets is what a group of its own keeps for its undo, null for none.
+  void record(const Change &change, Selection before, Selection after, bool typing,
+              const std::shared_ptr<const SnippetState> *snippets = nullptr);
   // Puts a change that follows from the last one into its group, so one undo takes both. Later typing starts a new one.
   void join_last(const Change &change, Selection after);
+  // The same for a copy of what was just typed. Later typing goes on in the group.
+  void join_copy(const Change &change, Selection after);
   void amend_selection_after(Selection selection);
   // The group moved to the other stack, or null. Valid until the next call that changes the stacks.
-  const Group *pop_undo();
-  const Group *pop_redo();
+  Group *pop_undo();
+  Group *pop_redo();
   void clear();
 
   // True when the selection moved for a reason other than an edit. The next typed unit starts a new group.

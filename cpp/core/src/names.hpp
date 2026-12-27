@@ -54,11 +54,12 @@ class Names {
   // The end of a turn of the walk. whole: nothing is left to read.
   void walked(bool whole);
 
-  // The word at the caret in the text of a revision, none when the way back to it is not known.
-  using WordAt = std::function<std::optional<OffsetRange>(int32_t revision)>;
-  // The names that typed matches, without what touches the word. behind_sign: only those that begin with #, else none
-  // of them. Nothing for another attach than this.
-  Matches matching(std::u16string_view typed, bool behind_sign, uint64_t epoch, const WordAt &word_at) const;
+  // Takes ranges back to the text of a revision, false when the way there is not known.
+  using Back = std::function<bool(int32_t revision, std::vector<OffsetRange> &ranges)>;
+  // The names that typed matches, without what touches the word, the first of ranges, or stands in one of the others.
+  // behind_sign: only those that begin with #, else none of them. Nothing for another attach than this.
+  Matches matching(std::u16string_view typed, bool behind_sign, uint64_t epoch, std::vector<OffsetRange> ranges,
+                   const Back &back) const;
   // The text uses this very name, # included.
   bool has(std::u16string_view label) const;
   // Every label with a tab and its count, a line each, by first use.
@@ -118,7 +119,7 @@ void read_names(const TSTree *tree, const Words &words, const Text &text, int32_
                 std::vector<Names::Use> &out);
 
 // What Names::matching gives, for a text with no language: the words of the lines around the word at the caret.
-Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_view typed);
+Names::Matches words_near(const Document &doc, std::vector<OffsetRange> ranges, std::u16string_view typed);
 
 // True when label can be a name: 2 to 100 units, each part of a word, and no digit first. A private one has a # before.
 bool is_name(std::u16string_view label, const Words &words);
