@@ -34,6 +34,9 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   /// Where the recorder's JSON lines go: os_log under the ime category, or a test's capture.
   var recorderLog: (String) -> Void = { RecordingTextInput.log.info("\($0, privacy: .public)") }
   private var recorder: RecordingTextInput?
+  private var hardware = HardwareKeys()
+  // The keys an open list took as presses, until they come up.
+  private var taken: Set<UIKeyboardHIDUsage> = []
 
   var isReadOnly = false {
     didSet {
@@ -180,6 +183,8 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     if resigned && had {
       session.reset()
       recorder = nil
+      hardware.reset()
+      taken = []
       selectionInteraction.isActivated = false
       editor?.textInputFocusChanged(false)
     }
@@ -244,51 +249,107 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     (.shift, .shift), (.option, .alternate), (.command, .command), (.control, .control),
   ]
 
+  // Only an editor that offers suggestions takes these, so they stand outside the table.
+  private static let listInputs: [(Key, String)] = [(.space, " "), (.enter, "\r")]
+
+  private static func command(_ input: String, _ modifiers: Modifiers) -> UIKeyCommand {
+    var flags: UIKeyModifierFlags = []
+    for (modifier, flag) in modifierFlags where modifiers.contains(modifier) { flags.insert(flag) }
+    let command = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(TextInputView.handleKeyCommand(_:)))
+    command.wantsPriorityOverSystemBehavior = true
+    return command
+  }
+
+  private static let suggestCommands: [UIKeyCommand] = KeyCommands.suggest.map { shortcut in
+    command((keyInputs + listInputs).first { $0.0 == shortcut.key }!.1, shortcut.modifiers)
+  }
+
+  /// Enter comes as text otherwise, and so does the one on the screen. A command is always a hardware key.
+  private static let enterCommand = command("\r", [])
+
   /// One command per combination the table maps, each ahead of the system's own text navigation.
   private static let commandTable: [UIKeyCommand] = {
     var commands: [UIKeyCommand] = []
     for (key, input) in keyInputs {
       for raw in 0..<8 {
         var mods: Modifiers = []
-        var flags: UIKeyModifierFlags = []
-        for (i, pair) in modifierFlags.prefix(3).enumerated() where raw & (1 << i) != 0 {
-          mods.insert(pair.0)
-          flags.insert(pair.1)
-        }
-        if KeyCommands.map(key, mods) == nil { continue }
-        let command = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(TextInputView.handleKeyCommand(_:)))
-        command.wantsPriorityOverSystemBehavior = true
-        commands.append(command)
+        for (i, pair) in modifierFlags.prefix(3).enumerated() where raw & (1 << i) != 0 { mods.insert(pair.0) }
+        if KeyCommands.map(key, mods) != nil { commands.append(command(input, mods)) }
       }
     }
     return commands
   }()
 
-  override var keyCommands: [UIKeyCommand]? { TextInputView.commandTable }
+  override var keyCommands: [UIKeyCommand]? {
+    guard let list = editor?.completions, list.enabled else { return TextInputView.commandTable }
+    let commands = TextInputView.commandTable + TextInputView.suggestCommands
+    return list.open && session.marked == nil ? commands + [TextInputView.enterCommand] : commands
+  }
 
   @objc private func handleKeyCommand(_ command: UIKeyCommand) {
-    guard let input = command.input, let key = TextInputView.keyInputs.first(where: { $0.1 == input })?.0 else { return }
+    let inputs = TextInputView.keyInputs + TextInputView.listInputs
+    guard let editor, let key = inputs.first(where: { $0.1 == command.input })?.0 else { return }
     var mods: Modifiers = []
     for (modifier, flag) in TextInputView.modifierFlags where command.modifierFlags.contains(flag) { mods.insert(modifier) }
-    guard let editor, let mapped = KeyCommands.map(key, mods) else { return }
     editor.markInputTime()
-    editor.inputWork { editor.perform(mapped) }
+    editor.completions.onScreen = false
+    if KeyCommands.suggests(key, mods) { return editor.showCompletions() }
+    if let listKey = KeyCommands.completionKey(key, mods), editor.listTakes(listKey) { return }
+    guard let mapped = KeyCommands.map(key, mods) else { return }
+    editor.inputWork(mapped == .paste ? .paste : .text) { editor.perform(mapped) }
   }
 
   /// Forward delete has no key command input, so it arrives as a press.
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
     var handled = false
     for press in presses {
-      if let key = press.key, handle(hidUsage: key.keyCode, modifiers: key.modifierFlags) { handled = true }
+      if let key = press.key, pressed(key.keyCode, modifiers: key.modifierFlags) { handled = true }
     }
     if !handled { super.pressesBegan(presses, with: event) }
+  }
+
+  override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    if !released(presses) { super.pressesEnded(presses, with: event) }
+  }
+
+  override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    if !released(presses) { super.pressesCancelled(presses, with: event) }
+  }
+
+  /// True when the key goes no further. An Escape the list takes must not close a sheet around the editor too.
+  func pressed(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags) -> Bool {
+    if let editor, editor.completions.enabled {
+      // A shortcut sends no text, and its end can get lost when it leaves the app.
+      if modifiers.isDisjoint(with: [.command, .control]) { hardware.press(usage.rawValue, at: CACurrentMediaTime()) }
+      let plain = modifiers.isDisjoint(with: [.shift, .alternate, .command, .control])
+      if usage == .keyboardEscape && plain && editor.listTakes(.escape) {
+        taken.insert(usage)
+        return true
+      }
+    }
+    return handle(hidUsage: usage, modifiers: modifiers)
+  }
+
+  /// True when the list took the press of this key.
+  func released(_ usage: UIKeyboardHIDUsage) -> Bool {
+    hardware.release(usage.rawValue, at: CACurrentMediaTime())
+    return taken.remove(usage) != nil
+  }
+
+  private func released(_ presses: Set<UIPress>) -> Bool {
+    var all = !presses.isEmpty
+    for press in presses {
+      let mine = press.key.map { released($0.keyCode) } ?? false
+      if !mine { all = false }
+    }
+    return all
   }
 
   /// True when the key is the editor's to consume; read only consumes forward delete without editing.
   func handle(hidUsage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags) -> Bool {
     guard hidUsage == .keyboardDeleteForward, let editor else { return false }
     editor.markInputTime()
-    editor.inputWork { editor.perform(.delete) }
+    editor.inputWork(.edit) { editor.perform(.delete) }
     return true
   }
 
@@ -339,7 +400,9 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   func insertText(_ text: String) {
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
-    editor.inputWork {
+    noteKeyboard()
+    if listTakes(text) { return }
+    editor.inputWork(kind(of: text)) {
       recording("insertText", [text]) {
         if text == "\t" && session.marked == nil { editor.core.tab() } else { session.insertText(text) }
       }
@@ -347,10 +410,30 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     editor.revealAfterInput()
   }
 
+  /// Whether the text that arrives is from the screen or from a hardware key.
+  private func noteKeyboard() {
+    guard let list = editor?.completions, list.enabled else { return }
+    list.onScreen = !hardware.sends(at: CACurrentMediaTime())
+  }
+
+  /// Tab of an iPad's keyboard on the screen and Enter of a hardware one. Enter on the screen is always a new line.
+  private func listTakes(_ text: String) -> Bool {
+    guard let editor, editor.completions.enabled, session.marked == nil else { return false }
+    if text == "\t" { return editor.listTakes(.tab) }
+    return text == "\n" && hardware.sendsEnter(at: CACurrentMediaTime()) && editor.listTakes(.enter)
+  }
+
+  /// Several lines at once are a paste of the keyboard's. What it still sends after a blur opens no list.
+  private func kind(of text: String) -> CompletionController.Input {
+    if !isFirstResponder { return .edit }
+    return text.count > 1 && text.contains(where: \.isNewline) ? .paste : .text
+  }
+
   func deleteBackward() {
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
-    editor.inputWork { recording("deleteBackward", []) { session.deleteBackward() } }
+    noteKeyboard()
+    editor.inputWork(.edit) { recording("deleteBackward", []) { session.deleteBackward() } }
     editor.revealAfterInput()
   }
 
@@ -371,7 +454,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   func replace(_ range: UITextRange, withText text: String) {
     guard let editor, !editor.isReadOnly, let (start, end) = offsets(range) else { return }
     editor.markInputTime()
-    editor.inputWork {
+    editor.inputWork(.edit) {
       recording("replace", [[start, end], text]) { session.replace(TextRange(start: start, end: end), with: text) }
     }
     editor.revealAfterInput()
@@ -384,8 +467,10 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
       return CPTextRange(start: sel.min, end: sel.max)
     }
     set {
-      guard let (start, end) = newValue.flatMap({ offsets($0) }) else { return }
-      recording("setSelection", [[start, end]]) { session.setSelection(Selection(anchor: start, head: end)) }
+      guard let editor, let (start, end) = newValue.flatMap({ offsets($0) }) else { return }
+      editor.inputWork(.edit) {
+        recording("setSelection", [[start, end]]) { session.setSelection(Selection(anchor: start, head: end)) }
+      }
     }
   }
 
@@ -396,7 +481,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
-    editor.inputWork {
+    editor.inputWork(.edit) {
       recording("setMarkedText", [markedText ?? "", [selectedRange.location, selectedRange.length]]) {
         session.setMarkedText(markedText ?? "", selectedRange: selectedRange)
       }
@@ -406,7 +491,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
 
   func unmarkText() {
     guard let editor else { return }
-    editor.inputWork { recording("unmarkText", []) { session.unmarkText() } }
+    editor.inputWork(.edit) { recording("unmarkText", []) { session.unmarkText() } }
     editor.setNeedsLayout()
   }
 

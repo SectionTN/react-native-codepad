@@ -62,4 +62,31 @@ final class KeyCommandsTests: XCTestCase {
     XCTAssertFalse(KeyCommand.move(unit: .char, forward: true, extend: false).edits)
     XCTAssertFalse(KeyCommand.vertical(direction: 1, page: false, extend: false).edits)
   }
+
+  func testAnOpenListTakesPlainKeysOnly() {
+    let keys: [(Key, CompletionKey)] = [
+      (.up, .up), (.down, .down), (.pageUp, .pageUp), (.pageDown, .pageDown), (.tab, .tab), (.enter, .enter),
+      (.escape, .escape),
+    ]
+    for (key, taken) in keys {
+      XCTAssertEqual(KeyCommands.completionKey(key, []), taken)
+      for modifier in [Modifiers.shift, .option, .command, .control] {
+        XCTAssertNil(KeyCommands.completionKey(key, modifier), "\(key) with \(modifier)")
+      }
+    }
+    for key in [Key.left, .right, .home, .end, .backspace, .space, .letter("a")] {
+      XCTAssertNil(KeyCommands.completionKey(key, []), "\(key)")
+    }
+  }
+
+  // Both are free without the list, so an editor that does not offer it leaves them to the system.
+  func testControlSpaceAndOptionEscapeAskForTheList() {
+    for (key, modifiers) in [(Key.space, Modifiers.control), (.escape, .option)] {
+      XCTAssertTrue(KeyCommands.suggests(key, modifiers))
+      XCTAssertNil(KeyCommands.map(key, modifiers))
+    }
+    XCTAssertFalse(KeyCommands.suggests(.space, []))
+    XCTAssertFalse(KeyCommands.suggests(.space, [.control, .shift]))
+    XCTAssertFalse(KeyCommands.suggests(.escape, []))
+  }
 }
