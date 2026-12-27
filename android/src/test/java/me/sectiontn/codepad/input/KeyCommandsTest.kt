@@ -1,9 +1,12 @@
 package me.sectiontn.codepad.input
 
 import android.view.KeyEvent
+import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.TextMovement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyCommandsTest {
@@ -51,5 +54,37 @@ class KeyCommandsTest {
     assertNull(KeyCommands.map(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_ALT_ON))
     assertNull(KeyCommands.map(KeyEvent.KEYCODE_V, ctrl or KeyEvent.META_META_ON))
     assertNull(KeyCommands.map(KeyEvent.KEYCODE_Q, 0))
+  }
+
+  @Test
+  fun anOpenListTakesPlainKeysOnly() {
+    assertEquals(CompletionKey.Enter, KeyCommands.completionKey(KeyEvent.KEYCODE_ENTER, 0))
+    assertEquals(CompletionKey.Enter, KeyCommands.completionKey(KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.META_NUM_LOCK_ON))
+    assertEquals(CompletionKey.Tab, KeyCommands.completionKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_CAPS_LOCK_ON))
+    assertEquals(CompletionKey.PageDown, KeyCommands.completionKey(KeyEvent.KEYCODE_PAGE_DOWN, 0))
+    // Shift and an arrow selects, Shift and Tab outdents.
+    for (held in listOf(shift, ctrl, KeyEvent.META_ALT_ON, KeyEvent.META_META_ON)) {
+      for (key in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER)) {
+        assertNull(KeyCommands.completionKey(key, held))
+      }
+    }
+    assertNull(KeyCommands.completionKey(KeyEvent.KEYCODE_DPAD_LEFT, 0))
+  }
+
+  @Test
+  fun controlAndSpaceAsksForTheList() {
+    assertTrue(KeyCommands.asksForCompletions(KeyEvent.KEYCODE_SPACE, ctrl))
+    assertFalse(KeyCommands.asksForCompletions(KeyEvent.KEYCODE_SPACE, 0))
+    assertFalse(KeyCommands.asksForCompletions(KeyEvent.KEYCODE_SPACE, ctrl or shift))
+    assertFalse(KeyCommands.asksForCompletions(KeyEvent.KEYCODE_N, ctrl))
+  }
+
+  // What sendDownUpKeyEvents of a keyboard app and "adb shell input" send has no real device.
+  @Test
+  fun tellsAKeyOnTheScreenFromAHardwareOne() {
+    assertTrue(KeyCommands.fromScreen(deviceId = -1, flags = 0))
+    assertTrue(KeyCommands.fromScreen(deviceId = 0, flags = KeyEvent.FLAG_SOFT_KEYBOARD))
+    assertFalse(KeyCommands.fromScreen(deviceId = 0, flags = 0))
+    assertFalse(KeyCommands.fromScreen(deviceId = 7, flags = KeyEvent.FLAG_FROM_SYSTEM))
   }
 }

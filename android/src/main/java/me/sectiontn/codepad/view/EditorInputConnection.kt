@@ -16,16 +16,19 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
   // False once a dropped view freed its core. A keyboard call queued before the detach can still arrive.
   private val live: Boolean get() = !view.coreReleased
 
-  override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-    edit { session.commitText(text?.toString() ?: "", newCursorPosition) }
+  // Lines in one piece come from the keyboard's clipboard. A shorter paste looks like a word it finished.
+  override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+    val value = text?.toString() ?: ""
+    return edit(typed = value.length < 2 || '\n' !in value) { session.commitText(value, newCursorPosition) }
+  }
 
   override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
     edit { session.setComposingText(text?.toString() ?: "", newCursorPosition) }
 
-  override fun setComposingRegion(start: Int, end: Int): Boolean = edit { session.setComposingRegion(start, end) }
+  override fun setComposingRegion(start: Int, end: Int): Boolean = edit(typed = false) { session.setComposingRegion(start, end) }
 
   // Keyboards also send this with nothing to finish. No draw follows, so it must not start the latency timer.
-  override fun finishComposingText(): Boolean = edit(timed = session.composing != null) { session.finishComposingText() }
+  override fun finishComposingText(): Boolean = edit(timed = session.composing != null, typed = false) { session.finishComposingText() }
 
   @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
   override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
@@ -37,7 +40,7 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
   override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
     edit { session.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
 
-  override fun setSelection(start: Int, end: Int): Boolean = edit { session.setSelection(start, end) }
+  override fun setSelection(start: Int, end: Int): Boolean = edit(typed = false) { session.setSelection(start, end) }
 
   override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = if (live) session.textBeforeCursor(n) else ""
 
@@ -62,7 +65,7 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
   }
 
   // Dispatched straight to the view, so the key lands before the keyboard's next call reads the text.
-  override fun sendKeyEvent(event: KeyEvent): Boolean = live && view.dispatchKeyEvent(event)
+  override fun sendKeyEvent(event: KeyEvent): Boolean = live && view.dispatchKeyFromKeyboard(event)
 
   override fun performEditorAction(actionCode: Int): Boolean = edit { view.insertNewlineFromIme() }
 
@@ -102,10 +105,10 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
     super.closeConnection()
   }
 
-  private fun edit(timed: Boolean = true, block: () -> Boolean): Boolean {
+  private fun edit(timed: Boolean = true, typed: Boolean = true, block: () -> Boolean): Boolean {
     if (!live) return false
     if (timed) view.markInputTime()
-    return view.inputWork(block)
+    return view.keyboardWork(typed, block)
   }
 
   private companion object {

@@ -1,0 +1,27 @@
+{
+  "name": "composed-word",
+  "source": "hand written from how a keyboard underlines a Latin word while it composes it, a batch per letter, replaced by a recording once one is made",
+  "ime": "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME",
+  "recordedAt": "2026-12-27",
+  "sessions": [
+    {
+      "inputType": 163841,
+      "initial": {"text": "console ", "selection": [8, 8]},
+      "steps": [
+        {"t": 0, "call": "beginBatchEdit", "args": [], "ret": true},
+        {"t": 1, "call": "setComposingText", "args": ["c", 1], "ret": true, "after": {"sel": [9, 9], "comp": [8, 9], "text": "console c"}},
+        {"t": 2, "call": "endBatchEdit", "args": [], "ret": false},
+        {"t": 150, "call": "beginBatchEdit", "args": [], "ret": true},
+        {"t": 151, "call": "setComposingText", "args": ["co", 1], "ret": true, "after": {"sel": [10, 10], "comp": [8, 10], "text": "console co"}},
+        {"t": 152, "call": "endBatchEdit", "args": [], "ret": false},
+        {"t": 300, "call": "beginBatchEdit", "args": [], "ret": true},
+        {"t": 301, "call": "setComposingText", "args": ["con", 1], "ret": true, "after": {"sel": [11, 11], "comp": [8, 11], "text": "console con"}},
+        {"t": 302, "call": "endBatchEdit", "args": [], "ret": false},
+        {"t": 450, "call": "beginBatchEdit", "args": [], "ret": true},
+        {"t": 451, "call": "commitText", "args": ["con", 1], "ret": true, "after": {"sel": [11, 11], "comp": null, "text": "console con"}},
+        {"t": 452, "call": "commitText", "args": [" ", 1], "ret": true, "after": {"sel": [12, 12], "comp": null, "text": "console con "}},
+        {"t": 453, "call": "endBatchEdit", "args": [], "ret": false}
+      ]
+    }
+  ]
+}

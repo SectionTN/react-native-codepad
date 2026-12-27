@@ -6,8 +6,13 @@ import android.view.View
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.uimanager.ThemedReactContext
+import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Promise
+import java.nio.ByteOrder
 import me.sectiontn.codepad.core.ChangeOrigin
+import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionKind
+import me.sectiontn.codepad.core.CompletionRequest
 import me.sectiontn.codepad.core.Decoration
 import me.sectiontn.codepad.core.Gap
 import me.sectiontn.codepad.core.LineBackground
@@ -19,6 +24,7 @@ import me.sectiontn.codepad.core.SearchQuery
 import me.sectiontn.codepad.core.TextMovement
 import me.sectiontn.codepad.input.KeyCommand
 import me.sectiontn.codepad.view.CodeEditorView
+import me.sectiontn.codepad.view.CompletionList
 import me.sectiontn.codepad.view.GapRect
 import me.sectiontn.codepad.view.InputMethodBridge
 import me.sectiontn.codepad.view.ThemeColors
@@ -42,6 +48,7 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       onChange?.invoke(NativeChangeEvent(change.start.toDouble(), change.end.toDouble(), change.inserted, toOrigin(origin), change.revision.toDouble()))
       onChangeText?.invoke(core.document.text())
     }
+    onCompletionRequestListener = { request, textBefore -> onCompletionRequest?.invoke(toNativeRequest(request, textBefore)) }
     onFocusListener = { focused -> if (focused) onEditorFocus?.invoke() else onEditorBlur?.invoke() }
   }
   private var loaded = false
@@ -237,6 +244,12 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       settingsDirty = false
       editor.setEditorSettings(EditorSettings((tabSize ?: 4.0).toInt(), insertSpaces ?: true, autoIndent ?: true, autoCloseBrackets ?: true))
     }
+    if (completionsDirty) {
+      completionsDirty = false
+      editor.setCompletions(
+        completions?.let { CompletionConfig(it.enabled, it.builtIn, it.provider, it.triggerCharacters, it.minLength.toInt()) } ?: CompletionConfig(),
+      )
+    }
     if (decorationsDirty) {
       decorationsDirty = false
       val revision = (decorationsRevision ?: -1.0).toInt()
@@ -395,6 +408,90 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun deleteForward(): Promise<Unit> = onMain { editor.perform(KeyCommand.Delete) }
 
+  private var completionsDirty = false
+
+  override var completions: NativeCompletionOptions? = null
+    set(value) {
+      if (value == field) return
+      field = value
+      completionsDirty = true
+    }
+
+  override var onCompletionRequest: ((r: NativeCompletionRequest) -> Unit)? = null
+
+  // The editor reads the rows only for a listener.
+  override var onCompletionsChange: ((e: NativeCompletions) -> Unit)? = null
+    set(value) {
+      field = value
+      editor.onCompletionsListener = value?.let { cb -> { list -> cb(toNativeList(list)) } }
+    }
+
+  // Copied here, since the buffer belongs to JavaScript and its memory is gone once this returns.
+  override fun answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Boolean) {
+    val ints = IntArray(items.size / Int.SIZE_BYTES)
+    if (ints.isNotEmpty()) items.getBuffer(false).order(ByteOrder.nativeOrder()).asIntBuffer().get(ints)
+    editor.runOnMain { editor.answerCompletions(id.toInt(), ints, text, incomplete) }
+  }
+
+  override fun showCompletions(): Promise<Unit> = onMain { editor.showCompletions() }
+
+  override fun hideCompletions(): Promise<Unit> = onMain { editor.hideCompletions() }
+
+  override fun selectCompletion(index: Double): Promise<Unit> = onMain { editor.selectCompletion(toRow(index)) }
+
+  override fun acceptCompletion(index: Double): Promise<Boolean> = deferred { it.resolve(editor.acceptCompletion(toRow(index))) }
+
+  // The app's number as it is. NaN and a fraction are no row, where toInt would make them one.
+  private fun toRow(index: Double): Int = index.toInt().takeIf { it.toDouble() == index } ?: NO_ROW
+
+  private fun toNativeList(list: CompletionList): NativeCompletions = NativeCompletions(
+    open = list.open,
+    rows = list.rows.map { NativeCompletionRow(it.index.toDouble(), it.label, toNativeKind(it.kind)) }.toTypedArray(),
+    total = list.total.toDouble(),
+    selected = list.selected.toDouble(),
+    start = list.start.toDouble(),
+    end = list.end.toDouble(),
+    rect = list.place.let { NativeRect(it.x.toDouble(), it.y.toDouble(), it.width.toDouble(), it.height.toDouble()) },
+    loading = list.loading,
+  )
+
+  private fun toNativeRequest(request: CompletionRequest?, textBefore: String): NativeCompletionRequest = NativeCompletionRequest(
+    id = (request?.id ?: 0).toDouble(),
+    word = request?.word ?: "",
+    start = (request?.range?.start ?: 0).toDouble(),
+    end = (request?.range?.end ?: 0).toDouble(),
+    line = (request?.position?.line ?: 0).toDouble(),
+    column = (request?.position?.column ?: 0).toDouble(),
+    textBefore = textBefore,
+    language = request?.languageId ?: "",
+    inside = when (request?.inside) {
+      CompletionRequest.Inside.String -> NativeCompletionInside.STRING
+      CompletionRequest.Inside.Comment -> NativeCompletionInside.COMMENT
+      CompletionRequest.Inside.Text -> NativeCompletionInside.TEXT
+      CompletionRequest.Inside.Code, null -> NativeCompletionInside.CODE
+    },
+    reason = when (request?.reason) {
+      CompletionRequest.Reason.Character -> NativeCompletionReason.CHARACTER
+      CompletionRequest.Reason.Manual -> NativeCompletionReason.MANUAL
+      CompletionRequest.Reason.Typing, null -> NativeCompletionReason.TYPING
+    },
+    revision = (request?.revision ?: 0).toDouble(),
+  )
+
+  private fun toNativeKind(kind: CompletionKind): NativeCompletionKind = when (kind) {
+    CompletionKind.Function -> NativeCompletionKind.FUNCTION
+    CompletionKind.Method -> NativeCompletionKind.METHOD
+    CompletionKind.Variable -> NativeCompletionKind.VARIABLE
+    CompletionKind.Constant -> NativeCompletionKind.CONSTANT
+    CompletionKind.Property -> NativeCompletionKind.PROPERTY
+    CompletionKind.Class -> NativeCompletionKind.CLASS
+    CompletionKind.Type -> NativeCompletionKind.TYPE
+    CompletionKind.Module -> NativeCompletionKind.MODULE
+    CompletionKind.Keyword -> NativeCompletionKind.KEYWORD
+    CompletionKind.Snippet -> NativeCompletionKind.SNIPPET
+    CompletionKind.Text -> NativeCompletionKind.TEXT
+  }
+
   private fun toCommand(direction: NativeCaretDirection, select: Boolean): KeyCommand = when (direction) {
     NativeCaretDirection.LEFT -> KeyCommand.Move(TextMovement.Unit.Char, false, select)
     NativeCaretDirection.RIGHT -> KeyCommand.Move(TextMovement.Unit.Char, true, select)
@@ -478,4 +575,9 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     searchMatchActive = ThemeColors.parseColor(t.searchMatchActive),
     tokens = t.tokens.mapValues { (_, s) -> TokenStyleColors(ThemeColors.parseColor(s.color), s.bold, s.italic) },
   )
+
+  private companion object {
+    // No row of a list and not -1 either, which means the highlighted one.
+    const val NO_ROW = -2
+  }
 }
