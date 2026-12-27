@@ -317,6 +317,6 @@ public final class CPLangHtml: NSObject, CPLanguageProvider {
 !doctype
 names	attribute_name	tag_name
 signs	-
-text	text
+text	text	raw_text
 """#
 }

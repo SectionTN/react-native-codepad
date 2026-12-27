@@ -724,6 +724,8 @@ yield
 names	heredoc_end	heredoc_start	name	operation
 text	text
 after	->
-after	::	__construct	class"""
+after	->${'$'}
+after	::	__construct	class
+after	::${'$'}"""
   }
 }

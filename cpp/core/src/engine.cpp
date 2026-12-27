@@ -867,20 +867,15 @@ struct Engine : std::enable_shared_from_this<Engine> {
                    main_log.end());
   }
 
-  // Main thread. See engine_offset_at.
-  std::optional<int32_t> offset_at(const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
+  // Main thread. See engine_has.
+  bool has(const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
     std::lock_guard lock(main_mutex);
-    if (snapshot.epoch != epoch.load() || snapshot.language != main_language) return std::nullopt;
+    if (snapshot.epoch != epoch.load() || snapshot.language != main_language) return false;
     int32_t revision = doc.revision();
     for (auto l = main_log.rbegin(); revision != snapshot.revision; ++l, revision--) {
-      if (l == main_log.rend() || l->revision != revision) return std::nullopt;
-      if (offset >= l->new_end) {
-        offset += l->old_end - l->new_end;
-      } else if (offset >= l->start) {
-        return std::nullopt;
-      }
+      if (l == main_log.rend() || l->revision != revision || l->start <= offset) return false;
     }
-    return offset;
+    return true;
   }
 
   // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
@@ -1099,9 +1094,8 @@ void engine_read_words(Engine &engine) {
   });
 }
 
-std::optional<int32_t> engine_offset_at(Engine &engine, const Document &doc, const cp_snapshot &snapshot,
-                                        int32_t offset) {
-  return engine.offset_at(doc, snapshot, offset);
+bool engine_has(Engine &engine, const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
+  return engine.has(doc, snapshot, offset);
 }
 
 bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to) {

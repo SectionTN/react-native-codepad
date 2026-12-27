@@ -391,8 +391,8 @@ CP_API uint32_t cp_completion_rows(const cp_editor *editor, int32_t first, int32
                                    cp_unit *text_out, uint32_t text_cap, uint32_t *text_len);
 // What surrounds the word of a request. TEXT stands between two tags or in a paragraph.
 enum { CP_INSIDE_CODE, CP_INSIDE_STRING, CP_INSIDE_COMMENT, CP_INSIDE_TEXT };
-// start, end, line and column of the caret, inside, reason (0 typing, 1 character, 2 by hand), revision. language is
-// the caret's too. The answer's ranges belong to the text at this call. Returns 0 when id is no longer wanted.
+// The word's start and end, the caret's line and column, inside, reason (0 typing, 1 character, 2 by hand), revision.
+// language is the caret's. The answer's ranges belong to the text at this call. Returns 0 when id is no longer wanted.
 CP_API int32_t cp_completion_request(cp_editor *editor, int32_t id, int32_t out[7], const cp_language **language);
 // Per item 10 ints: lengths of label, insert, detail, filter and sort (-1: absent), kind, snippet, start, end (-1: the
 // typed word), extra count, then start, end and length per extra edit. text holds them in that order, count is in ints.

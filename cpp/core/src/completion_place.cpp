@@ -19,7 +19,7 @@ constexpr TSStateId kLost = 0;
 constexpr TSStateId kStart = 1;
 constexpr TSStateId kNone = UINT16_MAX;
 
-// What starts a comment or a string of several lines.
+// What starts a comment, a string of several lines or raw text.
 struct Opener {
   std::u16string_view text;
   // Empty when it closes with the text it opens with.
@@ -28,6 +28,7 @@ struct Opener {
 };
 constexpr Opener kOpeners[] = {{u"/*", u"*/", Inside::kComment},
                                {u"<!--", u"-->", Inside::kComment},
+                               {u"<![CDATA[", u"]]>", Inside::kText},
                                {u"\"\"\"", u"", Inside::kString},
                                {u"'''", u"", Inside::kString}};
 // How many units back one is looked for.
@@ -87,8 +88,11 @@ Inside Place::inside() const {
 }
 
 TSNode Place::node_at(int32_t offset) const {
+  TSNode root = ts_tree_root_node(tree());
+  // The unit in front of an injected tree is in none of its nodes, and can have no position in it.
+  if (injected_ && offset < injected_->start) return root;
   int32_t at = offset - (injected_ ? injected_->shift : 0);
-  return ts_node_descendant_for_byte_range(ts_tree_root_node(tree()), bytes(at), bytes(at + 1));
+  return ts_node_descendant_for_byte_range(root, bytes(at), bytes(at + 1));
 }
 
 int32_t Place::start_of(TSNode node) const {
@@ -128,17 +132,39 @@ bool Place::in_text() const {
 }
 
 Inside Place::colored() const {
+  if (offset_ == 0) return Inside::kCode;
   auto [before, at] = styles_around(*snapshot_, injected_, offset_);
   // A word begins no string and no comment, so what is before it has to be one too.
-  Inside left = style_quotes(before);
-  if (left == Inside::kCode || style_quotes(at) != Inside::kCode) return left;
+  Inside left = side(offset_ - 1, before);
+  if (left == Inside::kCode || side(offset_, at) != Inside::kCode) return left;
   if (!empty_ || left != Inside::kComment) return Inside::kCode;
   // A line comment goes on up to the line's end, one with a closer ended.
   const Text &text = *snapshot_->text;
   auto offset = static_cast<uint32_t>(offset_);
   if (offset < text.length() && text.unit_at(offset) != u'\n') return Inside::kCode;
-  std::u16string last = text.string(offset < 2 ? 0 : offset - 2, offset);
-  return last == u"*/" || last == u"->" ? Inside::kCode : left;
+  return closed() ? Inside::kCode : left;
+}
+
+Inside Place::side(int32_t offset, int32_t style) const {
+  Inside color = style_quotes(style);
+  // Only the smallest node counts, since SQL has a whole statement named after comments.
+  bool comment = color == Inside::kCode && std::string_view(ts_node_type(node_at(offset))).ends_with("comment");
+  return comment ? Inside::kComment : color;
+}
+
+bool Place::closed() const {
+  int32_t start = start_of(node_at(offset_ - 1));
+  auto stands = [&](std::u16string_view what, int32_t end) {
+    int32_t from = end - static_cast<int32_t>(what.size());
+    return snapshot_->text->string(static_cast<uint32_t>(from), static_cast<uint32_t>(end)) == what;
+  };
+  return std::any_of(std::begin(kOpeners), std::end(kOpeners), [&](const Opener &opener) {
+    int32_t closer = offset_ - static_cast<int32_t>(opener.closer.size());
+    if (opener.closer.empty() || closer < start || !stands(opener.closer, offset_)) return false;
+    // The closer can be a token of its own, and an opener shares no unit with it.
+    int32_t opened = start + static_cast<int32_t>(opener.text.size());
+    return closer == start || (opened <= closer && stands(opener.text, opened));
+  });
 }
 
 bool Place::in_quotes() const {
@@ -209,17 +235,17 @@ Inside Place::unclosed() const {
     auto counts = [&](size_t at) {
       return opens(from + static_cast<int32_t>(at), static_cast<int32_t>(opener.text.size()));
     };
+    // An open comment has no closer behind it, and shares no unit with one, as in /*/.
+    size_t closer = opener.closer.empty() ? std::u16string::npos : before.rfind(opener.closer);
+    auto open = [&](size_t at) {
+      return at != std::u16string::npos && (closer == std::u16string::npos || closer < at + opener.text.size());
+    };
     size_t at = before.rfind(opener.text);
-    if (!opener.closer.empty()) {
-      // An open comment has no closer behind it, and what looks like an opener there can be a path such as src/*.
-      size_t closer = before.rfind(opener.closer);
-      size_t first = closer == std::u16string::npos ? 0 : closer + opener.closer.size();
-      while (at != std::u16string::npos && at >= first && !counts(at)) {
-        at = at == 0 ? std::u16string::npos : before.rfind(opener.text, at - 1);
-      }
-      if (at < first) continue;
+    // What looks like an opener can be a path such as src/*, so one before it may count.
+    while (!opener.closer.empty() && open(at) && !counts(at)) {
+      at = at == 0 ? std::u16string::npos : before.rfind(opener.text, at - 1);
     }
-    if (at == std::u16string::npos || !counts(at)) continue;
+    if (!open(at) || !counts(at)) continue;
     // A closed string has the color of one, and so has an opener inside another comment or string.
     int32_t style = styles_around(*snapshot_, injected_, from + static_cast<int32_t>(at))[1];
     if (style_quotes(style) == Inside::kCode) return opener.inside;

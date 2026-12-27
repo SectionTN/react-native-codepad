@@ -37,7 +37,7 @@
       "wordsReason": "The grammar reads <! and doctype as two tokens.",
       "notWords": ["doctype"],
       "notWordsReason": "It stands only after <!.",
-      "text": ["text"]
+      "text": ["text", "raw_text"]
     }] },
     { "id": "css", "repo": "tree-sitter/tree-sitter-css", "rev": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f", "grammars": [{
       "name": "css", "src": "src",
@@ -100,14 +100,14 @@
       "notWords": ["binary", "boolean", "integer", "real"],
       "notWordsReason": "They stand only in old casts such as (integer).",
       "text": ["text"],
-      "after": { "->": [], "::": ["__construct", "class"] }
+      "after": { "->": [], "->$": [], "::": ["__construct", "class"], "::$": [] }
     }, {
       "name": "php_only", "src": "php_only/src",
       "words": ["$this", "__CLASS__", "__DIR__", "__construct", "die", "empty", "eval", "isset"],
       "wordsReason": "The grammar reads $this as a variable and the others as names.",
       "notWords": ["binary", "boolean", "integer", "real"],
       "notWordsReason": "They stand only in old casts such as (integer).",
-      "after": { "->": [], "::": ["__construct", "class"] }
+      "after": { "->": [], "->$": [], "::": ["__construct", "class"], "::$": [] }
     }], "extraPaths": ["common/scanner.h"] },
     { "id": "sql", "repo": "DerekStride/tree-sitter-sql", "rev": "39fdb006403747241244326e8af3b3e96b85381c", "grammars": [{
       "name": "sql", "src": "src",

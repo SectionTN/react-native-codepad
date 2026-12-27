@@ -186,13 +186,14 @@ class Reading {
 
   /** True when the grammar has this text as a token of its own, not only inside one as the dot of a number. */
   hasToken(text: string): boolean {
-    const has = (rule: Rule | undefined): boolean => {
+    const has = (rule: Rule | undefined, inToken: boolean): boolean => {
       if (!rule) return false;
-      const inner = isToken(rule) ? insideToken(rule) : rule;
-      if (inner.type === 'STRING') return inner.value === text;
-      return !isToken(rule) && (has(rule.content) || (rule.members ?? []).some(has));
+      if (rule.type === 'STRING') return rule.value === text;
+      const inside = inToken || isToken(rule);
+      if (inside && /^(SEQ|REPEAT1?)$/.test(rule.type ?? '')) return false;
+      return has(rule.content, inside) || (rule.members ?? []).some((each) => has(each, inside));
     };
-    return [...this.rules.values()].some(has);
+    return [...this.rules.values()].some((rule) => has(rule, false));
   }
 
   private scan(rule: Rule | undefined): void {

@@ -69,9 +69,10 @@ const Words::After *Words::access(std::u16string_view before) const {
   if (before.ends_with(u"..")) return nullptr;
   auto ends_it = [&](const After &a) {
     if (!before.ends_with(a.token)) return false;
-    // The import. of ximport. is only its dot.
-    size_t rest = before.size() - a.token.size();
-    return rest == 0 || !holds(a.token.front()) || !holds(before[rest - 1]);
+    std::u16string_view rest = before.substr(0, before.size() - a.token.size());
+    if (!holds(a.token.front()) || rest.empty()) return true;
+    // The import. of ximport. and foo.import. is only its dot.
+    return !holds(rest.back()) && (rest.back() != u'.' || rest.ends_with(u".."));
   };
   auto found = std::find_if(after.begin(), after.end(), ends_it);
   return found == after.end() ? nullptr : &*found;
@@ -98,7 +99,8 @@ Words parse_words(std::string_view text, const TSLanguage *language) {
       if (parts.front().empty()) continue;
       Words::After &after = out.after.emplace_back(Words::After{utf8_to_utf16(parts.front()), {}});
       for (size_t i = 1; i < parts.size(); i++) after.words.push_back(utf8_to_utf16(parts[i]));
-      out.reach = std::max(out.reach, as_int(after.token.size()) + 1);
+      // Two more units tell what stands before a token such as import.
+      out.reach = std::max(out.reach, as_int(after.token.size()) + 2);
     } else if (line.starts_with("signs\t")) {
       out.signs = utf8_to_utf16(columns(line).front());
     }

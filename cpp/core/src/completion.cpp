@@ -459,13 +459,8 @@ bool Completion::read_place(const cp_snapshot *snapshot) {
 }
 
 std::optional<Place> Completion::place_in(const cp_snapshot &snapshot) const {
-  auto where = [&](int32_t at) { return engine_offset_at(*editor_.engine(), editor_.doc, snapshot, at); };
-  std::optional<int32_t> offset = where(word_.start);
-  if (!offset) return std::nullopt;
-  bool empty = word_.text.empty();
-  // An empty word is between two units, which have to be there side by side.
-  if (empty && word_.start > 0 && where(word_.start - 1) != *offset - 1) return std::nullopt;
-  return Place(snapshot, *offset, empty);
+  if (!engine_has(*editor_.engine(), editor_.doc, snapshot, word_.start)) return std::nullopt;
+  return Place(snapshot, word_.start, word_.text.empty());
 }
 
 void Completion::add_words(const Place &place) {

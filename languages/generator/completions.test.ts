@@ -441,6 +441,10 @@ test('the words behind a member access are the given ones, or none behind the do
   const number = token(seq(pat('\\d+'), str('.'), pat('\\d+')));
   assert.deepEqual(completionLines('', grammar({ a: str('if'), number })), ['if']);
   assert.deepEqual(completionLines('', grammar({ dot: token(str('.')) })), []);
+  const either = token(choice(str('.'), str('->')));
+  assert.deepEqual(completionLines('', grammar({ a: str('if'), either })), ['if', 'after\t.']);
+  const part = token(choice(seq(str('.'), pat('\\d+')), str('0')));
+  assert.deepEqual(completionLines('', grammar({ a: str('if'), part })), ['if']);
   assert.deepEqual(completionLines('["if" "."] @keyword', null), ['if', 'after\t.']);
 });
 

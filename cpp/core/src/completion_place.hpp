@@ -36,6 +36,10 @@ class Place {
   bool in_text() const;
   // What the colors around the offset say.
   Inside colored() const;
+  // What the unit at offset stands in, by its style. A comment is one in any color, as the first line of a script.
+  Inside side(int32_t offset, int32_t style) const;
+  // The comment in front of the offset ends there with its own closer.
+  bool closed() const;
   // In a string the colors do not show, as a JSON key or what stands behind an interpolation.
   bool in_quotes() const;
   // The node starts with a quote and ends with the same one, or is a regular expression.

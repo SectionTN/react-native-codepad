@@ -829,6 +829,73 @@
     { "name": "an arrow in front of a member of C takes no word", "text": "int f() { a; }", "ops": [
       { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "c" },
       { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": "->re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
-      { "op": "setText", "text": "int f() { a; }" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] }
+      { "op": "setText", "text": "int f() { a; }" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a comment with the color of a directive is a comment", "text": "#!/usr/bin/env \n", "ops": [
+      { "op": "completions", "builtIn": true, "provider": true }, { "op": "language", "grammar": "python" },
+      { "op": "setSelection", "anchor": 15, "head": 15 }, { "op": "typed", "text": "ret" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null, "asked": { "word": "ret", "start": 15, "end": 18, "reason": "typing", "inside": "comment" } } }] },
+    { "name": "nothing typed at the end of a comment with the color of a directive", "text": "#!/usr/bin/env ", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "python" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 15, "head": 15 }, { "op": "show", "expect": { "asked": { "word": "", "start": 15, "end": 15, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "#!/usr/bin/env \nx = 1" }, { "op": "settle" }, { "op": "setSelection", "anchor": 15, "head": 15 }, { "op": "show", "expect": { "asked": { "word": "", "start": 15, "end": 15, "reason": "manual", "inside": "comment" } } }] },
+    { "name": "a statement about comments is code", "text": "comment  on table a is 'b';", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "sql" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } }] },
+    { "name": "the closer of another comment ends no line comment", "text": "// a -> \nb", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "javascript" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "// a ->\nb" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "show", "expect": { "asked": { "word": "", "start": 7, "end": 7, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "// a */\nb" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "show", "expect": { "asked": { "word": "", "start": 7, "end": 7, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "/* a */\nb" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "show", "expect": { "asked": { "word": "", "start": 7, "end": 7, "reason": "manual", "inside": "code" } } },
+      { "op": "setText", "text": "// ]]>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "show", "expect": { "asked": { "word": "", "start": 6, "end": 6, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "// -->" }, { "op": "settle" }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "show", "expect": { "asked": { "word": "", "start": 6, "end": 6, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "// */" }, { "op": "settle" }, { "op": "setSelection", "anchor": 5, "head": 5 }, { "op": "show", "expect": { "asked": { "word": "", "start": 5, "end": 5, "reason": "manual", "inside": "comment" } } }] },
+    { "name": "an opener shares no unit with its closer", "text": "/*/", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "c" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "show", "expect": { "asked": { "word": "", "start": 3, "end": 3, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "/*/\nint a;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "show", "expect": { "asked": { "word": "", "start": 3, "end": 3, "reason": "manual", "inside": "comment" } } },
+      { "op": "setText", "text": "/*/ a */\nint a;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } }] },
+    { "name": "a word behind an opener that looks closed is in its comment", "text": "a {}\n/*/ ", "ops": [
+      { "op": "completions", "builtIn": true, "provider": true }, { "op": "language", "grammar": "css" },
+      { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": "to" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null, "asked": { "word": "to", "start": 9, "end": 11, "reason": "typing", "inside": "comment" } } }] },
+    { "name": "a closed comment ends", "text": "<a b=\"c\"><!-- d --></a><!-- e -->", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "xml" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 33, "head": 33 }, { "op": "show", "expect": { "asked": { "word": "", "start": 33, "end": 33, "reason": "manual", "inside": "code" } } }] },
+    { "name": "a closed comment made of parts ends", "text": "/** a */\nfn f() {}", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "rust" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } }] },
+    { "name": "the content of a script nothing reads is text", "text": "<script type=\"text/plain\"></script>", "ops": [
+      { "op": "completions", "builtIn": true, "provider": true }, { "op": "language", "grammar": "html" },
+      { "op": "setSelection", "anchor": 26, "head": 26 }, { "op": "typed", "text": "!do" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null, "asked": { "word": "do", "start": 27, "end": 29, "reason": "typing", "inside": "text", "language": "html" } } },
+      { "op": "setText", "text": "<script></script>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": "awa" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["await"], "asked": { "word": "awa", "start": 8, "end": 11, "reason": "typing", "inside": "code", "language": "javascript" } } },
+      { "op": "setText", "text": "<style></style>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": "@me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["@media"], "asked": { "word": "me", "start": 8, "end": 10, "reason": "typing", "inside": "code", "language": "css" } } }] },
+    { "name": "between two tags of HTML with nothing typed", "text": "<p></p>", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "html" },
+      { "op": "settle" }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "show", "expect": { "asked": { "word": "", "start": 3, "end": 3, "reason": "manual", "inside": "text" } } },
+      { "op": "setText", "text": "<script></script>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } },
+      { "op": "setText", "text": "<style></style>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "show", "expect": { "asked": { "word": "", "start": 7, "end": 7, "reason": "manual", "inside": "code" } } }] },
+    { "name": "a script emptied again is code and a paragraph is text", "text": "<script></script>", "ops": [
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "html" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": "a" }, { "op": "settle" }, { "op": "backspace" }, { "op": "settle" },
+      { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } },
+      { "op": "setText", "text": "<p></p>" }, { "op": "settle" }, { "op": "setSelection", "anchor": 3, "head": 3 }, { "op": "typed", "text": "a" }, { "op": "settle" }, { "op": "backspace" }, { "op": "settle" },
+      { "op": "show", "expect": { "asked": { "word": "", "start": 3, "end": 3, "reason": "manual", "inside": "text" } } }] },
+    { "name": "import and new are members behind a dot of their own", "text": "foo.import", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" },
+      { "op": "setSelection", "anchor": 10, "head": 10 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "foo?.import" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "foo.new" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": ".ta" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "a = [...import]" }, { "op": "settle" }, { "op": "setSelection", "anchor": 14, "head": 14 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["meta"] } }] },
+    { "name": "no variable of PHP is offered as a member", "text": "$a = Foo::;", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "php_only" },
+      { "op": "setSelection", "anchor": 10, "head": 10 }, { "op": "typed", "text": "$th" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "$a->;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "typed", "text": "$th" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "$a?->;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 5, "head": 5 }, { "op": "typed", "text": "$th" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "$a = ;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 5, "head": 5 }, { "op": "typed", "text": "$th" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["$this"] } }] },
+    { "name": "the content of a CDATA section nothing closes yet is text", "text": "<a><![CDATA[", "ops": [
+      { "op": "completions", "builtIn": true, "provider": true }, { "op": "language", "grammar": "xml" },
+      { "op": "setSelection", "anchor": 12, "head": 12 }, { "op": "typed", "text": "en" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null, "asked": { "word": "en", "start": 12, "end": 14, "reason": "typing", "inside": "text" } } }] },
+    { "name": "a word waits for the parse of what an app put in front of it", "text": "", "ops": [
+      { "op": "completions", "builtIn": true, "provider": true }, { "op": "language", "grammar": "javascript" }, { "op": "typed", "text": "r" }, { "op": "settle" }, { "op": "sync" },
+      { "op": "replace", "start": 0, "end": 0, "text": "// " }, { "op": "typed", "text": "e", "expect": { "text": "// re", "list": null, "asked": null } }, { "op": "settle" },
+      { "op": "sync", "expect": { "list": null, "asked": { "word": "re", "start": 3, "end": 5, "reason": "typing", "inside": "comment" } } }] }
   ]
 }
