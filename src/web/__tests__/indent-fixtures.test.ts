@@ -84,4 +84,6 @@ function wrongLines(m: RawCore, text: string, spec: Spec): string[] {
     }
     pumpAll(m);
   },
+  // Every fixture in one test, which takes over a second on an idle machine.
+  60_000,
 );
