@@ -35,6 +35,24 @@ export function visibleBottomIn(el: HTMLElement): number {
   return bottom - el.getBoundingClientRect().top;
 }
 
+// Less than any keyboard on a screen covers.
+const LOWEST_KEYBOARD = 120;
+
+// An iPhone or an iPad. Both call themselves a Mac for desktop pages, but no Mac takes several touches.
+export function isAppleTouch(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const { platform, maxTouchPoints } = navigator;
+  return /iPhone|iPad|iPod/.test(platform) || (/Mac/.test(platform) && maxTouchPoints > 1);
+}
+
+// Whether a keyboard on the screen is up, where its keys do not say so: always on those two, else when it covers the page.
+export function screenKeyboardUp(): boolean {
+  if (isAppleTouch()) return true;
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  if (!vv) return false;
+  return document.documentElement.clientHeight - vv.height * vv.scale > LOWEST_KEYBOARD;
+}
+
 // Calls back when the visual viewport moves or resizes, as the keyboard opens, closes or animates. Returns the removal.
 export function watchViewport(changed: () => void): () => void {
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport;

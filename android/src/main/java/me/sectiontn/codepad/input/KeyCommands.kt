@@ -1,6 +1,7 @@
 package me.sectiontn.codepad.input
 
 import android.view.KeyEvent
+import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.TextMovement
 
 /** What a hardware key asks the editor to do. [edits] marks the ones a read only editor ignores. */
@@ -25,6 +26,31 @@ sealed class KeyCommand(val edits: Boolean) {
 }
 
 object KeyCommands {
+  private const val MODIFIERS = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON
+
+  /** The key as an open suggestion list takes it, or null for one that is not its own. */
+  fun completionKey(keyCode: Int, metaState: Int): CompletionKey? {
+    if (metaState and MODIFIERS != 0) return null
+    return when (keyCode) {
+      KeyEvent.KEYCODE_DPAD_UP -> CompletionKey.Up
+      KeyEvent.KEYCODE_DPAD_DOWN -> CompletionKey.Down
+      KeyEvent.KEYCODE_PAGE_UP -> CompletionKey.PageUp
+      KeyEvent.KEYCODE_PAGE_DOWN -> CompletionKey.PageDown
+      KeyEvent.KEYCODE_TAB -> CompletionKey.Tab
+      KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> CompletionKey.Enter
+      KeyEvent.KEYCODE_ESCAPE -> CompletionKey.Escape
+      else -> null
+    }
+  }
+
+  /** Ctrl and Space opens the suggestion list. */
+  fun asksForCompletions(keyCode: Int, metaState: Int): Boolean =
+    keyCode == KeyEvent.KEYCODE_SPACE && metaState and KeyEvent.META_CTRL_ON != 0 &&
+      metaState and (KeyEvent.META_SHIFT_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON) == 0
+
+  /** A key a keyboard app sends has no device or says that it is soft. */
+  fun fromScreen(deviceId: Int, flags: Int): Boolean = deviceId < 0 || flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0
+
   fun map(keyCode: Int, metaState: Int): KeyCommand? {
     if (metaState and (KeyEvent.META_ALT_ON or KeyEvent.META_META_ON) != 0) return null
     val ctrl = metaState and KeyEvent.META_CTRL_ON != 0

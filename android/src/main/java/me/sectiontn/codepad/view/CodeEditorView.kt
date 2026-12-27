@@ -25,6 +25,9 @@ import android.view.inputmethod.InputConnection
 import android.widget.Magnifier
 import me.sectiontn.codepad.core.Change
 import me.sectiontn.codepad.core.ChangeOrigin
+import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionKeyResult
+import me.sectiontn.codepad.core.CompletionRequest
 import me.sectiontn.codepad.core.Decoration
 import me.sectiontn.codepad.core.EditorCore
 import me.sectiontn.codepad.core.EditorFrame
@@ -34,6 +37,7 @@ import me.sectiontn.codepad.core.Range
 import me.sectiontn.codepad.core.SearchQuery
 import me.sectiontn.codepad.core.Selection
 import me.sectiontn.codepad.core.TextMovement
+import me.sectiontn.codepad.input.ComposedText
 import me.sectiontn.codepad.input.CoreCommands
 import me.sectiontn.codepad.input.ImeSession
 import me.sectiontn.codepad.input.KeyCommand
@@ -77,6 +81,10 @@ class CodeEditorView(context: Context) : View(context) {
   var onSelectionListener: ((Selection) -> Unit)? = null
   var onContentSizeListener: ((Float, Float) -> Unit)? = null
   var onGapLayoutListener: ((List<GapRect>) -> Unit)? = null
+  var onCompletionsListener: ((CompletionList) -> Unit)? = null
+
+  /** A request for the app's provider with the caret's line up to the caret. Null: nobody waits for the last one. */
+  var onCompletionRequestListener: ((CompletionRequest?, String) -> Unit)? = null
 
   var isScrollEnabled = true
     private set
@@ -150,6 +158,42 @@ class CodeEditorView(context: Context) : View(context) {
   private var highlightActiveLine = true
   private var brackets = BracketHighlight(core)
   private var search: SearchController? = null
+  private val completionHost = CompletionHost()
+  private var completions = CompletionController(core, completionHost)
+  private var completionConfig = CompletionConfig()
+  private val composedText = ComposedText { bridge.converts() }
+
+  // The keyboard app sends the key being dispatched, whatever device it names.
+  private var keyFromKeyboard = false
+
+  // The open list took Escape, until the key comes up.
+  private var escapeTaken = false
+  private var watchingScroll = false
+  private var listScrolled = false
+
+  // The editor draws no frame while only the page around it scrolls.
+  private val onPageScroll = ViewTreeObserver.OnScrollChangedListener {
+    if (completions.open) {
+      // It comes before the draw, and a letter just typed left its line without a layout until then.
+      val line = docLineAt(core.selection.head)
+      if (cache[line] == null) layoutLine(line)
+      when {
+        caretInView() -> Unit
+        // The draw of this frame may bring the caret back, so it looks again.
+        revealPending -> listScrolled = true
+        else -> {
+          completions.hide()
+          completions.report()
+        }
+      }
+    }
+  }
+  private val leaveList = Runnable {
+    if (!isAttachedToWindow) {
+      completions.hide()
+      completions.report()
+    }
+  }
   private var placeholder: String? = null
   private var drawn = false
 
@@ -288,6 +332,7 @@ class CodeEditorView(context: Context) : View(context) {
     // The new document starts at revision 0 like the old one, so a kept snapshot would pass the revision check.
     snapshot?.let { engine?.release(it) ?: it.close() }
     snapshot = null
+    configureCompletions()
     resetDocument()
     if (isFocused) restartInput()
   }
@@ -295,6 +340,7 @@ class CodeEditorView(context: Context) : View(context) {
   fun setText(text: String, keepHistory: Boolean) {
     ime.reset()
     core.setText(text, keepHistory)
+    completions.touch()
     scroller.abort()
     viewport.scrollTo(0, 0)
     restartInput()
@@ -309,6 +355,7 @@ class CodeEditorView(context: Context) : View(context) {
     // The old grammar's tree would paint garbage under the new query until the next snapshot lands.
     snapshot?.close()
     snapshot = null
+    completions.touch()
     cache.clear()
     invalidate()
   }
@@ -359,6 +406,7 @@ class CodeEditorView(context: Context) : View(context) {
   fun setReadOnly(enabled: Boolean) {
     if (isReadOnly == enabled) return
     isReadOnly = enabled
+    configureCompletions()
     if (!isFocused) return
     if (enabled) bridge.hideKeyboard()
     restartInput()
@@ -369,6 +417,53 @@ class CodeEditorView(context: Context) : View(context) {
     suggestions = mode
     if (isFocused) restartInput()
   }
+
+  fun setCompletions(config: CompletionConfig) {
+    completionConfig = config
+    configureCompletions()
+  }
+
+  private fun configureCompletions() {
+    completions.configure(completionConfig.copy(enabled = completionConfig.enabled && !isReadOnly))
+    watchScroll()
+  }
+
+  /** Opens the list at the caret. The editor takes the focus, since a list gets its keys there, but shows no keyboard. */
+  fun showCompletions() {
+    if (!completions.enabled) return
+    focusKeepingPage()
+    // A list at a caret that no row shows would have no place.
+    revealPending = true
+    invalidate()
+    completions.show()
+  }
+
+  fun hideCompletions() = completions.hide()
+
+  /** Highlights a row of the list the app was sent last, -1 for none. */
+  fun selectCompletion(index: Int) = completions.select(index)
+
+  /** Takes a row of the list the app was sent last, -1 for the highlighted one. False when nothing was accepted. */
+  fun acceptCompletion(index: Int): Boolean {
+    var accepted = false
+    var composed = false
+    inputWork(typed = false) {
+      accepted = completions.accept(index) {
+        composed = ime.composing != null
+        ime.finishComposingText()
+      }
+      // A keyboard that still holds the word would send all of it again with the next letter.
+      if (composed) restartInput()
+    }
+    if (!accepted) return false
+    focusKeepingPage()
+    revealPending = true
+    invalidate()
+    return true
+  }
+
+  fun answerCompletions(id: Int, items: IntArray, text: String, incomplete: Boolean) =
+    completions.answer(id, items, text, incomplete)
 
   fun setAutoFocus(enabled: Boolean) {
     autoFocusPending = enabled
@@ -750,6 +845,8 @@ class CodeEditorView(context: Context) : View(context) {
     brackets = BracketHighlight(core).also { it.enabled = brackets.enabled }
     search?.close()
     search = null
+    completions.close()
+    completions = CompletionController(core, completionHost)
   }
 
   private fun search(): SearchController = search ?: SearchController(core, { post(it) }).also { controller ->
@@ -761,6 +858,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private fun onSelectionMoved() {
+    completions.touch()
     if (!movingVertically) goalX = null
     selectionDirty = true
     if (!ime.applying) externalSelection = true
@@ -770,6 +868,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private fun onDocumentChange(change: Change, origin: ChangeOrigin) {
+    completions.touch()
     val doc = core.document
     val first = doc.lineAt(change.start)
     val oldCount = lineSpan(change.removed)
@@ -868,6 +967,7 @@ class CodeEditorView(context: Context) : View(context) {
       val s = next.stats
       Log.i(DebugSwitch.TAG, "{\"call\":\"parse\",\"ms\":${s.latencyMillis},\"fresh\":${s.freshInjections},\"reused\":${s.reusedInjections},\"carried\":${s.carriedInjections}}")
     }
+    completions.afterSnapshot()
     invalidate()
   }
 
@@ -994,6 +1094,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   internal fun onImeBatchEnded() {
+    completions.flush()
     invalidate()
   }
 
@@ -1016,12 +1117,30 @@ class CodeEditorView(context: Context) : View(context) {
     if (inputTime == 0L && debugSwitch()) inputTime = time
   }
 
-  /** Adds the time a key handler or keyboard call spends on the main thread to the next paint line. */
-  internal fun <T> inputWork(block: () -> T): T {
+  /** A call of the keyboard app. [typed]: it puts in what the user types. */
+  internal fun <T> keyboardWork(typed: Boolean, block: () -> T): T {
+    if (typed) completions.fromKeyboardApp()
+    return inputWork(typed, block)
+  }
+
+  internal fun dispatchKeyFromKeyboard(event: KeyEvent): Boolean {
+    keyFromKeyboard = true
+    try {
+      return dispatchKeyEvent(event)
+    } finally {
+      keyFromKeyboard = false
+    }
+  }
+
+  /** Runs a key handler or keyboard call, syncs the suggestion list after it and adds its time to the next paint line. */
+  internal fun <T> inputWork(typed: Boolean = true, block: () -> T): T {
     val started = SystemClock.uptimeMillis()
+    val list = completions
+    list.beginInput()
     try {
       return block()
     } finally {
+      list.endInput(typed)
       if (inputTime != 0L) inputWork += SystemClock.uptimeMillis() - started
     }
   }
@@ -1127,6 +1246,39 @@ class CodeEditorView(context: Context) : View(context) {
     val line = core.document.lineAt(offset)
     anchorTo(line, offset, cache[line] ?: layoutLine(line), m)
     out.set(anchorX.toInt(), (anchorY - m.rowHeight).toInt(), anchorX.toInt() + 1, anchorY.toInt())
+  }
+
+  private inner class CompletionHost : CompletionController.Host {
+    override val snapshot: Long get() = this@CodeEditorView.snapshot?.pointer ?: 0L
+
+    override val batching: Boolean get() = ime.batchDepth > 0
+
+    override val listener: ((CompletionList) -> Unit)? get() = onCompletionsListener
+
+    override fun suspended(): Boolean = composedText.suspends(ime.composing?.let { core.document.text(it.start, it.end) })
+
+    // Not View.postDelayed, which holds the task of a detached view until it is attached again.
+    override fun post(delayMillis: Long, task: Runnable) {
+      mainHandler.postDelayed(task, delayMillis)
+    }
+
+    override fun cancel(task: Runnable) = mainHandler.removeCallbacks(task)
+
+    override fun request(request: CompletionRequest, textBefore: String) {
+      onCompletionRequestListener?.invoke(request, textBefore)
+    }
+
+    override fun dropRequest() {
+      onCompletionRequestListener?.invoke(null, "")
+    }
+
+    override fun placeAt(offset: Int): CompletionPlace? {
+      val line = docLineAt(offset)
+      val rect = painter.caretRect(rowMetrics(), line, offset - docLineStart(line)) ?: return null
+      return CompletionPlace(rect.left / density, rect.top / density, rect.width() / density, rect.height() / density)
+    }
+
+    override fun changed() = invalidate()
   }
 
   private inner class MenuHost : EditMenu.Host {
@@ -1328,12 +1480,53 @@ class CodeEditorView(context: Context) : View(context) {
     postInvalidateOnAnimation()
   }
 
+  // A key of the system comes here before the keyboard app, which can take it and send text instead.
+  override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+    if (completions.enabled) {
+      if (event.action == KeyEvent.ACTION_UP) {
+        completions.keyUp(keyCode)
+      } else if (handlesKey(keyCode, event)) {
+        completions.keyDown(keyCode, fromScreen(event))
+      }
+      if (keyCode == KeyEvent.KEYCODE_ESCAPE && takesEscape(event)) return true
+    }
+    return super.onKeyPreIme(keyCode, event)
+  }
+
+  // Taken before the views get it, since the dialog of a React Native Modal closes when Escape comes up.
+  private fun takesEscape(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_UP) return escapeTaken.also { escapeTaken = false }
+    if (event.repeatCount == 0) escapeTaken = listKey(event.keyCode, event)
+    return escapeTaken
+  }
+
+  private fun fromScreen(event: KeyEvent): Boolean = keyFromKeyboard || KeyCommands.fromScreen(event.deviceId, event.flags)
+
+  // A key of the open list. False when it does what it does without one.
+  private fun listKey(keyCode: Int, event: KeyEvent): Boolean {
+    if (!completions.open) return false
+    val key = KeyCommands.completionKey(keyCode, event.metaState) ?: return false
+    return when (completions.key(key)) {
+      CompletionKeyResult.Pass -> false
+      CompletionKeyResult.Handled -> true
+      CompletionKeyResult.Accept -> acceptCompletion(-1)
+    }
+  }
+
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     if (!handlesKey(keyCode, event)) return super.onKeyDown(keyCode, event)
+    if (completions.enabled) {
+      completions.onScreen = fromScreen(event)
+      if (listKey(keyCode, event)) return true
+      if (KeyCommands.asksForCompletions(keyCode, event.metaState)) {
+        showCompletions()
+        return true
+      }
+    }
     val command = KeyCommands.map(keyCode, event.metaState)
     if (command?.edits == true && isReadOnly) return true
     markInputTime(event.eventTime)
-    inputWork {
+    inputWork(typed = command != KeyCommand.Paste) {
       if (command != null) {
         perform(command)
       } else {
@@ -1349,6 +1542,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun handlesKey(keyCode: Int, event: KeyEvent): Boolean {
     if (KeyCommands.map(keyCode, event.metaState) != null) return true
+    if (KeyCommands.asksForCompletions(keyCode, event.metaState)) return completions.enabled
     if (isReadOnly || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
     val ch = event.unicodeChar
     return ch != 0 && ch and KeyCharacterMap.COMBINING_ACCENT == 0
@@ -1357,8 +1551,10 @@ class CodeEditorView(context: Context) : View(context) {
   /** Types through the keyboard path: auto closing, the indenter on a newline, typing coalescing. */
   fun typeText(text: String) {
     if (isReadOnly || text.isEmpty()) return
-    ime.finishComposingText()
-    core.typeText(text)
+    inputWork {
+      ime.finishComposingText()
+      core.typeText(text)
+    }
     revealPending = true
     invalidate()
   }
@@ -1417,6 +1613,7 @@ class CodeEditorView(context: Context) : View(context) {
       invalidate()
     } else {
       ime.reset()
+      completions.blur()
       removeCallbacks(blink)
       invalidate()
     }
@@ -1429,6 +1626,7 @@ class CodeEditorView(context: Context) : View(context) {
     engine()
     if (avoidsKeyboard) startKeyboardTracker()
     watchPage()
+    watchScroll()
     if (autoFocusPending) runAutoFocus()
   }
 
@@ -1440,12 +1638,18 @@ class CodeEditorView(context: Context) : View(context) {
       viewTreeObserver.removeOnGlobalLayoutListener(onPageLayout)
       viewTreeObserver.removeOnPreDrawListener(onPagePreDraw)
     }
+    if (watchingScroll) {
+      watchingScroll = false
+      viewTreeObserver.removeOnScrollChangedListener(onPageScroll)
+    }
     removeCallbacks(longPressRunnable)
     removeCallbacks(blink)
     removeCallbacks(hideInsertion)
     dismissMagnifier()
     menu.hide()
     ime.reset()
+    // No frame follows to report that the list is gone. An unmount drops the view before this runs.
+    if (completions.enabled) mainHandler.post(leaveList)
     scroller.abort()
     engine?.close()
     engine = null
@@ -1466,6 +1670,8 @@ class CodeEditorView(context: Context) : View(context) {
    */
   fun close() {
     dropped = true
+    mainHandler.removeCallbacks(leaveList)
+    completions.close()
     if (!isAttachedToWindow) release()
   }
 
@@ -1484,6 +1690,7 @@ class CodeEditorView(context: Context) : View(context) {
   override fun onDraw(canvas: Canvas) {
     if (dropped) return
     drawStart = SystemClock.uptimeMillis()
+    completions.flush()
     val drawNanos = System.nanoTime()
     // React Native parents leave clipChildren off, so an unclipped drawColor would cover siblings.
     canvas.clipRect(0, 0, width, height)
@@ -1562,6 +1769,9 @@ class CodeEditorView(context: Context) : View(context) {
       selectionDirty = false
       onSelectionListener?.invoke(core.selection)
     }
+    if ((scrolled || listScrolled) && completions.open && !caretInView()) completions.hide()
+    listScrolled = false
+    completions.report()
     if (!drawn) {
       drawn = true
       onFirstDraw?.let { post(it) }
@@ -1701,6 +1911,34 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private fun caretRect(m: RowMetrics, line: Int): RectF? = painter.caretRect(m, line, core.selection.head - docLineStart(line))
+
+  // Whether any of the caret's row shows, above the keyboard and inside every scroller around the editor.
+  private fun caretInView(): Boolean {
+    val caret = caretRect(rowMetrics(), docLineAt(core.selection.head)) ?: return false
+    if (caret.left < viewport.textAreaLeft || caret.left > width) return false
+    var top = maxOf(caret.top.toInt(), 0)
+    var bottom = minOf(caret.bottom.toInt(), height - keyboardInset)
+    getLocationInWindow(windowSpot)
+    top += windowSpot[1]
+    bottom += windowSpot[1]
+    var p = parent as? View
+    while (p != null) {
+      if (p.canScrollVertically(1) || p.canScrollVertically(-1)) {
+        p.getLocationInWindow(windowSpot)
+        top = maxOf(top, windowSpot[1])
+        bottom = minOf(bottom, windowSpot[1] + p.height)
+      }
+      p = p.parent as? View
+    }
+    return top < bottom
+  }
+
+  private fun watchScroll() {
+    val on = isAttachedToWindow && completions.enabled
+    if (on == watchingScroll) return
+    watchingScroll = on
+    if (on) viewTreeObserver.addOnScrollChangedListener(onPageScroll) else viewTreeObserver.removeOnScrollChangedListener(onPageScroll)
+  }
 
   /** Every gap in view dp, sorted by line, the full view width wide. */
   private fun gapRects(m: RowMetrics): List<GapRect> = viewport.gaps().map { gap ->

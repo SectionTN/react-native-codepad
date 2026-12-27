@@ -12,6 +12,7 @@ import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import dalvik.annotation.optimization.FastNative
 import com.margelo.nitro.core.Promise
+import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.HybridObject
 import com.margelo.nitro.views.HybridView
 
@@ -303,6 +304,40 @@ abstract class HybridCodeEditorViewSpec: HybridView() {
     set(value) {
       onGapLayout = value?.let { it }
     }
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
+  abstract var completions: NativeCompletionOptions?
+  
+  abstract var onCompletionRequest: ((r: NativeCompletionRequest) -> Unit)?
+  
+  private var onCompletionRequest_cxx: Func_void_NativeCompletionRequest?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onCompletionRequest?.let { Func_void_NativeCompletionRequest_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onCompletionRequest = value?.let { it }
+    }
+  
+  abstract var onCompletionsChange: ((e: NativeCompletions) -> Unit)?
+  
+  private var onCompletionsChange_cxx: Func_void_NativeCompletions?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onCompletionsChange?.let { Func_void_NativeCompletions_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onCompletionsChange = value?.let { it }
+    }
 
   // Methods
   @DoNotStrip
@@ -468,6 +503,26 @@ abstract class HybridCodeEditorViewSpec: HybridView() {
   @DoNotStrip
   @Keep
   abstract fun deleteForward(): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Boolean): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun showCompletions(): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun hideCompletions(): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun selectCompletion(index: Double): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun acceptCompletion(index: Double): Promise<Boolean>
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

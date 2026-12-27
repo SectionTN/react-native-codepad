@@ -71,6 +71,22 @@ namespace margelo::nitro::codepad::bridge::swift {
     };
   }
   
+  // pragma MARK: std::function<void(const NativeCompletionRequest& /* r */)>
+  Func_void_NativeCompletionRequest create_Func_void_NativeCompletionRequest(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = Codepad::Func_void_NativeCompletionRequest::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const NativeCompletionRequest& r) mutable -> void {
+      swiftClosure.call(r);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const NativeCompletions& /* e */)>
+  Func_void_NativeCompletions create_Func_void_NativeCompletions(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = Codepad::Func_void_NativeCompletions::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const NativeCompletions& e) mutable -> void {
+      swiftClosure.call(e);
+    };
+  }
+  
   // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
   Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept {
     auto swiftClosure = Codepad::Func_void_std__exception_ptr::fromUnsafe(swiftClosureWrapper);

@@ -6,14 +6,10 @@ import XCTest
 /// Replays the keyboard sessions under tests/ime-ios against a fresh core and checks the state after every call.
 final class MarkedTextReplayTests: XCTestCase {
   func testReplay() throws {
-    let dir = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("ime-ios")
-    let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".json") }.sorted()
-    XCTAssertFalse(files.isEmpty, "no recordings under \(dir.path)")
+    let files = try FileManager.default.contentsOfDirectory(atPath: Recordings.dir.path).filter { $0.hasSuffix(".json") }.sorted()
+    XCTAssertFalse(files.isEmpty, "no recordings under \(Recordings.dir.path)")
     for file in files {
-      let data = try Data(contentsOf: dir.appendingPathComponent(file))
-      let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      let sessions = try XCTUnwrap(root["sessions"] as? [[String: Any]])
+      let sessions = try Recordings.sessions(file)
       for (i, session) in sessions.enumerated() { replay(session, label: "\(file) session \(i + 1)") }
     }
   }
@@ -33,25 +29,7 @@ final class MarkedTextReplayTests: XCTestCase {
       let call = step["call"] as? String ?? ""
       let args = step["args"] as? [Any] ?? []
       let at = "\(label) step \(i + 1) (\(call))"
-      switch call {
-      case "insertText":
-        s.insertText(args.first as? String ?? "")
-      case "setMarkedText":
-        let r = args.count > 1 ? args[1] as? [Int] ?? [0, 0] : [0, 0]
-        s.setMarkedText(args.first as? String ?? "", selectedRange: NSRange(location: r[0], length: r[1]))
-      case "unmarkText":
-        s.unmarkText()
-      case "deleteBackward":
-        s.deleteBackward()
-      case "replace":
-        let r = args.first as? [Int] ?? [0, 0]
-        s.replace(TextRange(start: r[0], end: r[1]), with: args.count > 1 ? args[1] as? String ?? "" : "")
-      case "setSelection":
-        let r = args.first as? [Int] ?? [0, 0]
-        s.setSelection(Selection(anchor: r[0], head: r[1]))
-      default:
-        XCTFail("\(at): unknown call")
-      }
+      XCTAssertTrue(Recordings.run(call, args, on: s), "\(at): unknown call")
       guard let after = step["after"] as? [String: Any] else { continue }
       if let v = after["sel"] as? [Int] { XCTAssertEqual(core.selection, Selection(anchor: v[0], head: v[1]), "\(at) selection") }
       if after.keys.contains("marked") {

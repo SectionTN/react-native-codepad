@@ -13,6 +13,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import me.sectiontn.codepad.core.Range
 import me.sectiontn.codepad.core.Selection
+import me.sectiontn.codepad.input.ComposedText
 import me.sectiontn.codepad.input.ImeSession
 
 /** Every InputMethodManager call the editor makes, in one place. */
@@ -39,6 +40,13 @@ class InputMethodBridge(private val view: View) {
 
   fun updateSelection(selection: Selection, composing: Range?) {
     imm.updateSelection(view, selection.anchor, selection.head, composing?.start ?: -1, composing?.end ?: -1)
+  }
+
+  /** Whether the keyboard is set to a language it converts letters to. Asks another process. */
+  fun converts(): Boolean {
+    val subtype = imm.currentInputMethodSubtype ?: return false
+    @Suppress("DEPRECATION")
+    return ComposedText.converts(subtype.languageTag.ifEmpty { subtype.locale })
   }
 
   /** Returns true when the keyboard wants one update right away. */

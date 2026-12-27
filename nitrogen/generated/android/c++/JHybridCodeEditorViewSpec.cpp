@@ -35,6 +35,20 @@ namespace margelo::nitro::codepad { enum class NativeUnderlineStyle; }
 namespace margelo::nitro::codepad { struct NativeGap; }
 // Forward declaration of `NativeRect` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeRect; }
+// Forward declaration of `NativeCompletionOptions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionRequest` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
+// Forward declaration of `NativeCompletionInside` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
+// Forward declaration of `NativeCompletionReason` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionReason; }
+// Forward declaration of `NativeCompletions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletions; }
+// Forward declaration of `NativeCompletionRow` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRow; }
+// Forward declaration of `NativeCompletionKind` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeVisibleLines` to properly resolve imports.
@@ -89,6 +103,22 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "JNativeGap.hpp"
 #include "NativeRect.hpp"
 #include "JNativeRect.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "JNativeCompletionOptions.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "JFunc_void_NativeCompletionRequest.hpp"
+#include "JNativeCompletionRequest.hpp"
+#include "NativeCompletionInside.hpp"
+#include "JNativeCompletionInside.hpp"
+#include "NativeCompletionReason.hpp"
+#include "JNativeCompletionReason.hpp"
+#include "NativeCompletions.hpp"
+#include "JFunc_void_NativeCompletions.hpp"
+#include "JNativeCompletions.hpp"
+#include "NativeCompletionRow.hpp"
+#include "JNativeCompletionRow.hpp"
+#include "NativeCompletionKind.hpp"
+#include "JNativeCompletionKind.hpp"
 #include "NativePosition.hpp"
 #include "JNativePosition.hpp"
 #include "NativeVisibleLines.hpp"
@@ -104,6 +134,8 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "JNativeSearchQuery.hpp"
 #include "NativeCaretDirection.hpp"
 #include "JNativeCaretDirection.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/JArrayBuffer.hpp>
 
 namespace margelo::nitro::codepad {
 
@@ -530,6 +562,49 @@ namespace margelo::nitro::codepad {
   void JHybridCodeEditorViewSpec::setOnGapLayout(const std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>& onGapLayout) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_std__vector_NativeGap_::javaobject> /* onGapLayout */)>("setOnGapLayout_cxx");
     method(_javaPart, onGapLayout.has_value() ? JFunc_void_std__vector_NativeGap__cxx::fromCpp(onGapLayout.value()) : nullptr);
+  }
+  std::optional<NativeCompletionOptions> JHybridCodeEditorViewSpec::getCompletions() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JNativeCompletionOptions>()>("getCompletions");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
+  }
+  void JHybridCodeEditorViewSpec::setCompletions(const std::optional<NativeCompletionOptions>& completions) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JNativeCompletionOptions> /* completions */)>("setCompletions");
+    method(_javaPart, completions.has_value() ? JNativeCompletionOptions::fromCpp(completions.value()) : nullptr);
+  }
+  std::optional<std::function<void(const NativeCompletionRequest& /* r */)>> JHybridCodeEditorViewSpec::getOnCompletionRequest() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_NativeCompletionRequest::javaobject>()>("getOnCompletionRequest_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(const NativeCompletionRequest& /* r */)> {
+      if (__result->isInstanceOf(JFunc_void_NativeCompletionRequest_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_NativeCompletionRequest_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_NativeCompletionRequest, void(NativeCompletionRequest)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridCodeEditorViewSpec::setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_NativeCompletionRequest::javaobject> /* onCompletionRequest */)>("setOnCompletionRequest_cxx");
+    method(_javaPart, onCompletionRequest.has_value() ? JFunc_void_NativeCompletionRequest_cxx::fromCpp(onCompletionRequest.value()) : nullptr);
+  }
+  std::optional<std::function<void(const NativeCompletions& /* e */)>> JHybridCodeEditorViewSpec::getOnCompletionsChange() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_NativeCompletions::javaobject>()>("getOnCompletionsChange_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(const NativeCompletions& /* e */)> {
+      if (__result->isInstanceOf(JFunc_void_NativeCompletions_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_NativeCompletions_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_NativeCompletions, void(NativeCompletions)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridCodeEditorViewSpec::setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_NativeCompletions::javaobject> /* onCompletionsChange */)>("setOnCompletionsChange_cxx");
+    method(_javaPart, onCompletionsChange.has_value() ? JFunc_void_NativeCompletions_cxx::fromCpp(onCompletionsChange.value()) : nullptr);
   }
 
   // Methods
@@ -995,6 +1070,71 @@ namespace margelo::nitro::codepad {
       auto __promise = Promise<void>::create();
       __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& /* unit */) {
         __promise->resolve();
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  void JHybridCodeEditorViewSpec::answerCompletions(double id, const std::shared_ptr<ArrayBuffer>& items, const std::string& text, bool incomplete) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(double /* id */, jni::alias_ref<JArrayBuffer::javaobject> /* items */, jni::alias_ref<jni::JString> /* text */, jboolean /* incomplete */)>("answerCompletions");
+    method(_javaPart, id, JArrayBuffer::wrap(items), jni::make_jstring(text), incomplete);
+  }
+  std::shared_ptr<Promise<void>> JHybridCodeEditorViewSpec::showCompletions() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>()>("showCompletions");
+    auto __result = method(_javaPart);
+    return [&]() {
+      auto __promise = Promise<void>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& /* unit */) {
+        __promise->resolve();
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<void>> JHybridCodeEditorViewSpec::hideCompletions() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>()>("hideCompletions");
+    auto __result = method(_javaPart);
+    return [&]() {
+      auto __promise = Promise<void>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& /* unit */) {
+        __promise->resolve();
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<void>> JHybridCodeEditorViewSpec::selectCompletion(double index) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(double /* index */)>("selectCompletion");
+    auto __result = method(_javaPart, index);
+    return [&]() {
+      auto __promise = Promise<void>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& /* unit */) {
+        __promise->resolve();
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<bool>> JHybridCodeEditorViewSpec::acceptCompletion(double index) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(double /* index */)>("acceptCompletion");
+    auto __result = method(_javaPart, index);
+    return [&]() {
+      auto __promise = Promise<bool>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<jni::JBoolean>(__boxedResult);
+        __promise->resolve(static_cast<bool>(__result->value()));
       });
       __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
         jni::JniException __jniError(__throwable);

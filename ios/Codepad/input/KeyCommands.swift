@@ -15,6 +15,7 @@ enum Key: Hashable, Sendable {
   case escape
   case backspace
   case forwardDelete
+  case space
   case letter(Character)
 }
 
@@ -58,6 +59,28 @@ enum KeyCommand: Hashable, Sendable {
 }
 
 enum KeyCommands {
+  /// Open the suggestion list. An iPad and a Mac can use Control and Space to switch keyboards, so there are two.
+  static let suggest: [(key: Key, modifiers: Modifiers)] = [(.space, .control), (.escape, .option)]
+
+  static func suggests(_ key: Key, _ modifiers: Modifiers) -> Bool {
+    suggest.contains { $0.key == key && $0.modifiers == modifiers }
+  }
+
+  /// The key as an open suggestion list takes it, nil for one that is not its own.
+  static func completionKey(_ key: Key, _ modifiers: Modifiers) -> CompletionKey? {
+    if !modifiers.isEmpty { return nil }
+    switch key {
+    case .up: return .up
+    case .down: return .down
+    case .pageUp: return .pageUp
+    case .pageDown: return .pageDown
+    case .tab: return .tab
+    case .enter: return .enter
+    case .escape: return .escape
+    default: return nil
+    }
+  }
+
   /// The Android table with the Mac modifiers: Option moves by word, Command reaches the line and the document
   /// ends and carries the shortcuts, Control is left to the system.
   static func map(_ key: Key, _ modifiers: Modifiers) -> KeyCommand? {
@@ -91,6 +114,8 @@ enum KeyCommands {
       return .delete
     case .escape:
       return .escape
+    case .space:
+      return nil
     case .letter(let c):
       if !command { return nil }
       switch c.lowercased().first ?? c {

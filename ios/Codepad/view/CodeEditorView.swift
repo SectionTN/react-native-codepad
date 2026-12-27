@@ -70,6 +70,43 @@ final class CodeEditorView: UIScrollView {
   /// Android's SCROLL_DURATION_MS.
   static let scrollDuration: CFTimeInterval = 0.25
 
+  /// What the suggestion list needs of the view.
+  private final class ListHost: CompletionHost {
+    private unowned let view: CodeEditorView
+
+    init(_ view: CodeEditorView) {
+      self.view = view
+    }
+
+    var snapshot: Snapshot? { view.snapshot }
+    var listener: ((CompletionList) -> Void)? { view.onCompletions }
+    var suspended: Bool { view.textInput.session.marked != nil }
+
+    func schedule(after millis: Int, _ task: @escaping @MainActor () -> Void) -> any CompletionTask {
+      let item = DispatchWorkItem { MainActor.assumeIsolated { task() } }
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(millis), execute: item)
+      return item
+    }
+
+    func request(_ request: CompletionRequest, textBefore: String) {
+      view.onCompletionRequest?(request, textBefore)
+    }
+
+    func dropRequest() {
+      view.onCompletionRequest?(nil, "")
+    }
+
+    func place(at offset: Int) -> CGRect? {
+      let line = view.docLineAt(offset)
+      return view.caretRect(view.rowMetrics(), line: line, column: offset - view.docLineStart(line))
+    }
+
+    // The frame that is under way reports at its end.
+    func changed() {
+      if !view.layingOut { view.setNeedsLayout() }
+    }
+  }
+
   /// An animated scrollToLine in flight.
   private struct LineScroll {
     let line: Int
@@ -95,6 +132,10 @@ final class CodeEditorView: UIScrollView {
   var onGapLayout: (([GapRect]) -> Void)?
   var onEditorFocus: (() -> Void)?
   var onEditorBlur: (() -> Void)?
+  /// The suggestion list after a frame that changed it. No rows are read without a listener.
+  var onCompletions: ((CompletionList) -> Void)?
+  /// The provider's work with the line up to the caret, nil when nobody waits for the last one any more.
+  var onCompletionRequest: ((CompletionRequest?, String) -> Void)?
   private(set) var isReadOnly = false
 
   let textInput: TextInputView
@@ -102,6 +143,13 @@ final class CodeEditorView: UIScrollView {
   private(set) lazy var undoBridge = CodeEditorUndoManager(editor: self)
   private let gutter = GutterView()
   private var search: SearchController?
+  private(set) lazy var completions = CompletionController(core: core, host: ListHost(self))
+  private var completionConfig = CompletionConfig()
+  private var layingOut = false
+  // The scrollers around the editor while a list is open, and whether one hid the caret since the last draw.
+  private var listWatch: [NSKeyValueObservation] = []
+  private var watchesList = false
+  private var pageHidCaret = false
   private var goalX: CGFloat?
   private var movingVertically = false
   private var theme = ThemeColors.default
@@ -219,6 +267,7 @@ final class CodeEditorView: UIScrollView {
   func setText(_ text: String, keepHistory: Bool) {
     textInput.session.reset()
     core.setText(text, keepHistory: keepHistory)
+    completions.touch()
     stopLineScroll()
     viewport.scrollTo(0, 0)
     pushScroll()
@@ -232,6 +281,7 @@ final class CodeEditorView: UIScrollView {
     ensureEngine().setLanguage(id)
     // The old grammar's tree would paint garbage under the new query until the next snapshot lands.
     snapshot = nil
+    completions.touch()
     cache.clear()
     setNeedsLayout()
   }
@@ -306,10 +356,23 @@ final class CodeEditorView: UIScrollView {
   func setReadOnly(_ enabled: Bool) {
     isReadOnly = enabled
     textInput.isReadOnly = enabled
+    configureCompletions()
   }
 
   func setSuggestions(_ mode: Suggestions) {
     textInput.setSuggestions(mode)
+  }
+
+  func setCompletions(_ config: CompletionConfig) {
+    completionConfig = config
+    configureCompletions()
+  }
+
+  private func configureCompletions() {
+    var config = completionConfig
+    config.enabled = config.enabled && !isReadOnly
+    completions.configure(config)
+    textInput.setOffersCompletions(config.enabled)
   }
 
   func setPlaceholder(_ text: String?) {
@@ -619,7 +682,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   func paste(origin: ChangeOrigin = .input) {
-    if !isReadOnly && clipboard.paste(core, origin: origin) { revealAfterInput() }
+    if !isReadOnly && inputWork(.paste, { clipboard.paste(core, origin: origin) }) { revealAfterInput() }
   }
 
   func selectAll() {
@@ -647,8 +710,10 @@ final class CodeEditorView: UIScrollView {
   /// Types through the keyboard path: auto closing, the indenter on a newline, typing coalescing.
   func typeText(_ text: String) {
     if isReadOnly || text.isEmpty { return }
-    if textInput.session.marked != nil { textInput.session.unmarkText() }
-    core.typeText(text)
+    inputWork(.text) {
+      if textInput.session.marked != nil { textInput.session.unmarkText() }
+      core.typeText(text)
+    }
     revealAfterInput()
   }
 
@@ -670,6 +735,86 @@ final class CodeEditorView: UIScrollView {
     core.setSelection(anchor: extend ? core.selection.anchor : result.offset, head: result.offset)
     movingVertically = false
     goalX = result.goalX
+  }
+
+  // Suggestions
+
+  /// Opens the list at the caret, in view and with the focus, since a list gets its keys there.
+  func showCompletions() {
+    if !completions.enabled { return }
+    if !hasFocus { focus() }
+    if !hasFocus { return }
+    revealSelection()
+    completions.show()
+  }
+
+  /// The edit is not the keyboard's own, so its input delegate hears of the new text and forgets the word it knew.
+  func acceptCompletion(_ index: Int) -> Bool {
+    if !completions.accept(index) { return false }
+    if !hasFocus { focus() }
+    revealAfterInput()
+    return true
+  }
+
+  /// Asks an open list first. False when the key does what it does without one.
+  func listTakes(_ key: CompletionKey) -> Bool {
+    switch completions.key(key) {
+    case .pass: return false
+    case .handled: return true
+    case .accept: return acceptCompletion(-1)
+    }
+  }
+
+  /// Unmount: JavaScript is gone, so the list and its requests end without a word.
+  func close() {
+    completions.close()
+    watchList()
+  }
+
+  // The editor draws no frame while only the page around it scrolls.
+  private func watchList() {
+    if completions.open == watchesList { return }
+    watchesList = completions.open
+    for watch in listWatch { watch.invalidate() }
+    listWatch = []
+    if !watchesList { return }
+    let scrolled: @Sendable () -> Void = { [weak self] in
+      MainActor.assumeIsolated { self?.pageScrolled() }
+    }
+    var view = superview
+    while let current = view {
+      if let scroller = current as? UIScrollView {
+        listWatch.append(scroller.observe(\.contentOffset, options: []) { _, _ in scrolled() })
+      }
+      view = current.superview
+    }
+  }
+
+  // The last draw can be older than the text, so the next one decides.
+  private func pageScrolled() {
+    if pageHidCaret || caretInView() { return }
+    pageHidCaret = true
+    setNeedsLayout()
+  }
+
+  // Whether any of the caret showed in the last draw, above the keyboard and inside every scroller around.
+  private func caretInView() -> Bool {
+    guard let window, let caret = latestFrame.caret else { return false }
+    let left = CGFloat(viewport.textAreaLeft)
+    let area = CGRect(x: left, y: 0, width: max(0, bounds.width - left), height: max(0, bounds.height - keyboardInset))
+    let own: CGRect = caret.intersection(area)
+    if own.isEmpty { return false }
+    // The frame's rect stands still while the view's own coordinates scroll.
+    var shown: CGRect = convert(own.offsetBy(dx: bounds.minX, dy: bounds.minY), to: window)
+    if keyboardUp && shown.minY >= keyboardTop { return false }
+    var view = superview
+    while let current = view, !shown.isEmpty {
+      if let scroller = current as? UIScrollView {
+        shown = shown.intersection(scroller.convert(scroller.bounds, to: window))
+      }
+      view = current.superview
+    }
+    return !shown.isEmpty
   }
 
   // Search
@@ -881,10 +1026,15 @@ final class CodeEditorView: UIScrollView {
     if inputTime == 0 && debugSwitch() { inputTime = time }
   }
 
-  /// Adds the time a key handler or keyboard call spends on the main thread to the next paint line.
-  func inputWork<T>(_ block: () throws -> T) rethrows -> T {
+  /// Runs a key handler or keyboard call, marks the suggestion list and adds the time to the next paint line.
+  func inputWork<T>(_ input: CompletionController.Input, _ block: () throws -> T) rethrows -> T {
     let started = CACurrentMediaTime()
-    defer { if inputTime != 0 { inputWork += CACurrentMediaTime() - started } }
+    let list = completions
+    list.beginInput()
+    defer {
+      list.endInput(input)
+      if inputTime != 0 { inputWork += CACurrentMediaTime() - started }
+    }
     return try block()
   }
 
@@ -892,7 +1042,12 @@ final class CodeEditorView: UIScrollView {
   func textInputFocusChanged(_ focused: Bool) {
     focusLock.withLock { $0 = focused }
     selectionViewsDirty = true
-    if focused { revealPending = true } else { textInput.menu.hide() }
+    if focused {
+      revealPending = true
+    } else {
+      textInput.menu.hide()
+      completions.hide()
+    }
     watchPage()
     setNeedsLayout()
     if focused { onEditorFocus?() } else { onEditorBlur?() }
@@ -911,6 +1066,7 @@ final class CodeEditorView: UIScrollView {
       snapshot = nil
       stopKeyboardTracker()
       watchPage()
+      leaveList()
     } else {
       _ = ensureEngine()
       if avoidsKeyboard { startKeyboardTracker() }
@@ -919,9 +1075,24 @@ final class CodeEditorView: UIScrollView {
     }
   }
 
+  // No frame follows to report that the list is gone. An unmount closes the list before this runs.
+  private func leaveList() {
+    if !completions.enabled { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, window == nil else { return }
+      completions.hide()
+      completions.report()
+      watchList()
+    }
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
+    layingOut = true
+    defer { layingOut = false }
     frameStart = CACurrentMediaTime()
+    // UIKit's calls since the last frame are one batch. The sync reads the document, which the draw must not.
+    completions.flush()
     let w = Int(bounds.width.rounded())
     let h = Int(bounds.height.rounded())
     if w != viewport.width || h != viewport.height { sizeChanged(w, h) }
@@ -973,6 +1144,7 @@ final class CodeEditorView: UIScrollView {
     viewport.endDraw()
     core.document.drawing = false
     drawFrame = nil
+    let listScrolled = scrollDirty || pageHidCaret
     if scrollDirty {
       scrollDirty = false
       textInput.menu.hide()
@@ -998,11 +1170,18 @@ final class CodeEditorView: UIScrollView {
       ready = true
       onReady?()
     }
-    if inputTime != 0 { logPaint() } else if scrolled { logFrame() }
     if pageRevealPending {
       pageRevealPending = false
       revealInPage()
     }
+    // After the draw and the reveals, since the line of a caret that just moved has no layout before.
+    if listScrolled {
+      pageHidCaret = completions.stale
+      if !pageHidCaret && completions.open && !caretInView() { completions.hide() }
+    }
+    completions.report()
+    watchList()
+    if inputTime != 0 { logPaint() } else if scrolled { logFrame() }
   }
 
   private func wire(_ core: EditorCore) {
@@ -1015,6 +1194,9 @@ final class CodeEditorView: UIScrollView {
     textInput.session = MarkedTextSession(core: core)
     search?.close()
     search = nil
+    completions.close()
+    completions = CompletionController(core: core, host: ListHost(self))
+    configureCompletions()
   }
 
   private func runAutoFocus() {
@@ -1023,6 +1205,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   private func onSelectionMoved() {
+    completions.touch()
     if !movingVertically { goalX = nil }
     selectionDirty = true
     selectionViewsDirty = true
@@ -1034,6 +1217,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   private func onDocumentChange(_ change: Change, _ origin: ChangeOrigin) {
+    completions.touch()
     let doc = core.document
     let first = doc.lineAt(change.start)
     let oldCount = lineSpan(change.removed)
@@ -1161,6 +1345,7 @@ final class CodeEditorView: UIScrollView {
     let previous = snapshot
     snapshot = next
     if let previous { engine?.release(previous) }
+    completions.afterSnapshot()
     if debugSwitch() {
       let s = next.stats
       DebugSwitch.log.info(
@@ -1621,12 +1806,11 @@ final class CodeEditorView: UIScrollView {
     layer.isHidden = false
   }
 
-  /// The caret rect in visible area points, nil while the line has no layout.
-  private func caretRect(_ m: RowMetrics, line: Int) -> CGRect? {
+  /// The rect of a caret at a column in visible area points, nil while the line has no layout.
+  private func caretRect(_ m: RowMetrics, line: Int, column: Int) -> CGRect? {
     guard let entry = cache[line] else { return nil }
-    let col = core.selection.head - docLineStart(line)
-    let x = viewport.viewX(entry.layout.caretX(col))
-    let top = CGFloat(viewport.lineTop(line) + entry.layout.rowOf(col) * m.rowHeight)
+    let x = viewport.viewX(entry.layout.caretX(column))
+    let top = CGFloat(viewport.lineTop(line) + entry.layout.rowOf(column) * m.rowHeight)
     return CGRect(x: x, y: top, width: CodeEditorView.caretWidth, height: CGFloat(m.rowHeight))
   }
 
@@ -1641,8 +1825,9 @@ final class CodeEditorView: UIScrollView {
   private func publish(_ first: Int, _ last: Int, _ caretLine: Int, _ m: RowMetrics) {
     let gaps = gapRects(m)
     if gaps != latestFrame.gaps { gapsDirty = true }
+    let caret = caretRect(m, line: caretLine, column: core.selection.head - docLineStart(caretLine))
     let frame = FrameInfo(
-      firstLine: first, lastLine: last, caret: caretRect(m, line: caretLine), scrollX: CGFloat(viewport.scrollX),
+      firstLine: first, lastLine: last, caret: caret, scrollX: CGFloat(viewport.scrollX),
       scrollY: CGFloat(viewport.scrollY), contentWidth: CGFloat(viewport.contentWidth),
       contentHeight: CGFloat(viewport.contentHeight), gaps: gaps)
     frameLock.withLock { $0 = frame }

@@ -1,3 +1,4 @@
+import type { CompletionKey } from '../core/Completions';
 import type { MoveUnit } from '../core/EditorCore';
 
 export type KeyLike = {
@@ -14,7 +15,7 @@ export type KeyLike = {
 export type KeyCommand =
   | { kind: 'move'; unit: MoveUnit; forward: boolean; extend: boolean }
   | { kind: 'vertical'; by: 'row' | 'page'; forward: boolean; extend: boolean }
-  | { kind: 'tab' | 'shiftTab' | 'undo' | 'redo' | 'selectAll' };
+  | { kind: 'tab' | 'shiftTab' | 'undo' | 'redo' | 'selectAll' | 'suggest' };
 
 // Keydown 229 is a key the keyboard's composition takes.
 const COMPOSING_KEY_CODE = 229;
@@ -25,6 +26,23 @@ function letter(k: KeyLike): string {
   // A layout that prints ASCII there keeps its key, as Dvorak's ; where QWERTY has Z.
   if (/^[\x20-\x7e]$/.test(key)) return key;
   return /^Key[A-Z]$/.test(k.code ?? '') ? (k.code as string).slice(3).toLowerCase() : key;
+}
+
+const COMPLETION_KEYS: Partial<Record<string, CompletionKey>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  PageUp: 'pageUp',
+  PageDown: 'pageDown',
+  Tab: 'tab',
+  Enter: 'enter',
+  Escape: 'escape',
+};
+
+// The key as an open suggestion list takes it, or null for one that is not its own.
+export function completionKey(k: KeyLike): CompletionKey | null {
+  if (k.isComposing || k.keyCode === COMPOSING_KEY_CODE) return null;
+  if (k.shiftKey || k.altKey || k.ctrlKey || k.metaKey) return null;
+  return COMPLETION_KEYS[k.key] ?? null;
 }
 
 // What a hardware key asks the editor to do, or null for a key the textarea handles itself.
@@ -79,6 +97,13 @@ export function keyCommand(k: KeyLike, mac: boolean): KeyCommand | null {
     case 'Tab':
       if (!plain) return null;
       return { kind: k.shiftKey ? 'shiftTab' : 'tab' };
+    case ' ':
+      if (k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) return { kind: 'suggest' };
+      break;
+    case 'Escape':
+      // A Mac can keep Control and Space for its input sources.
+      if (mac && k.altKey && !k.metaKey && !k.ctrlKey && !k.shiftKey) return { kind: 'suggest' };
+      break;
   }
   if (!primary || k.altKey) return null;
   switch (letter(k)) {

@@ -89,6 +89,7 @@ struct CompletionRequest: Hashable, Sendable {
   }
 
   let id: Int
+  /// The part of the word in front of the caret, while `range` is the whole word.
   let word: String
   let range: TextRange
   let position: Position
@@ -186,11 +187,12 @@ final class Completions {
     var language: OpaquePointer?
     if cp_completion_request(document.handle, Int32(clamping: id), &out, &language) == 0 { return nil }
     let range = TextRange(start: Int(out[0]), end: Int(out[1]))
+    let position = Position(line: Int(out[2]), column: Int(out[3]))
+    let caret = document.positionToOffset(line: position.line, column: position.column)
     return CompletionRequest(
-      id: id, word: document.text(range.start, range.end), range: range,
-      position: Position(line: Int(out[2]), column: Int(out[3])), inside: CompletionRequest.Inside(rawValue: out[4])!,
-      reason: CompletionRequest.Reason(rawValue: out[5])!, revision: Int(out[6]),
-      languageId: language.map { String(cString: cp_language_id($0)) })
+      id: id, word: document.text(range.start, caret), range: range, position: position,
+      inside: CompletionRequest.Inside(rawValue: out[4])!, reason: CompletionRequest.Reason(rawValue: out[5])!,
+      revision: Int(out[6]), languageId: language.map { String(cString: cp_language_id($0)) })
   }
 
   /// `items` and `text` as `cp_completion_answer` lays them out. False when nobody waits for `id` or they are malformed.

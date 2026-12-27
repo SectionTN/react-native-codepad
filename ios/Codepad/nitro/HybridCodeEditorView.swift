@@ -8,7 +8,7 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   private enum Prop: CaseIterable {
     case text, language, theme, font, lineNumbers, softWrap, readOnly, highlightActiveLine, matchBrackets, placeholder
     case scrollEnabled, contentInsets, textPadding, avoidKeyboard, keyboardOffset, suggestions, autoFocus, settings
-    case decorations
+    case decorations, completions
   }
 
   private let editor: CodeEditorView
@@ -80,6 +80,18 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
     }
   }
 
+  var completions: NativeCompletionOptions? { didSet { dirty.insert(.completions) } }
+  var onCompletionRequest: ((_ r: NativeCompletionRequest) -> Void)?
+  // The editor reads the rows only for a listener.
+  var onCompletionsChange: ((_ e: NativeCompletions) -> Void)? {
+    didSet {
+      let listener = onCompletionsChange
+      MainActor.assumeIsolated {
+        editor.onCompletions = listener.map { cb in { list in cb(Self.toNative(list)) } }
+      }
+    }
+  }
+
   override init() {
     editor = MainActor.assumeIsolated { CodeEditorView() }
     super.init()
@@ -109,6 +121,13 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
     }
     editor.onEditorFocus = { [weak self] in self?.onEditorFocus?() }
     editor.onEditorBlur = { [weak self] in self?.onEditorBlur?() }
+    editor.onCompletionRequest = { [weak self] request, textBefore in
+      self?.onCompletionRequest?(Self.toNative(request, textBefore))
+    }
+  }
+
+  func onDropView() {
+    MainActor.assumeIsolated { editor.close() }
   }
 
   // Props
@@ -156,6 +175,7 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
           autoCloseBrackets: autoCloseBrackets ?? true))
     case .decorations:
       applyDecorations(force: false)
+    case .completions: editor.setCompletions(completions.map(Self.toConfig) ?? CompletionConfig())
     }
   }
 
@@ -406,6 +426,112 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
 
   func deleteForward() throws -> Promise<Void> {
     onMain { $0.perform(.delete) }
+  }
+
+  // Suggestions
+
+  /// Copies the buffer, which belongs to JavaScript and is gone once this returns. An empty one has no memory to read.
+  func answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Bool) throws {
+    let count = items.size / MemoryLayout<Int32>.size
+    var ints = [Int32](repeating: 0, count: count)
+    if count > 0 { memcpy(&ints, items.data, count * MemoryLayout<Int32>.size) }
+    let (request, answer) = (Self.int(id), ints)
+    let editor = editor
+    editor.runOnMain { editor.completions.answer(request, items: answer, text: text, incomplete: incomplete) }
+  }
+
+  func showCompletions() throws -> Promise<Void> {
+    onMain { $0.showCompletions() }
+  }
+
+  func hideCompletions() throws -> Promise<Void> {
+    onMain { $0.completions.hide() }
+  }
+
+  func selectCompletion(index: Double) throws -> Promise<Void> {
+    let row = Self.row(index)
+    return onMain { $0.completions.select(row) }
+  }
+
+  func acceptCompletion(index: Double) throws -> Promise<Bool> {
+    let row = Self.row(index)
+    return deferred { editor, promise in promise.resolve(withResult: editor.acceptCompletion(row)) }
+  }
+
+  /// The app's number as it is. NaN and a fraction are no row, where a clamp would make them the first one.
+  private static func row(_ index: Double) -> Int {
+    Int(exactly: index) ?? -2
+  }
+
+  private static func toConfig(_ o: NativeCompletionOptions) -> CompletionConfig {
+    CompletionConfig(
+      enabled: o.enabled, builtIn: o.builtIn, provider: o.provider, triggerCharacters: o.triggerCharacters,
+      minLength: int(o.minLength))
+  }
+
+  // Plain statements in the two below, since Swift 6.2 can fail to type check many number conversions in one call.
+  private static func toNative(_ list: CompletionList) -> NativeCompletions {
+    var rows: [NativeCompletionRow] = []
+    rows.reserveCapacity(list.rows.count)
+    for row in list.rows {
+      let index = Double(row.index)
+      rows.append(NativeCompletionRow(index: index, label: row.label, kind: toNative(row.kind)))
+    }
+    let total = Double(list.total)
+    let selected = Double(list.selected)
+    let start = Double(list.start)
+    let end = Double(list.end)
+    return NativeCompletions(
+      open: list.open, rows: rows, total: total, selected: selected, start: start, end: end, rect: nativeRect(list.place),
+      loading: list.loading)
+  }
+
+  /// Without a request the id is 0, which says that nobody waits for the last one any more.
+  private static func toNative(_ request: CompletionRequest?, _ textBefore: String) -> NativeCompletionRequest {
+    let id = Double(request?.id ?? 0)
+    let start = Double(request?.range.start ?? 0)
+    let end = Double(request?.range.end ?? 0)
+    let line = Double(request?.position.line ?? 0)
+    let column = Double(request?.position.column ?? 0)
+    let revision = Double(request?.revision ?? 0)
+    return NativeCompletionRequest(
+      id: id, word: request?.word ?? "", start: start, end: end, line: line, column: column, textBefore: textBefore,
+      language: request?.languageId ?? "", inside: toNative(request?.inside ?? .code),
+      reason: toNative(request?.reason ?? .typing), revision: revision)
+  }
+
+  // By name, since the raw values of the generated enums do not follow the core's order.
+  private static func toNative(_ inside: CompletionRequest.Inside) -> NativeCompletionInside {
+    switch inside {
+    case .code: .code
+    case .string: .string
+    case .comment: .comment
+    case .text: .text
+    }
+  }
+
+  private static func toNative(_ reason: CompletionRequest.Reason) -> NativeCompletionReason {
+    switch reason {
+    case .typing: .typing
+    case .character: .character
+    case .manual: .manual
+    }
+  }
+
+  private static func toNative(_ kind: CompletionKind) -> NativeCompletionKind {
+    switch kind {
+    case .function: .function
+    case .method: .method
+    case .variable: .variable
+    case .constant: .constant
+    case .property: .property
+    case .class: .class
+    case .type: .type
+    case .module: .module
+    case .keyword: .keyword
+    case .snippet: .snippet
+    case .text: .text
+    }
   }
 
   // Helpers

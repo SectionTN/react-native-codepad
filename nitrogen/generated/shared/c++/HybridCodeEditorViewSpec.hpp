@@ -31,6 +31,12 @@ namespace margelo::nitro::codepad { struct NativeContentSize; }
 namespace margelo::nitro::codepad { struct NativeDecoration; }
 // Forward declaration of `NativeGap` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeGap; }
+// Forward declaration of `NativeCompletionOptions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionRequest` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
+// Forward declaration of `NativeCompletions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletions; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeRect` to properly resolve imports.
@@ -59,6 +65,9 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeDecoration.hpp"
 #include <vector>
 #include "NativeGap.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "NativeCompletions.hpp"
 #include "NativePosition.hpp"
 #include "NativeRect.hpp"
 #include "NativeVisibleLines.hpp"
@@ -67,6 +76,7 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeSearchQuery.hpp"
 #include "NativeSearchHit.hpp"
 #include "NativeCaretDirection.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
 
 namespace margelo::nitro::codepad {
 
@@ -163,6 +173,12 @@ namespace margelo::nitro::codepad {
       virtual void setDecorationsRevision(std::optional<double> decorationsRevision) = 0;
       virtual std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>> getOnGapLayout() = 0;
       virtual void setOnGapLayout(const std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>& onGapLayout) = 0;
+      virtual std::optional<NativeCompletionOptions> getCompletions() = 0;
+      virtual void setCompletions(const std::optional<NativeCompletionOptions>& completions) = 0;
+      virtual std::optional<std::function<void(const NativeCompletionRequest& /* r */)>> getOnCompletionRequest() = 0;
+      virtual void setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) = 0;
+      virtual std::optional<std::function<void(const NativeCompletions& /* e */)>> getOnCompletionsChange() = 0;
+      virtual void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) = 0;
 
     public:
       // Methods
@@ -207,6 +223,11 @@ namespace margelo::nitro::codepad {
       virtual std::shared_ptr<Promise<void>> typeText(const std::string& text) = 0;
       virtual std::shared_ptr<Promise<void>> deleteBackward() = 0;
       virtual std::shared_ptr<Promise<void>> deleteForward() = 0;
+      virtual void answerCompletions(double id, const std::shared_ptr<ArrayBuffer>& items, const std::string& text, bool incomplete) = 0;
+      virtual std::shared_ptr<Promise<void>> showCompletions() = 0;
+      virtual std::shared_ptr<Promise<void>> hideCompletions() = 0;
+      virtual std::shared_ptr<Promise<void>> selectCompletion(double index) = 0;
+      virtual std::shared_ptr<Promise<bool>> acceptCompletion(double index) = 0;
 
     protected:
       // Hybrid Setup

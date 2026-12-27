@@ -39,6 +39,9 @@ export default {
     "decorations": true,
     "decorationsRevision": true,
     "onGapLayout": true,
+    "completions": true,
+    "onCompletionRequest": true,
+    "onCompletionsChange": true,
     "hybridRef": true
   }
 } as const;

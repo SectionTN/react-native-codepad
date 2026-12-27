@@ -71,6 +71,7 @@ data class CompletionRow(
 
 data class CompletionRequest(
   val id: Int,
+  /** The part of the word in front of the caret, while [range] is the whole word. */
   val word: String,
   val range: Range,
   val position: Position,
@@ -157,9 +158,10 @@ class Completions internal constructor(private val core: EditorCore) {
     val language = LongArray(1)
     if (!CoreNative.completionRequest(core.handle(), id, out, language)) return null
     val range = Range(out[0], out[1])
+    val caret = core.document.positionToOffset(out[2], out[3])
     return CompletionRequest(
       id = id,
-      word = core.document.text(range.start, range.end),
+      word = core.document.text(range.start, caret),
       range = range,
       position = Position(out[2], out[3]),
       inside = CompletionRequest.Inside.entries[out[4]],

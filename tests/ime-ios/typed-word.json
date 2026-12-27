@@ -1,0 +1,48 @@
+{
+  "name": "typed-word",
+  "source": "hand written from the calls in latin.json: a word letter by letter, a backspace that selects first, a space",
+  "recordedAt": "2026-12-27",
+  "sessions": [
+    {
+      "initial": { "text": "console ", "selection": [8, 8] },
+      "steps": [
+        {
+          "t": 0,
+          "call": "insertText",
+          "args": ["c"],
+          "after": { "sel": [9, 9], "marked": null, "text": "console c" }
+        },
+        {
+          "t": 180,
+          "call": "insertText",
+          "args": ["o"],
+          "after": { "sel": [10, 10], "marked": null, "text": "console co" }
+        },
+        {
+          "t": 350,
+          "call": "insertText",
+          "args": ["n"],
+          "after": { "sel": [11, 11], "marked": null, "text": "console con" }
+        },
+        {
+          "t": 900,
+          "call": "setSelection",
+          "args": [[10, 11]],
+          "after": { "sel": [10, 11], "marked": null, "text": "console con" }
+        },
+        {
+          "t": 900,
+          "call": "deleteBackward",
+          "args": [],
+          "after": { "sel": [10, 10], "marked": null, "text": "console co" }
+        },
+        {
+          "t": 1100,
+          "call": "insertText",
+          "args": [" "],
+          "after": { "sel": [11, 11], "marked": null, "text": "console co " }
+        }
+      ]
+    }
+  ]
+}

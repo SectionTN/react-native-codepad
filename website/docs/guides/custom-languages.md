@@ -24,6 +24,7 @@ my-grammar/
     injections.scm      optional
     indents.scm         optional
     indent-triggers.txt optional
+    completions.txt     optional
 ```
 
 A scanner must be written in C, and every file it includes, directly or through a header, must be inside `src/`.
@@ -52,7 +53,7 @@ The command stops with a message, and doesn't write anything, when:
 - the id is a Kotlin or Java keyword, or the id of a language CodePad ships
 - the grammar has the name of a language CodePad ships, as a fork of one does (rename it in `grammar.js` and generate again)
 - the highlights or injections query uses a predicate the editor can't run, or starts with an `; inherits:` line
-- a line of `indent-triggers.txt` isn't in the format it needs
+- a line of `indent-triggers.txt` or `completions.txt` isn't in the format it needs
 - the parser comes from a tree-sitter version the editor can't load (generate it again with tree-sitter 0.26)
 - the scanner is C++ (`scanner.cc`), or a file in `src/` includes one from outside it
 - the output folder exists and the command didn't write it
@@ -122,3 +123,27 @@ block_open	oi	end
 - The node type of the word that opens a block, then `o` (or `oi` to ignore case), then the text that closes the block.
 
 If the command can't use your `indents.scm`, it prints a warning and builds the package without indentation. Enter then keeps the indentation of the line before.
+
+## Suggestions
+
+With the [`completions`](/reference/props/#completions) prop, the editor suggests the names in the file and the words of your language. The command finds both by itself: the words in `src/grammar.json` and the names from `highlights.scm`. It writes a keyword that ignores case in lowercase.
+
+Add a `completions.txt` to correct what it found, for example when your scanner reads the keywords. The columns are split by a tab:
+
+```text title="queries/completions.txt"
+Begin
+End
+size
+names	identifier	function_name
+signs	-
+after	.	size
+text	raw_text
+```
+
+- A line without a tab is a word to suggest, spelled as the editor puts it in. A word can start with a sign, such as `@media`, and then shows only after that sign.
+- `names` lists the node types whose text is a name, such as a variable or a function.
+- `signs` gives the characters a word can contain besides letters, digits and `_`, all in one column.
+- `after` gives a sign that reaches into something, such as `.`, and the words that can follow it. The language's other words don't show there, and each word you list must be one of the language's words. Write one line per sign.
+- `text` lists the node types that hold plain text, where the editor suggests nothing by itself.
+
+The words and each of the four settings are separate parts. A part in your file replaces what the command found, and a part you leave out stays as found. A setting with nothing after the tab means none.
