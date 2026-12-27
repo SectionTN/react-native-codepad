@@ -235,6 +235,11 @@ bool CompiledQuery::holds(const Predicate &p, const TSQueryMatch &match, const T
   return p.negate ? !base : base;
 }
 
+bool comment_language(const cp_language &language) {
+  const std::string &id = language.id;
+  return id == "comment" || id == "jsdoc" || id == "javadoc" || id == "luadoc" || id == "phpdoc";
+}
+
 }  // namespace codepad
 
 namespace {
@@ -269,10 +274,10 @@ extern "C" cp_language *cp_language_load(const char *id, const void *ts_language
                     std::to_string(TREE_SITTER_LANGUAGE_VERSION));
     return nullptr;
   }
-  std::string_view texts[4];
+  std::string_view texts[CP_QUERY_COMPLETIONS + 1];
   for (uint32_t i = 0; queries && i < count; i++) {
     const cp_query &q = queries[i];
-    if (q.kind >= 0 && q.kind < 4) texts[q.kind] = {q.text ? q.text : "", q.text ? q.length : 0};
+    if (q.kind >= 0 && q.kind <= CP_QUERY_COMPLETIONS) texts[q.kind] = {q.text ? q.text : "", q.text ? q.length : 0};
   }
   std::string message;
   auto compiled = codepad::CompiledQuery::compile(grammar, texts[CP_QUERY_HIGHLIGHTS], name + " highlights", message);
@@ -292,6 +297,7 @@ extern "C" cp_language *cp_language_load(const char *id, const void *ts_language
   }
   language->indents.set(texts[CP_QUERY_INDENTS], name + " indents");
   language->indent_tokens = codepad::triggers::parse(texts[CP_QUERY_INDENT_TRIGGERS]);
+  language->completions.set(texts[CP_QUERY_COMPLETIONS]);
   return language;
 }
 

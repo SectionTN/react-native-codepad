@@ -23,9 +23,9 @@ const MAX_SOURCE = 10_000;
 const NO_SIGN = /[\s()[\]{}<>"'`\\]/;
 
 /** What grammars.json says about a grammar that its files do not. */
-export type Given = Pick<GrammarEntry, 'notNames' | 'notWords' | 'signs' | 'words'>;
+export type Given = Pick<GrammarEntry, 'notNames' | 'notWords' | 'signs' | 'text' | 'words'>;
 
-/** The lines of completions.txt: the words of a grammar, the node types that hold a name, the signs a word can take. */
+/** The lines of completions.txt: the words of a grammar, then its settings, each a key and its values split by tabs. */
 export function completionLines(
   highlights: string,
   grammar: GrammarJson | null,
@@ -60,6 +60,10 @@ export function completionLines(
   lines.sort();
   if (names.length > 0) lines.push(['names', ...names.sort()].join('\t'));
   if (signs !== '') lines.push(`signs\t${signs}`);
+  const types = read?.types();
+  for (const type of given.text ?? [])
+    if (types && !types.has(type)) throw new Error(`text: the grammar has no node ${type}`);
+  if (given.text?.length) lines.push(['text', ...given.text].join('\t'));
   return lines;
 }
 

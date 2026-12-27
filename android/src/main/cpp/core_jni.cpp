@@ -156,14 +156,15 @@ FN(abiRange)(JNIEnv *e, jclass) -> jintArray {
 
 // error[0] receives the message: set on failure, and on success when only the injections or indents failed.
 FN(languageLoad)(JNIEnv *e, jclass, jstring jid, jlong pointer, jbyteArray highlights, jbyteArray injections,
-                 jbyteArray indents, jbyteArray indentTriggers, jobjectArray error) -> jlong {
+                 jbyteArray indents, jbyteArray indentTriggers, jbyteArray completions, jobjectArray error) -> jlong {
   const char *id = e->GetStringUTFChars(jid, nullptr);
   if (id == nullptr) return 0;
-  jbyteArray arrays[] = {highlights, injections, indents, indentTriggers};
-  const int32_t kinds[] = {CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS};
-  std::vector<char> bytes[4];
+  jbyteArray arrays[] = {highlights, injections, indents, indentTriggers, completions};
+  const int32_t kinds[] = {CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS,
+                           CP_QUERY_COMPLETIONS};
+  std::vector<char> bytes[5];
   std::vector<cp_query> queries;
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < 5; k++) {
     if (arrays[k] == nullptr) continue;
     jsize n = e->GetArrayLength(arrays[k]);
     bytes[k].resize(static_cast<size_t>(n));

@@ -11,6 +11,7 @@
 
 #include "codepad.h"
 #include "completion_match.hpp"
+#include "completion_place.hpp"
 #include "decorations.hpp"
 #include "document.hpp"
 #include "undo.hpp"
@@ -29,7 +30,7 @@ struct Item {
   int32_t id = 0;
   Source source = Source::kProvider;
   uint8_t kind = 0;
-  // 0 the provider's, 1 a name, 2 a word the grammar accepts here, 3 another word.
+  // 0 the provider's, 1 a name, 2 a word the grammar may take here, 3 one it has no token for, 4 one it refuses here.
   uint8_t order = 0;
   // How far its nearest use is from the caret.
   int32_t near = INT32_MAX;
@@ -40,8 +41,12 @@ struct Item {
   std::u16string_view detail;
   std::u16string_view filter;
   std::u16string_view sort;
-  // letters_of the filter.
+  // letters_of the filter, maybe with some bits more.
   uint64_t letters = 0;
+  // How much of the label stands before the typed word already.
+  int32_t lead = 0;
+  // The signs that end the insert, left out when they stand behind the word already.
+  int32_t behind = 0;
   // Its own range in the text of the request, -1 for the typed word.
   int32_t start = -1;
   int32_t end = -1;
@@ -78,8 +83,9 @@ class Completion {
   // Undo, redo or setText put another text in place.
   void replaced();
 
-  const cp_completion_state &sync(int32_t flags);
-  const cp_completion_state &show(int32_t flags);
+  // snapshot is the latest or nullptr, and is not kept.
+  const cp_completion_state &sync(const cp_snapshot *snapshot, int32_t flags);
+  const cp_completion_state &show(const cp_snapshot *snapshot, int32_t flags);
   void hide();
   void select(int32_t index);
   int32_t key(int32_t key, int32_t flags);
@@ -91,7 +97,7 @@ class Completion {
     return items_[static_cast<size_t>(rows_[static_cast<size_t>(index)].item)];
   }
   // The unit offsets in the row's label that the typed letters matched.
-  std::vector<int32_t> matched(int32_t index) const { return completion::matched(word_.typed(), row(index).label); }
+  std::vector<int32_t> matched(int32_t index) const;
 
   // True while the word at the caret waits for the answer to this request.
   bool wants(int32_t id) const;
@@ -135,21 +141,35 @@ class Completion {
   static Typed new_text(const Change &change, Selection before);
   // The app named it, and it was typed: Enter and Tab put in whitespace too.
   bool is_trigger(char16_t unit, bool alone) const;
+  // The signs a word can hold in the editor's language.
+  std::u16string_view editor_signs() const;
   // None when the word goes on for more than kMaxSide units on a side of the caret.
   std::optional<Word> word_at(int32_t caret) const;
   // The word at the caret while the list still belongs to it.
   std::optional<Word> own_word() const;
+  // It has min_length units, and one of them is no sign. The first of those is no digit.
   bool long_enough(const Word &word) const;
-  void update(int32_t flags);
+  void update(const cp_snapshot *snapshot, int32_t flags);
   void begin(int32_t reason, const Word &word);
+  // Reads what surrounds the word once per word, from the first snapshot that has its start, then lets the list open.
+  void arrive(const cp_snapshot *snapshot);
+  // False while the snapshot lacks the word, and when it is no word in the language found there.
+  bool read_place(const cp_snapshot *snapshot);
+  std::optional<Place> place_in(const cp_snapshot &snapshot) const;
+  void add_words(const Place &place);
+  // One suggestion of the editor's own. The label lives as long as the word.
+  completion::Item &add(completion::Source source, std::u16string_view label, int32_t near, uint8_t order,
+                        uint64_t letters);
+  // More is still to come.
+  bool loading() const { return request_ != 0 || asks_ || (by_hand_ && !placed_); }
   void follow(const Word &word, bool typed, bool triggered);
   void ask(int32_t reason);
   // The answer at hand does not cover the typed letters.
   bool outdated() const;
   // True when the rows changed.
   bool filter(bool narrow);
-  // Puts the answer's items in place of the old ones. Rows on screen keep their place, new ones come below.
-  void join(std::unique_ptr<completion::Answer> answer);
+  // Puts sent, in order, in place of the provider's items. Rows on screen keep their place, new ones come below.
+  void join(std::vector<completion::Item> sent);
   // Opens or closes the list to fit its rows. empty_too: one opened by hand may say that nothing was found.
   void settle(bool may_open, bool empty_too);
   // Ends the word: nothing is kept.
@@ -158,6 +178,8 @@ class Completion {
   void pick(int32_t index);
   // The highlight a list has by itself: the first row, or none on a strip and with the on-screen keyboard.
   void highlight_first();
+  // What accepting item puts in for the word: its insert, without the signs that stand behind the word already.
+  std::u16string_view insert_of(const completion::Item &item, const Word &word) const;
   bool is_typed_word(const completion::Item &item) const;
   const completion::Item *find(int32_t id) const;
 
@@ -179,13 +201,28 @@ class Completion {
   bool hidden_had_letters_ = false;
   int32_t flags_ = 0;
 
+  // What the word can hold besides name units. It points into a language, and those are never freed.
+  std::u16string_view signs_;
+
   // The word the items belong to, for as long as the caret stays in it.
   bool live_ = false;
   Word word_;
+  // The editor's, which closes the list when it changes.
   const cp_language *language_ = nullptr;
+  // What surrounds the word is known. Until then the list has no rows and no request goes out.
+  bool placed_ = false;
+  const cp_language *language_at_ = nullptr;
+  Inside inside_ = Inside::kCode;
+  // A key typed the word as it is, so the list may open once it is placed.
+  bool opens_ = false;
+  // The provider is to be asked once the word is placed.
+  bool asks_ = false;
+  bool provider_only_ = false;
   // Opened by hand or by a character, so min_length does not count.
   bool any_length_ = false;
   std::vector<completion::Item> items_;
+  // The editor's own suggestions, the ones the provider has too included.
+  std::vector<completion::Item> own_;
   std::unique_ptr<completion::Answer> answer_;
   Asked answered_;
   bool incomplete_ = false;

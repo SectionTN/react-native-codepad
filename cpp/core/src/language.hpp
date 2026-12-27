@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "completion_words.hpp"
 #include "indent_triggers.hpp"
 #include "regex.hpp"
 #include "text.hpp"
@@ -107,4 +108,12 @@ struct cp_language {
   std::unique_ptr<codepad::CompiledQuery> injections;
   mutable codepad::LazyQuery indents;
   codepad::triggers::Set indent_tokens;
+  mutable codepad::LazyWords completions;
 };
+
+namespace codepad {
+
+// The languages of the notes inside a comment, which never hold code.
+bool comment_language(const cp_language &language);
+
+}  // namespace codepad

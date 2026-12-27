@@ -39,6 +39,12 @@ std::string style_name(int32_t id) {
   return t.names[static_cast<size_t>(id)];
 }
 
+Inside style_quotes(int32_t style) {
+  std::string name = style_name(style);
+  if (name.starts_with("string")) return Inside::kString;
+  return name.starts_with("comment") ? Inside::kComment : Inside::kCode;
+}
+
 }  // namespace codepad
 
 extern "C" int32_t cp_style_id(const char *name) { return codepad::style_id(name ? name : ""); }

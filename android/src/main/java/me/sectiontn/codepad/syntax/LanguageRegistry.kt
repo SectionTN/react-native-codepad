@@ -74,6 +74,7 @@ object LanguageRegistry {
       bytes(provider.injections),
       bytes(provider.indents),
       bytes(provider.indentTriggers),
+      bytes(provider.completions),
       error,
     )
     error[0]?.let { Log.w(TAG, it) }

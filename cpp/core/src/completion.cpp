@@ -4,12 +4,16 @@
 #include <cstddef>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
 #include "editor.hpp"
+#include "engine.hpp"
+#include "language.hpp"
+#include "snapshot.hpp"
 #include "unicode.hpp"
 
 namespace codepad {
@@ -18,6 +22,7 @@ using completion::Answer;
 using completion::Extra;
 using completion::Item;
 using completion::Rank;
+using completion::Source;
 
 namespace {
 
@@ -40,16 +45,22 @@ int32_t start_after(int32_t start, const Change &c, bool typed) {
   return start >= static_cast<int32_t>(c.end()) ? start + static_cast<int32_t>(c.delta()) : -1;
 }
 
+const Words &words_of(const cp_language &language) { return language.completions.get(language.ts); }
+
+bool in_word(char16_t unit, std::u16string_view signs) {
+  return unicode::is_name_unit(unit) || signs.find(unit) != std::u16string_view::npos;
+}
+
 // True when typing over a selection took the word at start, whole or from before it. A correction has a caret instead.
-bool typed_over(int32_t start, const Change &c, Selection before, const Document &doc) {
+bool typed_over(int32_t start, const Change &c, Selection before, const Document &doc, std::u16string_view signs) {
   auto from = static_cast<int32_t>(c.start);
   auto to = static_cast<int32_t>(c.end());
   if (start < before.min() || start >= before.max() || from < before.min() || to > before.max()) return false;
   if (before.min() < start) return true;
   // The edit may hold only what differs from the selected text, so the word is looked for in the text before it.
   auto name_before = [&](int32_t at) {
-    if (at >= from && at < to) return unicode::is_name_unit(c.removed[static_cast<size_t>(at - from)]);
-    return unicode::is_name_unit(doc.unit_at(static_cast<uint32_t>(at < from ? at : at + c.delta())));
+    if (at >= from && at < to) return in_word(c.removed[static_cast<size_t>(at - from)], signs);
+    return in_word(doc.unit_at(static_cast<uint32_t>(at < from ? at : at + c.delta())), signs);
   };
   int32_t end = start;
   while (end < before.max() && name_before(end)) end++;
@@ -72,15 +83,18 @@ struct RowKeyHash {
 
 RowKey key_of(const Item &item) { return {item.label, item.detail}; }
 
+// The order inside a rank.
+bool comes_first(const Item &a, const Item &b) {
+  return std::tie(a.near, a.order, a.sort, a.label, a.index) < std::tie(b.near, b.order, b.sort, b.label, b.index);
+}
+
 // Drops the items that look like one before them in the answer, then takes the order they have inside a rank.
 void arrange(std::vector<Item> &items) {
   std::unordered_set<RowKey, RowKeyHash> keys;
   keys.reserve(items.size());
   std::erase_if(items, [&](const Item &item) { return !keys.insert(key_of(item)).second; });
   for (Item &item : items) item.letters = completion::letters_of(item.filter);
-  std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
-    return std::tie(a.near, a.order, a.sort, a.label, a.index) < std::tie(b.near, b.order, b.sort, b.label, b.index);
-  });
+  std::sort(items.begin(), items.end(), comes_first);
 }
 
 // text with the indent of the line that holds at on each line after its first.
@@ -150,7 +164,7 @@ void Completion::edited(const Change &c, int32_t origin, Selection before) {
   }
   // Text typed over a selected word is a new word.
   auto follow_start = [&](int32_t start) {
-    return typed && typed_over(start, c, before, editor_.doc) ? -1 : start_after(start, c, typed);
+    return typed && typed_over(start, c, before, editor_.doc, signs_) ? -1 : start_after(start, c, typed);
   };
   if (hidden_ >= 0) hidden_ = follow_start(hidden_);
   if (!live_) return;
@@ -165,18 +179,20 @@ void Completion::replaced() {
   close();
 }
 
-const cp_completion_state &Completion::sync(int32_t flags) {
-  update(flags);
+const cp_completion_state &Completion::sync(const cp_snapshot *snapshot, int32_t flags) {
+  update(snapshot, flags);
   return publish();
 }
 
-const cp_completion_state &Completion::show(int32_t flags) {
-  update(flags & ~CP_COMPLETION_TYPED);
+const cp_completion_state &Completion::show(const cp_snapshot *snapshot, int32_t flags) {
+  update(snapshot, flags & ~CP_COMPLETION_TYPED);
   Selection s = editor_.selection();
   if (!open_ && config_.enabled != 0 && s.empty() && (flags & CP_COMPLETION_SUSPENDED) == 0) {
+    if (!live_ && hidden_ < 0) signs_ = editor_signs();
     if (std::optional<Word> word = word_at(s.head)) {
       hidden_ = -1;
       begin(kByHand, *word);
+      arrive(snapshot);
     }
   }
   return publish();
@@ -201,7 +217,7 @@ int32_t Completion::key(int32_t key, int32_t flags) {
   }
   if (rows_.empty()) {
     // The row that says nothing was found goes with the next key.
-    if (request_ == 0) close();
+    if (!loading()) close();
     return CP_COMPLETION_PASS;
   }
   // The clock is the wall's, so it can go back.
@@ -226,7 +242,7 @@ int32_t Completion::key(int32_t key, int32_t flags) {
     case CP_KEY_ENTER:
       if ((flags & CP_COMPLETION_ON_SCREEN) != 0 || selected_ < 0) return CP_COMPLETION_PASS;
       // The word is typed in full, so only the extra edits of a row the user went to are left to add.
-      if (row(selected_).insert == word_.text && (!picked_ || row(selected_).extra_count == 0)) {
+      if (insert_of(row(selected_), word_) == word_.text && (!picked_ || row(selected_).extra_count == 0)) {
         close();
         return CP_COMPLETION_PASS;
       }
@@ -263,7 +279,7 @@ bool Completion::accept(int32_t id) {
     }
   }
   edits.push_back({static_cast<uint32_t>(main.start), static_cast<uint32_t>(main.end),
-                   indented(item->insert, doc, main.start), true});
+                   indented(insert_of(*item, *word), doc, main.start), true});
   std::stable_sort(edits.begin(), edits.end(), [](const TextEdit &a, const TextEdit &b) {
     return std::tie(a.start, a.end) < std::tie(b.start, b.end);
   });
@@ -294,9 +310,10 @@ bool Completion::request(int32_t id, int32_t out[7], const cp_language **languag
   if (!word) return false;
   asked_ = asked_now(*word);
   cp_point caret = editor_.doc.position(static_cast<uint32_t>(word->caret));
-  int32_t values[7] = {word->start, word->end(), caret.line, caret.column, 0, reason_, asked_.revision};
+  int32_t values[7] = {word->start, word->end(), caret.line, caret.column, static_cast<int32_t>(inside_),
+                       reason_, asked_.revision};
   std::copy(std::begin(values), std::end(values), out);
-  if (language != nullptr) *language = language_;
+  if (language != nullptr) *language = language_at_;
   return true;
 }
 
@@ -307,11 +324,18 @@ bool Completion::answer(int32_t id, std::unique_ptr<Answer> answer, bool incompl
   answered_ = asked_;
   incomplete_ = incomplete;
   nothing_sent_ = answer->items.empty();
-  join(std::move(answer));
+  // The old rows are read while they join, so what their texts point into lives on until the end.
+  std::unique_ptr<Answer> old = std::exchange(answer_, std::move(answer));
+  join(std::move(answer_->items));
   if (outdated()) ask(kTyping);
   settle(true, true);
   if (open_ && !rows_.empty()) changed_at_ = editor_.now();
   return true;
+}
+
+std::u16string_view Completion::editor_signs() const {
+  const cp_language *language = editor_.language();
+  return language != nullptr ? std::u16string_view(words_of(*language).signs) : std::u16string_view();
 }
 
 std::optional<Completion::Word> Completion::word_at(int32_t caret) const {
@@ -320,8 +344,8 @@ std::optional<Completion::Word> Completion::word_at(int32_t caret) const {
   auto at = static_cast<size_t>(caret - from);
   size_t start = at;
   size_t end = at;
-  while (start > 0 && unicode::is_name_unit(near[start - 1])) start--;
-  while (end < near.size() && unicode::is_name_unit(near[end])) end++;
+  while (start > 0 && in_word(near[start - 1], signs_)) start--;
+  while (end < near.size() && in_word(near[end], signs_)) end++;
   if (as_int(at - start) > kMaxSide || as_int(end - at) > kMaxSide) return std::nullopt;
   return Word{from + as_int(start), caret, near.substr(start, end - start)};
 }
@@ -335,8 +359,10 @@ std::optional<Completion::Word> Completion::own_word() const {
 }
 
 bool Completion::long_enough(const Word &word) const {
-  if (word.caret - word.start < config_.min_length) return false;
-  return word.text[0] < u'0' || word.text[0] > u'9';
+  std::u16string_view typed = word.typed();
+  if (as_int(typed.size()) < config_.min_length) return false;
+  auto first = std::find_if(typed.begin(), typed.end(), unicode::is_name_unit);
+  return first != typed.end() && (*first < u'0' || *first > u'9');
 }
 
 bool Completion::is_trigger(char16_t unit, bool alone) const {
@@ -344,13 +370,17 @@ bool Completion::is_trigger(char16_t unit, bool alone) const {
   return triggers_.find(unit) != std::u16string::npos;
 }
 
-void Completion::update(int32_t flags) {
+void Completion::update(const cp_snapshot *snapshot, int32_t flags) {
   flags_ = flags;
   Typed inserted = std::exchange(inserted_, Typed{});
   bool by_keyboard = (flags & CP_COMPLETION_TYPED) != 0 && inserted.start < inserted.end;
   if (live_ && language_ != editor_.language()) close();
+  if (config_.enabled != 0 && editor_.engine() != nullptr) engine_read_words(*editor_.engine());
   if (!live_ && hidden_ < 0 && !by_keyboard) return;
   Selection s = editor_.selection();
+  std::u16string_view signs = editor_signs();
+  // A word that is live or hidden keeps the signs it was read with.
+  if (!live_ && hidden_ < 0) signs_ = signs;
   std::optional<Word> word = word_at(s.head);
   if (hidden_ >= 0) {
     bool letters = word && !word->text.empty();
@@ -359,6 +389,11 @@ void Completion::update(int32_t flags) {
   }
   if (!word || !s.empty() || (flags & CP_COMPLETION_SUSPENDED) != 0) return close();
   if (live_ && (word->start != word_.start || !(any_length_ || long_enough(*word)))) close();
+  if (!live_ && hidden_ < 0 && signs_ != signs) {
+    signs_ = signs;
+    word = word_at(s.head);
+    if (!word) return;
+  }
   bool typed = by_keyboard && inserted.end == s.head;
   // A bracket may have come with its closer, so the caret can sit inside what was inserted.
   bool triggered = by_keyboard && config_.provider != 0 && inserted.start < s.head && s.head <= inserted.end &&
@@ -370,6 +405,7 @@ void Completion::update(int32_t flags) {
   } else if (hidden_ < 0 && typed && long_enough(*word)) {
     begin(kTyping, *word);
   }
+  arrive(snapshot);
 }
 
 void Completion::begin(int32_t reason, const Word &word) {
@@ -379,13 +415,113 @@ void Completion::begin(int32_t reason, const Word &word) {
   language_ = editor_.language();
   any_length_ = reason != kTyping;
   by_hand_ = reason == kByHand;
+  provider_only_ = config_.built_in == 0 || reason == kCharacter;
+  opens_ = true;
   if (config_.provider != 0) ask(reason);
-  settle(true, true);
+}
+
+void Completion::arrive(const cp_snapshot *snapshot) {
+  if (!live_ || placed_) return;
+  bool was_open = open_;
+  if (read_place(snapshot)) {
+    if (asks_) ask(reason_);
+    join({});
+    if (was_open && !rows_.empty()) changed_at_ = editor_.now();
+  }
+  // One opened by hand while it waited stays open, whatever it found.
+  if (!was_open) settle(opens_, true);
+}
+
+bool Completion::read_place(const cp_snapshot *snapshot) {
+  if (language_ != nullptr) {
+    if (snapshot == nullptr) return false;
+    std::optional<Place> place = place_in(*snapshot);
+    if (!place) return false;
+    std::u16string_view signs = words_of(*place->language()).signs;
+    if (signs != signs_) {
+      // The language here has other signs than the editor's, so the word may start elsewhere.
+      signs_ = signs;
+      std::optional<Word> word = word_at(word_.caret);
+      if (!word || !(any_length_ || long_enough(*word))) {
+        close();
+        return false;
+      }
+      word_ = std::move(*word);
+      place = place_in(*snapshot);
+      if (!place) return false;
+    }
+    language_at_ = place->language();
+    inside_ = place->inside();
+    if (!provider_only_ && inside_ == Inside::kCode) add_words(*place);
+  }
+  placed_ = true;
+  return true;
+}
+
+std::optional<Place> Completion::place_in(const cp_snapshot &snapshot) const {
+  auto where = [&](int32_t at) { return engine_offset_at(*editor_.engine(), editor_.doc, snapshot, at); };
+  std::optional<int32_t> offset = where(word_.start);
+  if (!offset) return std::nullopt;
+  bool empty = word_.text.empty();
+  // An empty word is between two units, which have to be there side by side.
+  if (empty && word_.start > 0 && where(word_.start - 1) != *offset - 1) return std::nullopt;
+  return Place(snapshot, *offset, empty);
+}
+
+void Completion::add_words(const Place &place) {
+  const cp_language &language = *place.language();
+  const Words &words = words_of(language);
+  std::u16string before = editor_.doc.text(static_cast<uint32_t>(std::max(word_.start - words.reach, 0)),
+                                           static_cast<uint32_t>(word_.start));
+  std::vector<std::pair<const Words::Word *, int32_t>> found;
+  bool sign = false;
+  for (const Words::Word &word : words.words) {
+    std::optional<int32_t> lead = words.lead(word, before);
+    if (!lead) continue;
+    sign = sign || word.front > 0;
+    found.emplace_back(&word, *lead);
+  }
+  // Behind a sign that starts words of its own, such as @ or #, no other word makes sense.
+  if (sign) std::erase_if(found, [](const auto &fit) { return fit.first->front == 0; });
+  // What the grammar accepts where the word starts, by how much of it stands there already.
+  std::unordered_map<int32_t, std::vector<bool>> accepted;
+  for (const auto &[word, lead] : found) {
+    uint8_t order = 3;
+    if (word->symbol != 0) {
+      auto [at, added] = accepted.try_emplace(lead);
+      if (added) {
+        at->second = accepted_symbols(language.ts, place.state(lead));
+        for (auto [twin, symbol] : words.twins) {
+          if (!at->second.empty() && at->second[twin]) at->second[symbol] = true;
+        }
+      }
+      order = at->second.empty() || at->second[word->symbol] ? 2 : 4;
+    }
+    Item &item = add(Source::kWord, word->text, INT32_MAX, order, word->letters);
+    item.kind = word->symbol != 0 ? CP_COMPLETION_KEYWORD : CP_COMPLETION_TEXT;
+    item.lead = lead;
+    item.behind = word->behind;
+    item.insert = item.filter = item.label.substr(static_cast<size_t>(lead));
+    item.sort = item.label.substr(static_cast<size_t>(word->front));
+  }
+  std::sort(own_.begin(), own_.end(), comes_first);
+}
+
+Item &Completion::add(Source source, std::u16string_view label, int32_t near, uint8_t order, uint64_t letters) {
+  Item &item = own_.emplace_back();
+  item.source = source;
+  item.kind = CP_COMPLETION_TEXT;
+  item.order = order;
+  item.near = near;
+  item.label = item.insert = item.filter = item.sort = label;
+  item.letters = letters;
+  return item;
 }
 
 void Completion::follow(const Word &word, bool typed, bool triggered) {
   bool same_letters = word.typed() == word_.typed();
   if (same_letters && word.text == word_.text) return;
+  if (!same_letters) opens_ = typed || triggered;
   bool narrow = completion::narrows(word_.typed(), word.typed());
   word_ = word;
   if (filter(narrow) || !same_letters) rows_changed_ = true;
@@ -400,8 +536,10 @@ void Completion::follow(const Word &word, bool typed, bool triggered) {
 }
 
 void Completion::ask(int32_t reason) {
-  request_ = ++last_request_;
   reason_ = reason;
+  asks_ = !placed_;
+  if (asks_) return;
+  request_ = ++last_request_;
   asked_ = asked_now(word_);
 }
 
@@ -435,17 +573,36 @@ bool Completion::filter(bool narrow) {
   return changed;
 }
 
-void Completion::join(std::unique_ptr<Answer> answer) {
-  // The texts of the old rows are read below, so what they point into lives until the end.
-  std::unique_ptr<Answer> old = std::exchange(answer_, std::move(answer));
-  std::vector<Item> before = std::exchange(items_, std::move(answer_->items));
+void Completion::join(std::vector<Item> sent) {
+  std::vector<Item> before = std::exchange(items_, std::move(sent));
+  if (!own_.empty()) {
+    // Between two sources a label shows once, and the provider knows more about it.
+    std::unordered_set<std::u16string_view> labels;
+    for (const Item &item : items_) labels.insert(item.label);
+    auto sent_count = static_cast<ptrdiff_t>(items_.size());
+    std::copy_if(own_.begin(), own_.end(), std::back_inserter(items_),
+                 [&](const Item &item) { return labels.insert(item.label).second; });
+    std::inplace_merge(items_.begin(), items_.begin() + sent_count, items_.end(), comes_first);
+  }
   // An item that comes again keeps its id, so a tap that began on its row takes it as it is now.
   std::unordered_map<RowKey, int32_t, RowKeyHash> ids;
   for (const Item &item : before) ids.emplace(key_of(item), item.id);
   for (Item &item : items_) {
     auto known = ids.find(key_of(item));
-    if (known != ids.end()) {
-      item.id = known->second;
+    item.id = known != ids.end() ? known->second : -1;
+    if (known != ids.end()) ids.erase(known);
+  }
+  // So does a label that goes from one source to the other.
+  std::unordered_map<std::u16string_view, const Item *> left;
+  for (const Item &item : before) {
+    if (!own_.empty() && ids.contains(key_of(item))) left.emplace(item.label, &item);
+  }
+  for (Item &item : items_) {
+    if (item.id >= 0) continue;
+    auto other = left.find(item.label);
+    if (other != left.end() && (other->second->source == Source::kProvider) != (item.source == Source::kProvider)) {
+      item.id = other->second->id;
+      left.erase(other);
     } else {
       item.id = next_id_;
       next_id_ = (next_id_ + 1) & INT32_MAX;
@@ -490,7 +647,7 @@ void Completion::join(std::unique_ptr<Answer> answer) {
 
 void Completion::settle(bool may_open, bool empty_too) {
   bool shows = rows_.size() > 1 || (rows_.size() == 1 && !is_typed_word(row(0)));
-  if (rows_.empty()) shows = by_hand_ && (empty_too || request_ != 0);
+  if (rows_.empty()) shows = by_hand_ && (empty_too || loading());
   if (!shows) {
     open_ = false;
     by_hand_ = false;
@@ -509,10 +666,15 @@ void Completion::close() {
   open_ = false;
   by_hand_ = false;
   selected_ = -1;
+  placed_ = false;
+  asks_ = false;
+  language_at_ = nullptr;
+  inside_ = Inside::kCode;
   request_ = 0;
   // Assigned, not cleared, so a long list gives its memory back.
   rows_ = std::vector<Row>();
   items_ = std::vector<Item>();
+  own_ = std::vector<Item>();
   answer_.reset();
 }
 
@@ -526,7 +688,25 @@ void Completion::highlight_first() {
   picked_ = false;
 }
 
-bool Completion::is_typed_word(const Item &item) const { return item.insert == word_.text && item.extra_count == 0; }
+std::u16string_view Completion::insert_of(const Item &item, const Word &word) const {
+  std::u16string_view text = item.insert;
+  if (item.behind == 0) return text;
+  auto end = static_cast<uint32_t>(word.end());
+  auto behind = static_cast<uint32_t>(item.behind);
+  if (editor_.doc.text(end, end + behind) == text.substr(text.size() - behind)) text.remove_suffix(behind);
+  return text;
+}
+
+bool Completion::is_typed_word(const Item &item) const {
+  return insert_of(item, word_) == word_.text && item.extra_count == 0;
+}
+
+std::vector<int32_t> Completion::matched(int32_t index) const {
+  const Item &item = row(index);
+  std::vector<int32_t> at = completion::matched(word_.typed(), item.label.substr(static_cast<size_t>(item.lead)));
+  for (int32_t &i : at) i += item.lead;
+  return at;
+}
 
 const Item *Completion::find(int32_t id) const {
   if (id == -1) return rows_.empty() ? nullptr : &row(std::max(selected_, 0));
@@ -573,7 +753,7 @@ const cp_completion_state &Completion::publish() {
   cp_completion_state next{};
   next.open = open_;
   next.by_hand = by_hand_;
-  next.loading = request_ != 0;
+  next.loading = loading();
   next.strip = open_ && strip_;
   next.count = count();
   next.selected = selected_;

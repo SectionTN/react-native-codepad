@@ -123,7 +123,8 @@ CPW const char *cpw_error(void) { return last_error.c_str(); }
 // Registers a grammar side module already written to the file system. Returns 1, or 0 with cpw_error set. A 1 with
 // cpw_error set means a broken injections or indents query left the language without it.
 CPW int32_t cpw_language_load(const char *id, const char *path, const char *symbol, const char *highlights,
-                              const char *injections, const char *indents, const char *triggers) {
+                              const char *injections, const char *indents, const char *triggers,
+                              const char *completions) {
   last_error.clear();
   if (languages.count(id)) return 1;
   void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -136,11 +137,12 @@ CPW int32_t cpw_language_load(const char *id, const char *path, const char *symb
     last_error = std::string(path) + " has no symbol " + symbol;
     return 0;
   }
-  const char *texts[] = {highlights, injections, indents, triggers};
-  const int32_t kinds[] = {CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS};
-  cp_query queries[4];
+  const char *texts[] = {highlights, injections, indents, triggers, completions};
+  const int32_t kinds[] = {CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS,
+                           CP_QUERY_COMPLETIONS};
+  cp_query queries[5];
   uint32_t count = 0;
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < 5; k++) {
     if (texts[k]) queries[count++] = {kinds[k], texts[k], static_cast<uint32_t>(strlen(texts[k]))};
   }
   char error[512] = {0};

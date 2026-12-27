@@ -133,11 +133,16 @@ function ownTokens(text: string): string[] {
 const COMPLETIONS = 'completions.txt';
 
 // null is a part the file does not have.
-type OwnCompletions = { words: string[] | null; names: string[] | null; signs: string | null };
+type OwnCompletions = {
+  words: string[] | null;
+  names: string[] | null;
+  signs: string | null;
+  text: string[] | null;
+};
 
-// An author's own file: a word per line, "names" and node types, "signs" and characters, split by tabs.
+// An author's own file: a word per line, "names" or "text" and node types, "signs" and characters, split by tabs.
 function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCompletions {
-  const own: OwnCompletions = { words: null, names: null, signs: null };
+  const own: OwnCompletions = { words: null, names: null, signs: null, text: null };
   for (const [at, line] of text
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
@@ -148,12 +153,12 @@ function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCom
     if (rest.length === 0) {
       if (line.trim() !== '') own.words = [...(own.words ?? []), line.trim()];
     } else if (
-      first === 'names' &&
+      (first === 'names' || first === 'text') &&
       (none || rest.every((type) => /^[\p{ID_Continue}$]+$/u.test(type)))
     ) {
       const unknown = none ? undefined : rest.find((type) => types && !types.has(type));
       if (unknown) fail(`${where} names ${unknown}, which src/grammar.json has no node for.`);
-      own.names = [...(own.names ?? []), ...(none ? [] : rest)];
+      own[first] = [...(own[first] ?? []), ...(none ? [] : rest)];
     } else if (
       first === 'signs' &&
       (none || (rest.length === 1 && /^[^\s\p{ID_Continue}]+$/u.test(rest[0]!)))
@@ -161,7 +166,7 @@ function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCom
       own.signs = (own.signs ?? '') + rest[0];
     else {
       fail(
-        `${where} is neither a word, "names" and node types, nor "signs" and characters, split by tabs.`,
+        `${where} is neither a word, "names" or "text" and node types, nor "signs" and characters, split by tabs.`,
       );
     }
   }
@@ -187,6 +192,7 @@ function completionsOf(
     ...words,
     ...(own.names ? names : found('names')),
     ...(own.signs == null ? found('signs') : signs),
+    ...(own.text?.length ? [['text', ...own.text].join('\t')] : []),
   ];
 }
 

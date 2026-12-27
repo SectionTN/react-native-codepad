@@ -92,12 +92,12 @@ void cp_completion_configure(cp_editor *editor, const cp_completion_config *conf
   editor->completion.configure(*config, triggers);
 }
 
-void cp_completion_sync(cp_editor *editor, const cp_snapshot *, int32_t flags, cp_completion_state *out) {
-  *out = editor->completion.sync(flags);
+void cp_completion_sync(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out) {
+  *out = editor->completion.sync(snapshot, flags);
 }
 
-void cp_completion_show(cp_editor *editor, const cp_snapshot *, int32_t flags, cp_completion_state *out) {
-  *out = editor->completion.show(flags);
+void cp_completion_show(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out) {
+  *out = editor->completion.show(snapshot, flags);
 }
 
 void cp_completion_hide(cp_editor *editor) { editor->completion.hide(); }

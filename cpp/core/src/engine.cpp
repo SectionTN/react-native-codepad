@@ -224,10 +224,6 @@ void shift_ranges(std::vector<int32_t> &ranges, int32_t from, int32_t to, cp_poi
   }
 }
 
-bool comment_language(const std::string &id) {
-  return id == "comment" || id == "jsdoc" || id == "javadoc" || id == "luadoc" || id == "phpdoc";
-}
-
 }  // namespace
 
 // One engine per editor. Its state belongs to the host's serial worker, except the atomics.
@@ -241,6 +237,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::atomic<int64_t> pending_since{0};
   // Bumped by every attach on the main thread. A snapshot of an older attach never reaches the host.
   std::atomic<uint64_t> epoch{0};
+  // Set for good once the editor suggests words.
+  std::atomic<bool> suggests{false};
   // Snapshots made and not freed yet.
   std::atomic<int32_t> live_snapshots{0};
   // Main thread: set by close, after which attaches and edits are ignored since the host may be gone.
@@ -275,6 +273,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::unordered_map<std::string, const cp_language *> resolved;
   // The languages whose indents query was asked to compile.
   std::unordered_set<const cp_language *> warmed;
+  // The languages whose words were asked for.
+  std::unordered_set<const cp_language *> worded;
 
   struct Work {
     std::shared_ptr<Engine> engine;
@@ -832,6 +832,17 @@ struct Engine : std::enable_shared_from_this<Engine> {
     post(snapshot, std::move(trees));
     warm(lang);
     for (const auto &k : kept) warm(k->language);
+    read_words();
+  }
+
+  // Reads the words of every language in the text, each in its own turn of the worker.
+  void read_words() {
+    if (!suggests.load()) return;
+    auto read = [this](const cp_language *lang) {
+      if (worded.insert(lang).second) schedule([lang] { lang->completions.get(lang->ts); });
+    };
+    if (language) read(language);
+    for (const auto &k : kept) read(k->language);
   }
 
   // Compiles a language's indents query in its own turn of the worker, after a snapshot that shows it went out.
@@ -854,6 +865,22 @@ struct Engine : std::enable_shared_from_this<Engine> {
     main_log.erase(std::remove_if(main_log.begin(), main_log.end(),
                                   [revision](const LoggedEdit &l) { return l.revision <= revision; }),
                    main_log.end());
+  }
+
+  // Main thread. See engine_offset_at.
+  std::optional<int32_t> offset_at(const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
+    std::lock_guard lock(main_mutex);
+    if (snapshot.epoch != epoch.load() || snapshot.language != main_language) return std::nullopt;
+    int32_t revision = doc.revision();
+    for (auto l = main_log.rbegin(); revision != snapshot.revision; ++l, revision--) {
+      if (l == main_log.rend() || l->revision != revision) return std::nullopt;
+      if (offset >= l->new_end) {
+        offset += l->old_end - l->new_end;
+      } else if (offset >= l->start) {
+        return std::nullopt;
+      }
+    }
+    return offset;
   }
 
   // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
@@ -975,7 +1002,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     int32_t best_size = INT32_MAX;
     int32_t best_start = 0;
     for (const InjectedTree &inj : *trees->injected) {
-      if (!inj.language->indents.present() || comment_language(inj.language->id)) continue;
+      if (!inj.language->indents.present() || comment_language(*inj.language)) continue;
       int32_t extent[2] = {inj.start, inj.end};
       std::vector<int32_t> pairs = inj.clip.empty() ? std::vector<int32_t>{inj.start, inj.end} : inj.clip;
       bool usable = true;
@@ -1063,6 +1090,18 @@ std::shared_ptr<Engine> engine_of(cp_engine *engine) { return engine->engine; }
 const cp_language *engine_language(Engine &engine) {
   std::lock_guard lock(engine.main_mutex);
   return engine.main_language;
+}
+
+void engine_read_words(Engine &engine) {
+  if (engine.shut || engine.suggests.exchange(true)) return;
+  engine.schedule([&engine] {
+    if (!engine.closed) engine.read_words();
+  });
+}
+
+std::optional<int32_t> engine_offset_at(Engine &engine, const Document &doc, const cp_snapshot &snapshot,
+                                        int32_t offset) {
+  return engine.offset_at(doc, snapshot, offset);
 }
 
 bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to) {

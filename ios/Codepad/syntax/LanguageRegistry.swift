@@ -95,7 +95,7 @@ enum LanguageRegistry {
     var texts: [(kind: Int32, text: String)] = [(Int32(CP_QUERY_HIGHLIGHTS), provider.highlights)]
     for (kind, text) in [
       (CP_QUERY_INJECTIONS, provider.injections), (CP_QUERY_INDENTS, provider.indents ?? ""),
-      (CP_QUERY_INDENT_TRIGGERS, provider.indentTriggers ?? ""),
+      (CP_QUERY_INDENT_TRIGGERS, provider.indentTriggers ?? ""), (CP_QUERY_COMPLETIONS, provider.completions ?? ""),
     ] where !text.allSatisfy({ $0.isWhitespace }) {
       texts.append((Int32(kind), text))
     }

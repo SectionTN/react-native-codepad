@@ -306,6 +306,7 @@ xml-model
 xml-stylesheet
 yes
 names	Name
-signs	-"""
+signs	-
+text	CData	CharData"""
   }
 }

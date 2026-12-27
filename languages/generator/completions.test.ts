@@ -78,12 +78,8 @@ test('a dash belongs to a css word and a dollar to a javascript one', () => {
 });
 
 // Prose has no words to suggest, and the word after a code fence is no name for it.
-test('markdown has no list, so only the app suggests there', () => {
-  const markdown = path.join(languages, 'markdown');
-  const provider = 'android/src/main/java/me/sectiontn/codepad/lang/markdown/MarkdownLanguage.kt';
-  assert.ok(!existsSync(path.join(markdown, 'queries/markdown/completions.txt')));
-  for (const file of [provider, 'ios/CPLangMarkdown.swift'])
-    assert.doesNotMatch(readFileSync(path.join(markdown, file), 'utf8'), /completions/i);
+test('markdown lists no word and no name, only where its prose is', () => {
+  assert.deepEqual(lines('markdown'), ['text\tinline\tpipe_table_cell']);
 });
 
 const str = (value: string) => ({ type: 'STRING', value });
@@ -423,6 +419,12 @@ test('the words given for a grammar join its own', () => {
 test('a type listed as no name is left out, and its signs with it', () => {
   const g = grammar({ fence: pat('[a-z-]+') });
   assert.deepEqual(completionLines('(fence) @label', g, { notNames: ['fence'] }), []);
+});
+
+test('the types of prose are listed as given, and the grammar has to have them', () => {
+  const g = grammar({ a: str('if'), prose: pat('[^<]+') });
+  assert.deepEqual(completionLines('', g, { text: ['prose'] }), ['if', 'text\tprose']);
+  assert.throws(() => completionLines('', g, { text: ['text'] }), /no node text/);
 });
 
 test('a word listed as unwanted is left out', () => {

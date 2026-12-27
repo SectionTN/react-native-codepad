@@ -20,6 +20,8 @@ export type GrammarEntry = {
   signs?: string;
   /** Why the patterns do not tell. */
   signsReason?: string;
+  /** Node types that hold prose, such as the text between two tags, where no word of the language belongs. */
+  text?: string[];
 };
 export type LanguageEntry = {
   id: string;
