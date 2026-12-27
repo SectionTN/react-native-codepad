@@ -425,6 +425,33 @@ suite('CompletionController', () => {
           t.list.select(0);
           expect(t.list.key('enter')).toBe('pass');
         });
+      // Elsewhere a browser tells the keyboards apart: an arrow of keys, then Enter on the screen.
+      const both = open({}, 'console content ');
+      both.core.setClock(1000);
+      both.type('co');
+      both.core.setClock(2000);
+      both.press('ArrowDown', 'ArrowDown');
+      expect(both.list.key('down')).toBe('handled');
+      both.press('Enter', '');
+      expect(both.list.key('enter')).toBe('pass');
+      // A touch keyboard that covers the page, whose arrows and Enter look physical.
+      Object.assign(globalThis, {
+        window: { visualViewport: { scale: 1, height: 400 } },
+        document: { documentElement: { clientHeight: 700 } },
+      });
+      try {
+        const covered = open({}, 'console content ');
+        covered.core.setClock(1000);
+        covered.type('co');
+        covered.core.setClock(2000);
+        covered.press('ArrowDown', 'ArrowDown');
+        expect(covered.list.key('down')).toBe('handled');
+        covered.press('Enter', 'Enter');
+        expect(covered.list.key('enter')).toBe('pass');
+      } finally {
+        Reflect.deleteProperty(globalThis, 'window');
+        Reflect.deleteProperty(globalThis, 'document');
+      }
       // Keys on a screen name no physical key, the arrows of such a keyboard neither.
       const android = open({}, 'console content ');
       android.core.setClock(1000);

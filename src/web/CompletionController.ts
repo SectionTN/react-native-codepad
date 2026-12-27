@@ -103,9 +103,9 @@ export class CompletionController {
   }
 
   key(key: CompletionKey): CompletionKeyResult {
-    // Physical arrows prove a keyboard with keys, so Enter takes the row they went to where a browser cannot tell.
-    const flags =
-      key === 'enter' && this.steered ? this.flags() & ~CompletionFlags.OnScreen : this.flags();
+    // An iPhone or iPad never tells its keyboards apart, but physical arrows prove one with keys, so Enter takes their row.
+    const keys = key === 'enter' && this.steered && isAppleTouch();
+    const flags = keys ? this.flags() & ~CompletionFlags.OnScreen : this.flags();
     const result = this.core.completions.key(key, flags);
     this.sync();
     // An app draws the rows it was sent, so the highlight wraps at the last of those.
