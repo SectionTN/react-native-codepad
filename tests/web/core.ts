@@ -58,7 +58,9 @@ export function loadGrammar(m: RawCore, wasm: string, id: string, queries: strin
           cstring(m, query(queries, 'injections'), (inj) =>
             cstring(m, query(queries, 'indents'), (ind) =>
               cstring(m, query(queries, 'indent-triggers', 'txt'), (trg) =>
-                m._cpw_language_load(idp, pathp, sym, hl, inj, ind, trg),
+                cstring(m, query(queries, 'completions', 'txt'), (cmp) =>
+                  m._cpw_language_load(idp, pathp, sym, hl, inj, ind, trg, cmp),
+                ),
               ),
             ),
           ),

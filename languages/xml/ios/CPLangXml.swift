@@ -303,5 +303,6 @@ xml-stylesheet
 yes
 names	Name
 signs	-
+text	CData	CharData
 """#
 }

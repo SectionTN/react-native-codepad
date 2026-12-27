@@ -168,4 +168,7 @@ public final class CPLangMarkdown: NSObject, CPLanguageProvider {
 <	o	>
 [	o	]
 """#
+  public let completions: String = #"""
+text	inline	pipe_table_cell
+"""#
 }

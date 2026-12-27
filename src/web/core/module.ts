@@ -32,6 +32,7 @@ export interface CoreModule {
     injections: Ptr,
     indents: Ptr,
     triggers: Ptr,
+    completions: Ptr,
   ): number;
   _cpw_language_alias(name: Ptr, id: Ptr): void;
   _cpw_open(text: Ptr, length: number, budgetMicros: bigint): number;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -46,6 +47,11 @@ struct IndentTree {
 };
 // Main thread. The language last set, nullptr for none.
 const cp_language *engine_language(Engine &engine);
+// Main thread. The editor suggests words, so the worker reads those of each language it parses ahead of the first key.
+void engine_read_words(Engine &engine);
+// Main thread. Where the unit at offset of doc was in the snapshot's text. None for a newer unit or another document.
+std::optional<int32_t> engine_offset_at(Engine &engine, const Document &doc, const cp_snapshot &snapshot,
+                                        int32_t offset);
 // Main thread. True when typing into columns [from, to) of line may close or continue a block in one of the languages
 // of the latest snapshot. Costs no parse.
 bool engine_may_dedent(Engine &engine, std::u16string_view line, uint32_t from, uint32_t to);

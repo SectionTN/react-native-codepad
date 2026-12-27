@@ -721,6 +721,7 @@ void
 while
 xor
 yield
-names	heredoc_end	heredoc_start	name	operation"""
+names	heredoc_end	heredoc_start	name	operation
+text	text"""
   }
 }

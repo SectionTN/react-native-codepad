@@ -7,7 +7,8 @@
       "words": ["BigInt", "Infinity", "JSON", "NaN", "clearInterval", "clearTimeout", "constructor", "setInterval", "setTimeout"],
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["InternalError"],
-      "notWordsReason": "Only Firefox has it."
+      "notWordsReason": "Only Firefox has it.",
+      "text": ["jsx_text"]
     }] },
     { "id": "typescript", "repo": "tree-sitter/tree-sitter-typescript", "rev": "75b3874edb2dc714fb1fd77a32013d0f8699989f", "grammars": [{
       "name": "typescript", "src": "typescript/src",
@@ -21,7 +22,8 @@
       "words": ["BigInt", "Infinity", "JSON", "NaN", "bigint", "clearInterval", "clearTimeout", "constructor", "setInterval", "setTimeout"],
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["InternalError"],
-      "notWordsReason": "Only Firefox has it."
+      "notWordsReason": "Only Firefox has it.",
+      "text": ["jsx_text"]
     }], "extraPaths": ["common/scanner.h"] },
     { "id": "json", "repo": "tree-sitter/tree-sitter-json", "rev": "254c42a6476413b776221e03982ac8ae159eeb72", "grammars": [{ "name": "json", "src": "src" }] },
     { "id": "html", "repo": "tree-sitter/tree-sitter-html", "rev": "73a3947324f6efddf9e17c0ea58d454843590cc0", "grammars": [{
@@ -31,14 +33,15 @@
       "words": ["!doctype"],
       "wordsReason": "The grammar reads <! and doctype as two tokens.",
       "notWords": ["doctype"],
-      "notWordsReason": "It stands only after <!."
+      "notWordsReason": "It stands only after <!.",
+      "text": ["text"]
     }] },
     { "id": "css", "repo": "tree-sitter/tree-sitter-css", "rev": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f", "grammars": [{
       "name": "css", "src": "src",
       "words": ["@container", "@font-face", "@layer"],
       "wordsReason": "The grammar reads them as any at-rule."
     }] },
-    { "id": "markdown", "repo": "tree-sitter-grammars/tree-sitter-markdown", "rev": "a0a00f817d02412bd92c54d316f164d827b57b5c", "grammars": [{ "name": "markdown", "src": "tree-sitter-markdown/src", "notNames": ["language"], "notNamesReason": "The word after a code fence is not one to suggest in prose." }, { "name": "markdown_inline", "src": "tree-sitter-markdown-inline/src" }] },
+    { "id": "markdown", "repo": "tree-sitter-grammars/tree-sitter-markdown", "rev": "a0a00f817d02412bd92c54d316f164d827b57b5c", "grammars": [{ "name": "markdown", "src": "tree-sitter-markdown/src", "notNames": ["language"], "notNamesReason": "The word after a code fence is not one to suggest in prose.", "text": ["inline", "pipe_table_cell"] }, { "name": "markdown_inline", "src": "tree-sitter-markdown-inline/src" }] },
     { "id": "python", "repo": "tree-sitter/tree-sitter-python", "rev": "293fdc02038ee2bf0e2e206711b69c90ac0d413f", "grammars": [{
       "name": "python", "src": "src",
       "words": ["__init__", "__main__", "__name__"],
@@ -86,7 +89,8 @@
       "words": ["$this", "__CLASS__", "__DIR__", "__construct", "die", "empty", "eval", "isset"],
       "wordsReason": "The grammar reads $this as a variable and the others as names.",
       "notWords": ["binary", "boolean", "integer", "real"],
-      "notWordsReason": "They stand only in old casts such as (integer)."
+      "notWordsReason": "They stand only in old casts such as (integer).",
+      "text": ["text"]
     }, {
       "name": "php_only", "src": "php_only/src",
       "words": ["$this", "__CLASS__", "__DIR__", "__construct", "die", "empty", "eval", "isset"],
@@ -99,7 +103,7 @@
       "words": ["avg", "coalesce", "count", "fetch", "grant", "max", "min", "revoke", "sum"],
       "wordsReason": "The grammar reads the functions as names and has no rule for the statements."
     }] },
-    { "id": "xml", "repo": "tree-sitter-grammars/tree-sitter-xml", "rev": "5000ae8f22d11fbe93939b05c1e37cf21117162d", "grammars": [{ "name": "xml", "src": "xml/src" }, { "name": "dtd", "src": "dtd/src" }], "extraPaths": ["common/scanner.h"] },
+    { "id": "xml", "repo": "tree-sitter-grammars/tree-sitter-xml", "rev": "5000ae8f22d11fbe93939b05c1e37cf21117162d", "grammars": [{ "name": "xml", "src": "xml/src", "text": ["CData", "CharData"] }, { "name": "dtd", "src": "dtd/src" }], "extraPaths": ["common/scanner.h"] },
     { "id": "ini", "repo": "justinmk/tree-sitter-ini", "rev": "e4018b5176132b4f3c5d6e61cea383f42288d0f5", "grammars": [{ "name": "ini", "src": "src", "signs": "-", "signsReason": "The pattern of a key takes nearly any character." }], "license": "Apache-2.0" }
   ]
 }

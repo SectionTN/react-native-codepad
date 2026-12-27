@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -23,5 +24,8 @@ Lines scan_lines(const Text &text, uint32_t first_line_start, int32_t count);
 // (startColumn, endColumn, styleId) triples. Same precedence as nvim: injections paint over the host,
 // then later starts win, then later patterns.
 void highlight(const cp_snapshot &snapshot, const Lines &lines, size_t first, size_t count, std::vector<int32_t> &out);
+
+// The styles of the units before and at offset, -1 for none, as one tree alone colors them: the host's for null.
+std::array<int32_t, 2> styles_around(const cp_snapshot &snapshot, const InjectedTree *injected, int32_t offset);
 
 }  // namespace codepad

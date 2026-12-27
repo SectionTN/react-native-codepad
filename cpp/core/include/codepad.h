@@ -45,15 +45,21 @@ typedef struct {
 // Languages. A loaded language lives as long as the process. Queries are UTF-8 bytes.
 CP_API int32_t cp_abi_min(void);
 CP_API int32_t cp_abi_max(void);
-enum { CP_QUERY_HIGHLIGHTS, CP_QUERY_INJECTIONS, CP_QUERY_INDENTS, CP_QUERY_INDENT_TRIGGERS };
-// One query text in UTF-8. Trigger text holds one token per line.
+enum {
+  CP_QUERY_HIGHLIGHTS,
+  CP_QUERY_INJECTIONS,
+  CP_QUERY_INDENTS,
+  CP_QUERY_INDENT_TRIGGERS,
+  CP_QUERY_COMPLETIONS
+};
+// One query text in UTF-8. Trigger text holds one token per line, completions text what completions.txt does.
 typedef struct {
   int32_t kind;
   const char *text;
   uint32_t length;
 } cp_query;
 // NULL on failure, with a message naming the language. A broken injections query leaves the language without it and
-// writes its message too. The indents query is only kept, it compiles later. Unknown kinds are ignored.
+// writes its message too. The indents query and the words are kept and read later. Unknown kinds are ignored.
 CP_API cp_language *cp_language_load(const char *id, const void *ts_language, const cp_query *queries,
                                      uint32_t count, char *error, uint32_t error_cap);
 CP_API const char *cp_language_id(const cp_language *language);
@@ -336,7 +342,7 @@ enum { CP_COMPLETION_TYPED = 1, CP_COMPLETION_ON_SCREEN = 2, CP_COMPLETION_SUSPE
 typedef struct {
   int32_t open;
   int32_t by_hand;        // opened by cp_completion_show, which may have no rows
-  int32_t loading;        // a request is out and nothing has answered it
+  int32_t loading;        // an answer is still to come, or the parse a list opened by hand waits for
   int32_t strip;
   int32_t count;
   int32_t selected;       // -1: none
@@ -347,7 +353,7 @@ typedef struct {
   int32_t request_delay;  // milliseconds to wait before cp_completion_request
 } cp_completion_state;
 // Once after each batch of edits, selection moves, and each snapshot, and after any call below that changes the list.
-// snapshot is the latest or NULL. A call with nothing new changes nothing.
+// snapshot is the latest or NULL. With a language a new list waits for the first one that has the start of the word.
 CP_API void cp_completion_sync(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out);
 // Opens the list at the caret, on an empty word too. One that is open stays as it is.
 CP_API void cp_completion_show(cp_editor *editor, const cp_snapshot *snapshot, int32_t flags, cp_completion_state *out);
@@ -383,9 +389,10 @@ enum {
 // row. Returns the ints needed and sets *text_len to the units needed. Nothing is written unless both fit.
 CP_API uint32_t cp_completion_rows(const cp_editor *editor, int32_t first, int32_t count, int32_t *out, uint32_t cap,
                                    cp_unit *text_out, uint32_t text_cap, uint32_t *text_len);
-// start, end, line, column, inside (0 code, 1 string, 2 comment), reason (0 typing, 1 character, 2 by hand), revision.
-// line and column are the caret's. The answer's ranges belong to the text at this call. Returns 0 when id is no longer
-// wanted.
+// What surrounds the word of a request. TEXT stands between two tags or in a paragraph.
+enum { CP_INSIDE_CODE, CP_INSIDE_STRING, CP_INSIDE_COMMENT, CP_INSIDE_TEXT };
+// start, end, line and column of the caret, inside, reason (0 typing, 1 character, 2 by hand), revision. language is
+// the caret's too. The answer's ranges belong to the text at this call. Returns 0 when id is no longer wanted.
 CP_API int32_t cp_completion_request(cp_editor *editor, int32_t id, int32_t out[7], const cp_language **language);
 // Per item 10 ints: lengths of label, insert, detail, filter and sort (-1: absent), kind, snippet, start, end (-1: the
 // typed word), extra count, then start, end and length per extra edit. text holds them in that order, count is in ints.

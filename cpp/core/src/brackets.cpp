@@ -1,7 +1,6 @@
 #include "brackets.hpp"
 
 #include <algorithm>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -72,8 +71,7 @@ class Skip {
   bool quoted(int32_t style) {
     auto found = quoted_.find(style);
     if (found != quoted_.end()) return found->second;
-    std::string name = style >= 0 ? style_name(style) : std::string();
-    bool yes = name.rfind("string", 0) == 0 || name.rfind("comment", 0) == 0;
+    bool yes = style_quotes(style) != Inside::kCode;
     quoted_.emplace(style, yes);
     return yes;
   }

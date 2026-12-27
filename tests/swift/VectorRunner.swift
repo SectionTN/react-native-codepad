@@ -201,7 +201,7 @@ final class VectorRunner {
       var flags: CompletionFlags = bool(op, "typed", false) ? .typed : []
       if bool(op, "suspended", false) { flags.insert(.suspended) }
       syncCompletions(flags)
-    case "show": took(core.completions.show(nil, completionFlags))
+    case "show": took(core.completions.show(engine?.latest, completionFlags))
     case "hide":
       core.completions.hide()
       syncCompletions()
@@ -235,7 +235,7 @@ final class VectorRunner {
   }
 
   private func syncCompletions(_ flags: CompletionFlags = []) {
-    took(core.completions.sync(nil, completionFlags.union(flags)))
+    took(core.completions.sync(engine?.latest, completionFlags.union(flags)))
   }
 
   // A request is made as soon as the state names it, with no delay.
@@ -407,6 +407,7 @@ final class VectorRunner {
     if let v = expect["byHand"] as? Bool { XCTAssertEqual(state.byHand, v, "byHand \(at)") }
     if let v = expect["strip"] as? Bool { XCTAssertEqual(state.strip, v, "strip \(at)") }
     if let v = expect["details"] as? [String] { XCTAssertEqual(rows.map(\.detail), v, "details \(at)") }
+    if let v = expect["sources"] as? [String] { XCTAssertEqual(rows.map { "\($0.source)" }, v, "sources \(at)") }
     if let v = expect["kinds"] as? [String] { XCTAssertEqual(rows.map { "\($0.kind)" }, v, "kinds \(at)") }
     if let v = expect["matched"] as? [Int] { XCTAssertEqual(rows.first?.matched, v, "matched \(at)") }
     if let v = expect["indexes"] as? [Int] { XCTAssertEqual(rows.map(\.index), v, "indexes \(at)") }
@@ -418,6 +419,7 @@ final class VectorRunner {
       XCTAssertEqual(asked?.range.start, e?["start"] as? Int, "asked start \(at)")
       XCTAssertEqual(asked?.range.end, e?["end"] as? Int, "asked end \(at)")
       XCTAssertEqual(asked.map { "\($0.reason)" }, e?["reason"] as? String, "asked reason \(at)")
+      if let v = e?["inside"] as? String { XCTAssertEqual(asked.map { "\($0.inside)" }, v, "asked inside \(at)") }
       if let v = e?["delay"] as? Int { XCTAssertEqual(askedDelay, v, "asked delay \(at)") }
       if let v = e?["line"] as? Int { XCTAssertEqual(asked?.position.line, v, "asked line \(at)") }
       if let v = e?["column"] as? Int { XCTAssertEqual(asked?.position.column, v, "asked column \(at)") }

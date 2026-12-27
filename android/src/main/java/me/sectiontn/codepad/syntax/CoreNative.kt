@@ -126,6 +126,7 @@ internal object CoreNative {
     injections: ByteArray?,
     indents: ByteArray?,
     indentTriggers: ByteArray?,
+    completions: ByteArray?,
     error: Array<String?>,
   ): Long
   @JvmStatic external fun languageId(language: Long): String

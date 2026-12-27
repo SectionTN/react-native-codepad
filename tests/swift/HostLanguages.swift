@@ -11,15 +11,17 @@ final class HostProvider: NSObject, CPLanguageProvider {
   let injections: String
   let indents: String
   let indentTriggers: String
+  let completions: String
 
   init(id: String, pointer: OpaquePointer, highlights: String, injections: String, indents: String = "",
-       indentTriggers: String = "") {
+       indentTriggers: String = "", completions: String = "") {
     self.id = id
     languagePointer = UnsafeRawPointer(pointer)
     self.highlights = highlights
     self.injections = injections
     self.indents = indents
     self.indentTriggers = indentTriggers
+    self.completions = completions
   }
 }
 
@@ -52,7 +54,8 @@ enum HostLanguages {
     LanguageRegistry.register(
       HostProvider(
         id: grammar, pointer: pointer, highlights: highlights, injections: read("injections.scm"),
-        indents: read("indents.scm"), indentTriggers: read("indent-triggers.txt")))
+        indents: read("indents.scm"), indentTriggers: read("indent-triggers.txt"),
+        completions: read("completions.txt")))
     guard let loaded = LanguageRegistry.resolve(grammar) else { fatalError("\(grammar) did not load") }
     return loaded
   }
@@ -63,6 +66,7 @@ enum HostLanguages {
     let files = [
       (CP_QUERY_HIGHLIGHTS, "highlights.scm"), (CP_QUERY_INJECTIONS, "injections.scm"),
       (CP_QUERY_INDENTS, "indents.scm"), (CP_QUERY_INDENT_TRIGGERS, "indent-triggers.txt"),
+      (CP_QUERY_COMPLETIONS, "completions.txt"),
     ]
     return files.compactMap { kind, name in
       (try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)).map { (kind, $0) }
@@ -176,7 +180,8 @@ func withQueries<R>(_ queries: [(kind: Int, text: String)], _ body: (UnsafePoint
 final class TestEngine: @unchecked Sendable {
   private let lock = NSLock()
   private var posts: [@Sendable () -> Void] = []
-  private var parsed = -1
+  /// The last snapshot that landed. An older one is freed when it is replaced.
+  private(set) var latest: Snapshot?
   private let core: EditorCore
   private var engine: SyntaxEngine!
 
@@ -188,7 +193,7 @@ final class TestEngine: @unchecked Sendable {
     self.core = core
     engine = SyntaxEngine(
       postToMain: { [weak self] work in self?.lock.withLock { self?.posts.append(work) } },
-      onSnapshot: { [weak self] in self?.parsed = $0.revision })
+      onSnapshot: { [weak self] in self?.latest = $0 })
     engine.attach(core)
     engine.setLanguage(grammar)
   }
@@ -196,7 +201,7 @@ final class TestEngine: @unchecked Sendable {
   /// Runs the worker and delivers its posts until the current text's snapshot landed and the worker is idle.
   func settle() {
     let deadline = Date(timeIntervalSinceNow: 60)
-    while parsed != core.document.revision {
+    while latest?.revision != core.document.revision {
       precondition(Date() < deadline, "the text never parsed")
       engine.queue.sync {}
       deliver()
@@ -211,6 +216,7 @@ final class TestEngine: @unchecked Sendable {
   }
 
   func close() {
+    latest = nil
     engine.close()
     engine.queue.sync {}
     deliver()

@@ -80,7 +80,7 @@ data class CompletionRequest(
   /** The language at the caret, null without one. */
   val languageId: String?,
 ) {
-  enum class Inside { Code, String, Comment }
+  enum class Inside { Code, String, Comment, Text }
 
   enum class Reason { Typing, Character, Manual }
 }

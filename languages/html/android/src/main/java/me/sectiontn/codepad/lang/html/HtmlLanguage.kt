@@ -320,6 +320,7 @@ class HtmlLanguage : LanguageProvider {
 </	o	>"""
     private val COMPLETIONS: String = """!doctype
 names	attribute_name	tag_name
-signs	-"""
+signs	-
+text	text"""
   }
 }

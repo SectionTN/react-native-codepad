@@ -47,6 +47,8 @@ class VectorRunner(private val case: JSONObject) {
       attached?.settle()
     }
 
+    val snapshot: Long get() = attached?.latest?.pointer ?: 0L
+
     override fun close() {
       attached?.close()
       HostHooks.setIndentCap(Long.MIN_VALUE)
@@ -201,7 +203,7 @@ class VectorRunner(private val case: JSONObject) {
         if (op.optBoolean("suspended", false)) flags = flags or CompletionFlags.SUSPENDED
         syncCompletions(flags)
       }
-      "show" -> took(core.completions.show(0L, completionFlags))
+      "show" -> took(core.completions.show(engine.snapshot, completionFlags))
       "hide" -> {
         core.completions.hide()
         syncCompletions()
@@ -239,7 +241,7 @@ class VectorRunner(private val case: JSONObject) {
     if (op.optBoolean("strip", false)) completionFlags = completionFlags or CompletionFlags.STRIP
   }
 
-  private fun syncCompletions(flags: Int = 0) = took(core.completions.sync(0L, completionFlags or flags))
+  private fun syncCompletions(flags: Int = 0) = took(core.completions.sync(engine.snapshot, completionFlags or flags))
 
   // A request is made as soon as the state names it, with no delay.
   private fun took(state: CompletionState) {
@@ -388,6 +390,7 @@ class VectorRunner(private val case: JSONObject) {
     if (expect.has("byHand")) assertEquals("byHand $where", expect.getBoolean("byHand"), state.byHand)
     if (expect.has("strip")) assertEquals("strip $where", expect.getBoolean("strip"), state.strip)
     if (expect.has("details")) assertEquals("details $where", list("details"), rows.map { it.detail })
+    if (expect.has("sources")) assertEquals("sources $where", list("sources"), rows.map { it.source.name.lowercase() })
     if (expect.has("kinds")) assertEquals("kinds $where", list("kinds"), rows.map { it.kind.name.lowercase() })
     if (expect.has("matched")) assertEquals("matched $where", list("matched"), rows.firstOrNull()?.matched)
     if (expect.has("indexes")) assertEquals("indexes $where", list("indexes"), rows.map { it.index })
@@ -399,6 +402,7 @@ class VectorRunner(private val case: JSONObject) {
       assertEquals("asked start $where", e?.opt("start"), asked?.range?.start)
       assertEquals("asked end $where", e?.opt("end"), asked?.range?.end)
       assertEquals("asked reason $where", e?.opt("reason"), asked?.reason?.name?.lowercase())
+      e?.opt("inside")?.let { assertEquals("asked inside $where", it, asked?.inside?.name?.lowercase()) }
       e?.opt("delay")?.let { assertEquals("asked delay $where", it, askedDelay) }
       e?.opt("line")?.let { assertEquals("asked line $where", it, asked?.position?.line) }
       e?.opt("column")?.let { assertEquals("asked column $where", it, asked?.position?.column) }

@@ -15,6 +15,14 @@ struct Hit {
   uint32_t pattern;
 };
 
+// Later hits win: the priority ranks first, as in Neovim, then injections over their host.
+bool painted_before(const Hit &a, const Hit &b) {
+  if (a.priority != b.priority) return a.priority < b.priority;
+  if (a.layer != b.layer) return a.layer < b.layer;
+  if (a.start != b.start) return a.start < b.start;
+  return a.pattern < b.pattern;
+}
+
 // nvim reads spell and conceal as editor hints. They never carry a color.
 bool marker(const std::string &name) {
   return name.rfind('_', 0) == 0 || name == "spell" || name == "nospell" || name == "conceal";
@@ -105,13 +113,7 @@ void highlight(const cp_snapshot &snapshot, const Lines &lines, size_t first, si
     collect(*inj.language->highlights, inj.tree.get(), TextView{text, inj.shift}, range_start, range_end,
             static_cast<int32_t>(i) + 1, inj.shift, inj.clip, hits);
   }
-  // Painted in order, so later hits win: the priority ranks first, as in Neovim, then injections over their host.
-  std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) {
-    if (a.priority != b.priority) return a.priority < b.priority;
-    if (a.layer != b.layer) return a.layer < b.layer;
-    if (a.start != b.start) return a.start < b.start;
-    return a.pattern < b.pattern;
-  });
+  std::stable_sort(hits.begin(), hits.end(), painted_before);
   std::vector<size_t> offset(count + 1, 0);
   for (size_t k = 0; k < count; k++) offset[k + 1] = offset[k] + static_cast<size_t>(lines.length[first + k]);
   std::vector<int32_t> paint(offset[count], -1);
@@ -144,6 +146,25 @@ void highlight(const cp_snapshot &snapshot, const Lines &lines, size_t first, si
       i = j;
     }
   }
+}
+
+std::array<int32_t, 2> styles_around(const cp_snapshot &snapshot, const InjectedTree *injected, int32_t offset) {
+  const Text *text = snapshot.text.get();
+  std::vector<Hit> hits;
+  if (injected) {
+    collect(*injected->language->highlights, injected->tree.get(), TextView{text, injected->shift}, offset - 1,
+            offset + 1, 0, injected->shift, injected->clip, hits);
+  } else {
+    collect(*snapshot.language->highlights, snapshot.tree.get(), TextView{text, 0}, offset - 1, offset + 1, 0, 0, {},
+            hits);
+  }
+  std::stable_sort(hits.begin(), hits.end(), painted_before);
+  std::array<int32_t, 2> out{-1, -1};
+  for (const Hit &h : hits) {
+    if (h.start < offset && offset <= h.end) out[0] = h.style;
+    if (h.start <= offset && offset < h.end) out[1] = h.style;
+  }
+  return out;
 }
 
 }  // namespace codepad

@@ -77,7 +77,7 @@ export type CompletionRequest = {
   word: string;
   range: Span;
   position: Position;
-  inside: 'code' | 'string' | 'comment';
+  inside: 'code' | 'string' | 'comment' | 'text';
   reason: 'typing' | 'character' | 'manual';
   revision: number;
   // The language at the caret, null without one.
@@ -100,7 +100,7 @@ const KINDS: CompletionKind[] = [
   'snippet',
   'text',
 ];
-const INSIDE: CompletionRequest['inside'][] = ['code', 'string', 'comment'];
+const INSIDE: CompletionRequest['inside'][] = ['code', 'string', 'comment', 'text'];
 const REASONS: CompletionRequest['reason'][] = ['typing', 'character', 'manual'];
 
 // The ints of cp_completion_state, of a row before its matched offsets, and of a request with its language.

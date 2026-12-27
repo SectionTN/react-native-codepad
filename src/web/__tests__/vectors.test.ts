@@ -341,7 +341,7 @@ class VectorRunner {
         break;
       }
       case 'show':
-        this.took(core.completions.show(0, this.completionFlags));
+        this.took(core.completions.show(core.snapshot, this.completionFlags));
         break;
       case 'hide':
         core.completions.hide();
@@ -394,7 +394,7 @@ class VectorRunner {
   }
 
   private syncCompletions(flags = 0): void {
-    this.took(this.core.completions.sync(0, this.completionFlags | flags));
+    this.took(this.core.completions.sync(this.core.snapshot, this.completionFlags | flags));
   }
 
   // A request is made as soon as the state names it, with no delay.
@@ -499,6 +499,7 @@ class VectorRunner {
     if (typeof expect.byHand === 'boolean') same('byHand', state.byHand, expect.byHand);
     if (typeof expect.strip === 'boolean') same('strip', state.strip, expect.strip);
     if (expect.details) same('details', pluck('detail'), expect.details);
+    if (expect.sources) same('sources', pluck('source'), expect.sources);
     if (expect.kinds) same('kinds', pluck('kind'), expect.kinds);
     if (expect.matched) same('matched', rows[0]?.matched, expect.matched);
     if (expect.indexes) same('indexes', pluck('index'), expect.indexes);
@@ -513,6 +514,7 @@ class VectorRunner {
       same('asked start', asked?.range.start, e?.start);
       same('asked end', asked?.range.end, e?.end);
       same('asked reason', asked?.reason, e?.reason);
+      if (e?.inside !== undefined) same('asked inside', asked?.inside, e.inside);
       if (e?.delay !== undefined) same('asked delay', this.askedDelay, e.delay);
       if (e?.line !== undefined) same('asked line', asked?.position.line, e.line);
       if (e?.column !== undefined) same('asked column', asked?.position.column, e.column);

@@ -81,7 +81,7 @@ struct CompletionRow: Hashable, Sendable {
 
 struct CompletionRequest: Hashable, Sendable {
   enum Inside: Int32, Sendable {
-    case code, string, comment
+    case code, string, comment, text
   }
 
   enum Reason: Int32, Sendable {

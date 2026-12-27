@@ -409,6 +409,10 @@ test('queries/completions.txt replaces only the parts it has', () => {
     'begin\nend\nfalse\ntrue\nnames\tkey\tstring\nsigns\t-\n',
   );
   assert.equal(completions('signs\t$\n'), 'begin\nend\nfalse\ntrue\nnames\tkey\nsigns\t$\n');
+  assert.equal(
+    completions('text\tstring\n'),
+    'begin\nend\nfalse\ntrue\nnames\tkey\nsigns\t-\ntext\tstring\n',
+  );
   // The words names and signs are fine on their own.
   assert.equal(completions('names\nsigns\n'), 'names\nsigns\nnames\tkey\nsigns\t-\n');
 });
@@ -456,6 +460,7 @@ test('stops on a line of queries/completions.txt it cannot read, with its number
     'names\tkey\t',
     'names\tkey ',
     'names\tkeys',
+    'text\tkeys',
     'signs\t-\t$',
     'signs\t- ',
     'signs\tab',

@@ -30,6 +30,7 @@ object HostLanguages {
       override val injections = dir.resolve("injections.scm").takeIf { it.exists() }?.readText() ?: ""
       override val indents = dir.resolve("indents.scm").takeIf { it.exists() }?.readText()
       override val indentTriggers = dir.resolve("indent-triggers.txt").takeIf { it.exists() }?.readText()
+      override val completions = dir.resolve("completions.txt").takeIf { it.exists() }?.readText()
     })
     return LanguageRegistry.resolve(grammar) ?: error("$grammar did not load")
   }
@@ -55,10 +56,12 @@ object HostHooks {
 /** A parse engine on a core whose posts wait for settle, so the core only changes on the test's thread. */
 class TestEngine(private val core: EditorCore, grammar: String) : AutoCloseable {
   private val posts = LinkedBlockingQueue<Runnable>()
-  private var parsed = -1
+  /** The last snapshot that landed, open until the next one. */
+  var latest: Snapshot? = null
+    private set
   private val engine = SyntaxEngine(postToMain = { posts.add(it) }, onSnapshot = {
-    parsed = it.revision
-    it.close()
+    latest?.close()
+    latest = it
   })
 
   init {
@@ -70,7 +73,7 @@ class TestEngine(private val core: EditorCore, grammar: String) : AutoCloseable 
   /** Runs the worker and delivers its posts until the current text's snapshot landed and the worker is idle. */
   fun settle() {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-    while (parsed != core.document.revision) {
+    while (latest?.revision != core.document.revision) {
       check(System.nanoTime() < deadline) { "the text never parsed" }
       turn()
     }
@@ -84,6 +87,8 @@ class TestEngine(private val core: EditorCore, grammar: String) : AutoCloseable 
   }
 
   override fun close() {
+    latest?.close()
+    latest = null
     engine.close()
     // The final post stops the worker, so there is no turn left to wait for.
     while (!engine.executor.isShutdown) posts.poll(10, TimeUnit.SECONDS)?.run() ?: error("the engine never closed")
