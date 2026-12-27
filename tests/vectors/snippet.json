@@ -1,0 +1,648 @@
+{
+  "area": "snippet",
+  "cases": [
+    { "name": "a number alone, in braces and with a text is a stop", "text": "", "ops": [
+      {"op": "snippet", "text": "f($1, ${2}, ${3:c})$0", "expect": {"text": "f(, , c)", "selection": {"anchor": 2, "head": 2}, "stop": [2, 2], "stops": ["2 2 c", "4 4", "6 7", "8 8 0"], "hasPrevious": false, "nextIsLast": false}}] },
+    { "name": "a stop inside the text of another one", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:b}}", "expect": {"text": "a b", "selection": {"anchor": 0, "head": 3}, "stops": ["0 3 c", "2 3", "3 3 0"]}}] },
+    { "name": "a backslash before a dollar, a closing brace or a backslash makes them plain, any other stays", "text": "", "ops": [
+      {"op": "snippet", "text": "\\$1 \\} \\\\ \\n ${1:\\}}", "expect": {"text": "$1 } \\ \\n }", "stops": ["10 11 c", "11 11 0"]}}] },
+    { "name": "a choice gives its first option", "text": "", "ops": [
+      {"op": "snippet", "text": "${1|one,two|} ${2|a\\,b\\|c,d|} ${3||}", "expect": {"text": "one a,b|c ", "stops": ["0 3 c", "4 9", "10 10", "10 10 0"]}}] },
+    { "name": "a variable gives its default, with the stops in it", "text": "", "ops": [
+      {"op": "snippet", "text": "${TM_FILENAME:x} ${NAME:${1:y}}", "expect": {"text": "x y", "stops": ["2 3 c", "3 3 0"]}}] },
+    { "name": "any other name stays as it is written", "text": "", "ops": [
+      {"op": "snippet", "text": "$name = ${name}$1", "expect": {"text": "$name = ${name}", "stops": ["15 15 c", "15 15 0"]}}] },
+    { "name": "a name in braces does not close the stop around it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:${name}} $2", "expect": {"text": "${name} ", "stops": ["0 7 c", "8 8", "8 8 0"]}}] },
+    { "name": "an open brace at the end is plain", "text": "", "ops": [
+      {"op": "snippet", "text": "a $1 ${", "expect": {"text": "a  ${", "stops": ["2 2 c", "5 5 0"]}}] },
+    { "name": "a stop that never closes is plain and the ones in it count", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:b} c", "expect": {"text": "${1:a b c", "stops": ["6 7 c", "9 9 0"]}}] },
+    { "name": "braces with nothing in them are plain", "text": "", "ops": [
+      {"op": "snippet", "text": "${} $1", "expect": {"text": "${} ", "stops": ["4 4 c", "4 4 0"]}}] },
+    { "name": "a dollar before a stop is plain, as in a template string", "text": "", "ops": [
+      {"op": "snippet", "text": "${${1:name}}", "expect": {"text": "${name}", "stops": ["2 6 c", "7 7 0"]}}] },
+    { "name": "a choice that never closes is plain", "text": "", "ops": [
+      {"op": "snippet", "text": "${1|a,b $2", "expect": {"text": "${1|a,b ", "stops": ["8 8 c", "8 8 0"]}}] },
+    { "name": "a number above 999 is plain", "text": "", "ops": [
+      {"op": "snippet", "text": "$1000 $999", "expect": {"text": "$1000 ", "stops": ["6 6 c", "6 6 0"]}}] },
+    { "name": "linked stops take the text of the first one that has one", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 ${1:foo} ${1:bar}", "expect": {"text": "foo foo foo", "selection": {"anchor": 0, "head": 3}, "stops": ["0 3 c", "4 7 =", "8 11 =", "11 11 0"]}}] },
+    { "name": "the stops in a text that is not used are gone", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${1:b $2}", "expect": {"text": "a a", "stops": ["0 1 c", "2 3 =", "3 3 0"]}}] },
+    { "name": "a linked one without a text gives none to the others", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:$2} ${1:foo}", "expect": {"text": "foo foo", "stops": ["0 3 c", "4 7 =", "7 7 0"]}}] },
+    { "name": "a text can come from a stop further on", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:$2} ${1:foo} ${2:bar}", "expect": {"text": "bar bar bar", "stops": ["0 3 c", "0 3", "4 7 =", "8 11", "11 11 0"]}}] },
+    { "name": "linked ones without any text keep the stops in the first", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:$2} ${1:$3}", "expect": {"text": " ", "stops": ["0 0 c", "0 0", "1 1 =", "1 1 0"]}}] },
+    { "name": "a linked one is empty through two others", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:${2:$3}} ${1:$4} ${1:x}", "expect": {"text": "x x x", "stops": ["0 1 c", "2 3 =", "4 5 =", "5 5 0"]}}] },
+    { "name": "a stop inside itself is plain", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a $1}", "expect": {"text": "a $1", "stops": ["0 4 c", "4 4 0"]}}] },
+    { "name": "two stops inside each other end in plain text", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:$2} ${2:$1}", "expect": {"text": "$1 $1", "stops": ["0 2 c", "0 2", "3 5", "5 5 0"]}}] },
+    { "name": "offsets count units in emoji and Arabic", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:😀} ${2:قيمة} $1", "expect": {"text": "😀 قيمة 😀", "selection": {"anchor": 0, "head": 2}, "stops": ["0 2 c", "3 7", "8 10 =", "10 10 0"]}}] },
+    { "name": "lines after the first take the indent of the line and a tab the unit of the settings", "text": "  i", "ops": [
+      {"op": "setSelection", "anchor": 3, "head": 3},
+      {"op": "snippet", "text": "if (${1:a}) {\r\n\t$0\n}", "expect": {"text": "  if (a) {\n      \n  }", "stops": ["6 7 c", "17 17 0"]}}] },
+    { "name": "a tab at the start of a line stays with a tab as the unit", "text": "", "ops": [
+      {"op": "config", "insertSpaces": false},
+      {"op": "snippet", "text": "\t$1\n\t\t$2", "expect": {"text": "\t\n\t\t", "stops": ["1 1 c", "4 4", "4 4 0"]}}] },
+    { "name": "a tab inside a line stays", "text": "", "ops": [
+      {"op": "snippet", "text": "a\t$1", "expect": {"text": "a\t"}}] },
+    { "name": "linked stops of two lines stay equal", "text": "  ", "ops": [
+      {"op": "setSelection", "anchor": 2, "head": 2},
+      {"op": "snippet", "text": "${1:a\n\tb} $1", "expect": {"text": "  a\n      b a\n      b", "stops": ["2 11 c", "12 21 =", "21 21 0"]}}] },
+    { "name": "an item without the flag goes in to the letter", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "fo"},
+      {"op": "answer", "items": [{"label": "for", "insert": "${1:a}\\$ $0"}]},
+      {"op": "accept", "expect": {"text": "${1:a}\\$ $0", "selection": {"anchor": 11, "head": 11}, "stop": null, "stops": []}}] },
+    { "name": "the order is by number, then the end of the insert", "text": "", "ops": [
+      {"op": "snippet", "text": "${2:b} ${1:a}", "expect": {"stop": [2, 3], "nextIsLast": false}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 0, "head": 1}, "stop": [0, 1], "hasPrevious": true, "nextIsLast": true}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 3, "head": 3}, "stop": null, "stops": []}},
+      {"op": "next", "expect": {"result": false, "selection": {"anchor": 3, "head": 3}}}] },
+    { "name": "the last one is the number 0 wherever it stands", "text": "", "ops": [
+      {"op": "snippet", "text": "f($0, ${1:a})", "expect": {"stops": ["2 2 0", "4 5 c"]}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 2, "head": 2}, "stop": null}}] },
+    { "name": "a last one with a text is selected and nothing stays active", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${0:b}"},
+      {"op": "next", "expect": {"selection": {"anchor": 2, "head": 3}, "stop": null}}] },
+    { "name": "a number 0 alone takes the caret and nothing starts", "text": "", "ops": [
+      {"op": "snippet", "text": "f($0)", "expect": {"text": "f()", "selection": {"anchor": 2, "head": 2}, "stop": null, "stops": []}},
+      {"op": "next", "expect": {"result": false}}] },
+    { "name": "a text without a stop takes the caret to its end and nothing starts", "text": "", "ops": [
+      {"op": "snippet", "text": "foo", "expect": {"text": "foo", "selection": {"anchor": 3, "head": 3}, "stop": null}}] },
+    { "name": "a text already there still starts its stops", "text": "", "ops": [
+      {"op": "type", "text": "item"},
+      {"op": "snippet", "text": "${1:item}", "expect": {"text": "item", "selection": {"anchor": 0, "head": 4}, "stop": [0, 4]}},
+      {"op": "undo", "expect": {"text": "", "stop": null}}] },
+    { "name": "back at the first one uses the key and moves nothing", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:abc} $2"},
+      {"op": "setSelection", "anchor": 1, "head": 1},
+      {"op": "previous", "expect": {"result": true, "selection": {"anchor": 1, "head": 1}, "stop": [0, 3]}}] },
+    { "name": "back goes to the one before and selects it whole", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:abc} ${2:d}"},
+      {"op": "next", "expect": {"stop": [4, 5]}},
+      {"op": "previous", "expect": {"result": true, "selection": {"anchor": 0, "head": 3}, "stop": [0, 3], "hasPrevious": false}}] },
+    { "name": "next goes to the first of the linked ones", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b} $2"},
+      {"op": "next", "expect": {"selection": {"anchor": 2, "head": 3}, "stops": ["0 1", "2 3 c", "4 5 =", "5 5 0"]}}] },
+    { "name": "a caret in another stop makes that one the current one, both edges count", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "setSelection", "anchor": 5, "head": 5, "expect": {"stop": [5, 6], "hasPrevious": true, "snippetMoved": true}},
+      {"op": "setSelection", "anchor": 6, "head": 6, "expect": {"stop": [5, 6], "snippetMoved": false}},
+      {"op": "setSelection", "anchor": 2, "head": 2, "expect": {"stop": [2, 3]}}] },
+    { "name": "a caret in no stop ends it", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "setSelection", "anchor": 4, "head": 4, "expect": {"stop": null, "stops": [], "snippetMoved": true}},
+      {"op": "type", "text": "x", "expect": {"text": "f(a,x b)"}}] },
+    { "name": "a selection over two stops ends it", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "setSelection", "anchor": 2, "head": 6, "expect": {"stop": null}}] },
+    { "name": "a caret at the last one ends it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $0 b"},
+      {"op": "setSelection", "anchor": 2, "head": 2, "expect": {"stop": null}}] },
+    { "name": "a selection in an inner stop goes there and one next to it comes back", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:b} c}", "expect": {"stop": [0, 5]}},
+      {"op": "setSelection", "anchor": 2, "head": 3, "expect": {"stop": [2, 3]}},
+      {"op": "setSelection", "anchor": 4, "head": 4, "expect": {"stop": [0, 5]}},
+      {"op": "next", "expect": {"selection": {"anchor": 2, "head": 3}, "stop": [2, 3]}}] },
+    { "name": "a caret at an empty inner stop goes there", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:f($2)}", "expect": {"stop": [0, 3]}},
+      {"op": "setSelection", "anchor": 2, "head": 2, "expect": {"stop": [2, 2]}},
+      {"op": "type", "text": "x", "expect": {"text": "f(x)", "stops": ["0 4", "2 3 c", "4 4 0"]}}] },
+    { "name": "a caret at an end inside the current stop does not end it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:ab$0} $2"},
+      {"op": "setSelection", "anchor": 2, "head": 2, "expect": {"stop": [0, 2]}},
+      {"op": "next", "expect": {"stop": [3, 3]}},
+      {"op": "next", "expect": {"selection": {"anchor": 2, "head": 2}, "stop": null}}] },
+    { "name": "text typed over the start of an inner stop stays outside of it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:bcd} e}"},
+      {"op": "setSelection", "anchor": 2, "head": 2},
+      {"op": "compose", "start": 2, "end": 3, "text": "x", "whole": true, "expect": {"text": "a xcd e", "selection": {"anchor": 3, "head": 3}, "stops": ["0 7 c", "3 5", "7 7 0"]}}] },
+    { "name": "a caret in a linked one makes that one the current one", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "setSelection", "anchor": 3, "head": 3, "expect": {"stop": [2, 3], "stops": ["0 1 =", "2 3 c", "3 3 0"]}}] },
+    { "name": "one accepted in a stop runs first, then the one around it goes on", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g(${1:c})", "expect": {"text": "f(g(c), b)", "stop": [4, 5], "stops": ["2 6", "4 5 c", "6 6 0", "8 9", "10 10 0"]}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 6, "head": 6}, "stop": [2, 6], "nextIsLast": false}},
+      {"op": "next", "expect": {"selection": {"anchor": 8, "head": 9}, "stop": [8, 9]}},
+      {"op": "next", "expect": {"selection": {"anchor": 10, "head": 10}, "stop": null}}] },
+    { "name": "a caret that leaves the inner one alone ends only that one", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g(${1:c})", "expect": {"text": "f(g(c), b)", "stop": [4, 5], "stops": ["2 6", "4 5 c", "6 6 0", "8 9", "10 10 0"]}},
+      {"op": "setSelection", "anchor": 2, "head": 2, "expect": {"stop": [2, 6], "stops": ["2 6 c", "8 9", "10 10 0"]}}] },
+    { "name": "a caret in another stop of the outer one leaves the inner one", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g(${1:c})", "expect": {"text": "f(g(c), b)", "stop": [4, 5], "stops": ["2 6", "4 5 c", "6 6 0", "8 9", "10 10 0"]}},
+      {"op": "setSelection", "anchor": 8, "head": 8, "expect": {"stop": [8, 9]}}] },
+    { "name": "a caret outside of both ends both", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g(${1:c})", "expect": {"text": "f(g(c), b)", "stop": [4, 5], "stops": ["2 6", "4 5 c", "6 6 0", "8 9", "10 10 0"]}},
+      {"op": "setSelection", "anchor": 0, "head": 0, "expect": {"stop": null}}] },
+    { "name": "the ninth ends the outermost", "text": "", "ops": [
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "snippet", "text": "($1)"},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 10, "head": 10}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 11, "head": 11}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 12, "head": 12}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 13, "head": 13}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 14, "head": 14}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 15, "head": 15}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 16, "head": 16}}},
+      {"op": "next", "expect": {"result": true, "selection": {"anchor": 17, "head": 17}}},
+      {"op": "next", "expect": {"result": false, "selection": {"anchor": 17, "head": 17}}}] },
+    { "name": "text at both edges of the current one belongs to it", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "setSelection", "anchor": 3, "head": 3},
+      {"op": "type", "text": "x", "expect": {"text": "f(ax, b)", "stop": [2, 4], "stops": ["2 4 c", "6 7", "8 8 0"]}},
+      {"op": "setSelection", "anchor": 2, "head": 2},
+      {"op": "type", "text": "y", "expect": {"stop": [2, 5]}}] },
+    { "name": "text at the edges of another one does not", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "replace", "start": 6, "end": 6, "text": "x", "expect": {"stops": ["2 3 c", "5 6", "8 8 0"]}},
+      {"op": "replace", "start": 5, "end": 5, "text": "y", "expect": {"text": "f(a, ybx)", "stops": ["2 3 c", "6 7", "9 9 0"]}}] },
+    { "name": "an empty one stays where text goes in", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, $2)"},
+      {"op": "replace", "start": 5, "end": 5, "text": "x", "expect": {"stops": ["2 3 c", "5 5", "7 7 0"]}}] },
+    { "name": "two that touch stay apart and in order", "text": "", "ops": [
+      {"op": "snippet", "text": "f($1$2)"},
+      {"op": "type", "text": "a", "expect": {"text": "f(a)", "stops": ["2 3 c", "3 3", "4 4 0"]}},
+      {"op": "next", "expect": {"stop": [3, 3]}},
+      {"op": "type", "text": "b", "expect": {"text": "f(ab)", "stops": ["2 3", "3 4 c", "5 5 0"]}},
+      {"op": "previous", "expect": {"selection": {"anchor": 2, "head": 3}}},
+      {"op": "type", "text": "c", "expect": {"text": "f(cb)", "stops": ["2 3 c", "3 4", "5 5 0"]}}] },
+    { "name": "typing in the first of two filled ones that touch does not move into the second", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a}${2:b}"},
+      {"op": "type", "text": "cd", "expect": {"text": "cdb", "stop": [0, 2], "stops": ["0 2 c", "2 3", "3 3 0"]}}] },
+    { "name": "copies change with each letter and undo with it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1 $1"},
+      {"op": "type", "text": "j", "expect": {"text": "j j j", "selection": {"anchor": 1, "head": 1}, "stops": ["0 1 c", "2 3 =", "4 5 =", "5 5 0"], "snippetMoved": true}},
+      {"op": "type", "text": "k", "expect": {"text": "jk jk jk", "selection": {"anchor": 2, "head": 2}}},
+      {"op": "undo", "expect": {"text": "j j j", "selection": {"anchor": 1, "head": 1}, "stop": [0, 1]}},
+      {"op": "undo", "expect": {"text": "i i i", "selection": {"anchor": 0, "head": 1}, "stops": ["0 1 c", "2 3 =", "4 5 =", "5 5 0"]}},
+      {"op": "redo", "expect": {"text": "j j j", "stop": [0, 1]}},
+      {"op": "redo", "expect": {"text": "jk jk jk", "selection": {"anchor": 2, "head": 2}, "stops": ["0 2 c", "3 5 =", "6 8 =", "8 8 0"]}}] },
+    { "name": "letters typed in a row undo together with copies too", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 $1"},
+      {"op": "type", "text": "a"},
+      {"op": "type", "text": "b"},
+      {"op": "type", "text": "c", "expect": {"text": "abc abc"}},
+      {"op": "undo", "expect": {"text": " ", "stops": ["0 0 c", "1 1 =", "1 1 0"]}},
+      {"op": "redo", "expect": {"text": "abc abc", "selection": {"anchor": 3, "head": 3}}},
+      {"op": "backspace"},
+      {"op": "backspace", "expect": {"text": "a a"}},
+      {"op": "undo", "expect": {"text": "abc abc"}}] },
+    { "name": "a copy right behind the caret leaves it where it is", "text": "", "ops": [
+      {"op": "snippet", "text": "$1$1"},
+      {"op": "type", "text": "a", "expect": {"text": "aa", "selection": {"anchor": 1, "head": 1}, "stops": ["0 1 c", "1 2 =", "2 2 0"]}},
+      {"op": "type", "text": "b", "expect": {"text": "abab", "selection": {"anchor": 2, "head": 2}}},
+      {"op": "backspace", "expect": {"text": "aa", "selection": {"anchor": 1, "head": 1}}},
+      {"op": "backspace", "expect": {"text": "", "selection": {"anchor": 0, "head": 0}, "stops": ["0 0 c", "0 0 =", "0 0 0"]}}] },
+    { "name": "a copy in front of the caret moves it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "setSelection", "anchor": 3, "head": 3},
+      {"op": "type", "text": "j", "expect": {"text": "ij ij", "selection": {"anchor": 5, "head": 5}, "stops": ["0 2 =", "3 5 c", "5 5 0"]}}] },
+    { "name": "a bracket pair goes into the copies and out of them", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 $1"},
+      {"op": "type", "text": "(", "expect": {"text": "() ()", "selection": {"anchor": 1, "head": 1}, "stops": ["0 2 c", "3 5 =", "5 5 0"]}},
+      {"op": "backspace", "expect": {"text": " ", "selection": {"anchor": 0, "head": 0}, "stops": ["0 0 c", "1 1 =", "1 1 0"]}}] },
+    { "name": "a bracket pair in a later one moves the caret by both", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 $1"},
+      {"op": "setSelection", "anchor": 1, "head": 1},
+      {"op": "type", "text": "(", "expect": {"text": "() ()", "selection": {"anchor": 4, "head": 4}}}] },
+    { "name": "brackets around the selected stop go around its copies", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "type", "text": "(", "expect": {"text": "(i) (i)", "selection": {"anchor": 1, "head": 2}, "stop": [0, 3]}},
+      {"op": "undo", "expect": {"text": "i i", "selection": {"anchor": 0, "head": 1}}}] },
+    { "name": "a new line goes into the copies", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "setSelection", "anchor": 1, "head": 1},
+      {"op": "enter", "expect": {"text": "a\n a\n", "stop": [0, 2], "stops": ["0 2 c", "3 5 =", "5 5 0"]}},
+      {"op": "undo", "expect": {"text": "a a"}}] },
+    { "name": "a paste goes into the copies", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "insertText", "text": "xy z", "expect": {"text": "xy z xy z", "stop": [0, 4]}}] },
+    { "name": "a paste goes into all of its copies up to the most units one edit copies, and one more letter into none", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 $1 $1 $1 $1"},
+      {"op": "insertText", "text": "a", "times": 1048576, "expect": {"length": 5242884, "stop": [0, 1048576]}},
+      {"op": "type", "text": "b", "expect": {"length": 5242885, "stop": null}},
+      {"op": "undo", "expect": {"length": 5242884}}] },
+    { "name": "a paste too long for the copies of the stop around a copy goes into none", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:x} ${2:$1$1} $2", "expect": {"text": "x xx xx"}},
+      {"op": "insertText", "text": "a", "times": 1100000, "expect": {"length": 1100006, "stop": null}}] },
+    { "name": "a paste too long for the copies of the outer stop goes into none", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:x} $1"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "($1$1)", "expect": {"text": "() ()"}},
+      {"op": "insertText", "text": "a", "times": 1400000, "expect": {"length": 1400005, "stop": null}}] },
+    { "name": "a long text that replace all puts in every linked stop leaves nothing to copy", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:b} $1 $1 $1 $1"},
+      {"op": "search", "text": "b"},
+      {"op": "replaceAll", "text": "a", "times": 1100000, "expect": {"length": 5500004, "stop": [0, 1100000]}}] },
+    { "name": "a delete forward goes into the copies", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:ab} $1"},
+      {"op": "setSelection", "anchor": 1, "head": 1},
+      {"op": "delete", "expect": {"text": "a a", "stop": [0, 1]}}] },
+    { "name": "an indent goes into the copies", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a\nb} $1"},
+      {"op": "indent", "expect": {"text": "    a\n    b     a\n    b", "stops": ["0 11 c", "12 23 =", "23 23 0"]}},
+      {"op": "undo", "expect": {"text": "a\nb a\nb"}}] },
+    { "name": "a composed word goes into the copies letter by letter", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "compose", "start": 0, "end": 1, "text": "j", "expect": {"text": "j j", "selection": {"anchor": 1, "head": 1}}},
+      {"op": "compose", "start": 0, "end": 1, "text": "jo", "expect": {"text": "jo jo", "selection": {"anchor": 2, "head": 2}, "stop": [0, 2]}}] },
+    { "name": "a keyboard that sends the word from before the stop keeps the stop", "text": "", "ops": [
+      {"op": "snippet", "text": "on${1:Event} $1"},
+      {"op": "type", "text": "C", "expect": {"text": "onC C"}},
+      {"op": "compose", "start": 0, "end": 3, "text": "onCl", "whole": true, "expect": {"text": "onCl Cl", "selection": {"anchor": 4, "head": 4}, "stop": [2, 4]}}] },
+    { "name": "typed text that takes spaces behind the stop along is in it", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}  )"},
+      {"op": "setSelection", "anchor": 3, "head": 3},
+      {"op": "compose", "start": 3, "end": 5, "text": "\nx", "whole": true, "expect": {"text": "f(a\nx)", "stop": [2, 5]}}] },
+    { "name": "two emoji that share a unit are copied whole", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:😀} $1"},
+      {"op": "type", "text": "😁", "expect": {"text": "😁 😁", "selection": {"anchor": 2, "head": 2}, "stops": ["0 2 c", "3 5 =", "5 5 0"]}}] },
+    { "name": "a copy inside another stop changes the copies of that one", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b $1} $2", "expect": {"text": "a b a b a", "stops": ["0 1 c", "2 5", "4 5 =", "6 9", "9 9 0"]}},
+      {"op": "type", "text": "xy", "expect": {"text": "xy b xy b xy", "stops": ["0 2 c", "3 7", "5 7 =", "8 12", "12 12 0"]}},
+      {"op": "undo"},
+      {"op": "undo", "expect": {"text": "a b a b a"}}] },
+    { "name": "typing in an inner stop changes the copies of the one around it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:b}} $1", "expect": {"text": "a b a b"}},
+      {"op": "next", "expect": {"stop": [2, 3]}},
+      {"op": "type", "text": "xy", "expect": {"text": "a xy a xy", "stops": ["0 4", "2 4 c", "5 9", "9 9 0"]}}] },
+    { "name": "typing over a stop takes the ones in it along, undo gives them back", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a ${2:b}} ${3:c}"},
+      {"op": "type", "text": "x", "expect": {"text": "x c", "stops": ["0 1 c", "2 3", "3 3 0"], "nextIsLast": false}},
+      {"op": "undo", "expect": {"text": "a b c", "stops": ["0 3 c", "2 3", "4 5", "5 5 0"]}},
+      {"op": "redo", "expect": {"stops": ["0 1 c", "2 3", "3 3 0"]}},
+      {"op": "next", "expect": {"stop": [2, 3]}}] },
+    { "name": "typing the letter a stop holds over it takes the ones in it along too", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:${2:a}} ${3:c}", "expect": {"stops": ["0 1 c", "0 1", "2 3", "3 3 0"]}},
+      {"op": "type", "text": "a", "expect": {"text": "a c", "stops": ["0 1 c", "2 3", "3 3 0"]}}] },
+    { "name": "typing in the first linked one takes the stops in a later one along", "text": "", "ops": [
+      {"op": "snippet", "text": "$1 ${1:a ${2:b}}", "expect": {"stops": ["0 3 c", "4 7 =", "6 7", "7 7 0"]}},
+      {"op": "type", "text": "x", "expect": {"text": "x x", "stops": ["0 1 c", "2 3 =", "3 3 0"]}}] },
+    { "name": "the app's edit in front moves all", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:b})"},
+      {"op": "replace", "start": 0, "end": 0, "text": "// ", "expect": {"stop": [5, 6], "stops": ["5 6 c", "8 9", "10 10 0"]}}] },
+    { "name": "an edit over the left edge leaves the rest", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:bc})"},
+      {"op": "replace", "start": 4, "end": 6, "text": "", "expect": {"text": "f(a,c)", "stops": ["2 3 c", "4 5", "6 6 0"]}}] },
+    { "name": "an edit over the right edge leaves the rest", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:bc})"},
+      {"op": "replace", "start": 6, "end": 8, "text": "XYZ", "expect": {"text": "f(a, bXYZ", "stops": ["2 3 c", "5 6", "9 9 0"]}}] },
+    { "name": "an edit over all of one leaves it empty", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:bc}, d)"},
+      {"op": "replace", "start": 4, "end": 8, "text": "", "expect": {"text": "f(a, d)", "stops": ["2 3 c", "4 4", "7 7 0"]}}] },
+    { "name": "the app's text in all of another one is that one's text", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:a}, ${2:bc})"},
+      {"op": "replace", "start": 5, "end": 7, "text": "xyz", "expect": {"stops": ["2 3 c", "5 8", "9 9 0"]}}] },
+    { "name": "the app's own text in a copy stays and the copy follows no longer", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1 $1"},
+      {"op": "replace", "start": 2, "end": 3, "text": "z", "expect": {"text": "i z i", "stops": ["0 1 c", "4 5 =", "5 5 0"]}},
+      {"op": "type", "text": "j", "expect": {"text": "j z j"}}] },
+    { "name": "a copy the app cut at an edge follows no longer", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:ab} $1 $1"},
+      {"op": "replace", "start": 4, "end": 6, "text": "", "expect": {"text": "ab aab", "stops": ["0 2 c", "4 6 =", "6 6 0"]}}] },
+    { "name": "replace all keeps the link", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:item} $1 $1"},
+      {"op": "search", "text": "it"},
+      {"op": "replaceAll", "text": "sys", "expect": {"result": 3, "text": "sysem sysem sysem", "stops": ["0 5 c", "6 11 =", "12 17 =", "17 17 0"]}}] },
+    { "name": "replace all with the caret in a later one keeps the link", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:item} $1 $1"},
+      {"op": "setSelection", "anchor": 12, "head": 12},
+      {"op": "search", "text": "it"},
+      {"op": "replaceAll", "text": "x", "expect": {"text": "xem xem xem", "stops": ["0 3 =", "4 7 =", "8 11 c", "11 11 0"]}}] },
+    { "name": "an edit that is not recorded ends the snippet in a linked stop and leaves the undo steps alone", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "type", "text": "j"},
+      {"op": "replace", "start": 0, "end": 1, "text": "k", "origin": "undo", "expect": {"text": "k j", "stop": null}},
+      {"op": "undo", "expect": {"text": "i i"}},
+      {"op": "redo", "expect": {"text": "j j"}}] },
+    { "name": "an edit that is not recorded ends the snippet in a copy too", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:i} $1"},
+      {"op": "replace", "start": 2, "end": 3, "text": "k", "origin": "redo", "expect": {"text": "i k", "stop": null}}] },
+    { "name": "an edit that is not recorded moves the stops when it changes no linked one", "text": "", "ops": [
+      {"op": "snippet", "text": "f(${1:i}, ${2:n}) $2"},
+      {"op": "replace", "start": 2, "end": 3, "text": "jk", "origin": "undo", "expect": {"text": "f(jk, n) n", "stops": ["2 4 c", "6 7", "9 10", "10 10 0"]}},
+      {"op": "replace", "start": 0, "end": 1, "text": "go", "origin": "redo", "expect": {"text": "go(jk, n) n", "stops": ["3 5 c", "7 8", "10 11", "11 11 0"]}}] },
+    { "name": "setText ends it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "setText", "text": "b c", "keepHistory": true, "expect": {"stop": null, "stops": []}},
+      {"op": "undo", "expect": {"text": "a a", "stop": null}}] },
+    { "name": "setText ends it with a text that begins like the old one too", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "setSelection", "anchor": 0, "head": 0, "expect": {"stop": [0, 1]}},
+      {"op": "setText", "text": "a a;", "expect": {"stop": null, "stops": []}}] },
+    { "name": "a closer typed in a later one moves back while the copy in front grows", "text": "", "ops": [
+      {"op": "language", "grammar": "javascript"},
+      {"op": "snippet", "text": "// $1 $1 $1\nif (a) {\n b;\n $1"},
+      {"op": "setSelection", "anchor": 20, "head": 20},
+      {"op": "type", "text": "}", "expect": {"text": "// } } }\nif (a) {\n b;\n}", "selection": {"anchor": 23, "head": 23}, "stops": ["3 4 =", "5 6 =", "7 8 =", "22 23 c", "23 23 0"]}}] },
+    { "name": "undo of the accept ends it and gives the letters back", "text": "", "ops": [
+      {"op": "type", "text": "fo"},
+      {"op": "snippet", "text": "for ${1:a}", "expect": {"text": "for a", "stop": [4, 5]}},
+      {"op": "undo", "expect": {"text": "fo", "selection": {"anchor": 2, "head": 2}, "stop": null}},
+      {"op": "redo", "expect": {"text": "for a", "selection": {"anchor": 4, "head": 5}, "stop": null}}] },
+    { "name": "undo brings back no snippet that ended", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "type", "text": "b"},
+      {"op": "endSnippet", "expect": {"stop": null, "text": "b b", "selection": {"anchor": 1, "head": 1}}},
+      {"op": "undo", "expect": {"text": "a a", "stop": null}},
+      {"op": "redo", "expect": {"text": "b b", "stop": null}}] },
+    { "name": "nothing follows after the end", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "endSnippet"},
+      {"op": "type", "text": "b", "expect": {"text": "b a"}},
+      {"op": "next", "expect": {"result": false}}] },
+    { "name": "an extra edit above moves the stops and one undo takes all back", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "us"},
+      {"op": "answer", "items": [{"label": "use", "insert": "use(${1:a}, $1)", "snippet": true, "extra": [[0, 0, "import x\n"]]}]},
+      {"op": "accept", "expect": {"text": "import x\nuse(a, a)", "selection": {"anchor": 13, "head": 14}, "stops": ["13 14 c", "16 17 =", "18 18 0"]}},
+      {"op": "undo", "expect": {"text": "us", "stop": null, "selection": {"anchor": 2, "head": 2}}}] },
+    { "name": "an import at the start of the word is no part of a stop", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a};"},
+      {"op": "typed", "text": "us"},
+      {"op": "answer", "items": [{"label": "use", "insert": "$1x", "snippet": true, "extra": [[0, 0, "import x\n"]]}]},
+      {"op": "accept", "expect": {"text": "import x\nx;", "selection": {"anchor": 9, "head": 9}, "stops": ["9 10", "9 9 c", "10 10 0", "11 11 0"]}}] },
+    { "name": "an extra edit that takes the outer stop away ends the outer one", "text": "", "ops": [
+      {"op": "snippet", "text": "x${0:${1:b}};"},
+      {"op": "type", "text": "."},
+      {"op": "show"},
+      {"op": "answer", "items": [{"label": "x", "insert": "$1", "snippet": true, "extra": [[0, 2, "y"]]}]},
+      {"op": "accept", "expect": {"text": "y;", "stop": [1, 1], "stops": ["1 1 c", "1 1 0"]}}] },
+    { "name": "an extra edit in the outer stop leaves it", "text": "", "ops": [
+      {"op": "snippet", "text": "x${1:b}"},
+      {"op": "type", "text": "."},
+      {"op": "show"},
+      {"op": "answer", "items": [{"label": "x", "insert": "$1", "snippet": true, "extra": [[1, 2, "yz"]]}]},
+      {"op": "accept", "expect": {"text": "xyz", "stops": ["1 3", "3 3 c", "3 3 0", "3 3 0"]}}] },
+    { "name": "a snippet in a linked stop goes into the copies and so does what is typed in it", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g($1)", "expect": {"text": "g() g()", "stops": ["0 3", "2 2 c", "3 3 0", "4 7 =", "7 7 0"]}},
+      {"op": "type", "text": "y", "expect": {"text": "g(y) g(y)", "stops": ["0 4", "2 3 c", "4 4 0", "5 9 =", "9 9 0"]}},
+      {"op": "undo", "expect": {"text": "g() g()", "stop": [2, 2]}},
+      {"op": "undo", "expect": {"text": "x x", "stop": [0, 1]}}] },
+    { "name": "an accept that takes letters in front of the stop along is in it", "text": "", "ops": [
+      {"op": "snippet", "text": "${2:a}get${1:Name}() $1 $2"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "set($1)", "expect": {"text": "set()() set() a", "stops": ["0 5", "4 4 c", "5 5 0", "8 13 =", "14 15", "15 15 0"]}},
+      {"op": "next", "expect": {"stop": [0, 5]}},
+      {"op": "next", "expect": {"selection": {"anchor": 14, "head": 15}, "stop": [14, 15]}}] },
+    { "name": "a snippet that begins like the letters in front of the stop leaves the outer one", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x})"},
+      {"op": "type", "text": "N"},
+      {"op": "snippet", "text": "getName(${1:key})", "expect": {"text": "getName(key)(x)", "stops": ["3 12", "8 11 c", "12 12 0", "13 14", "15 15 0"]}},
+      {"op": "next", "expect": {"selection": {"anchor": 12, "head": 12}, "stop": [3, 12]}},
+      {"op": "next", "expect": {"selection": {"anchor": 13, "head": 14}, "stop": [13, 14]}}] },
+    { "name": "the letters that stay in front of the stop stay out of its copies", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x}) $1"},
+      {"op": "type", "text": "N"},
+      {"op": "snippet", "text": "getName(${1:key})", "expect": {"text": "getName(key)(x) Name(key)"}},
+      {"op": "type", "text": "k", "expect": {"text": "getName(k)(x) Name(k)"}},
+      {"op": "next", "expect": {"stop": [3, 10]}},
+      {"op": "next", "expect": {"stop": [11, 12]}}] },
+    { "name": "a snippet that ends like the word leaves the outer one", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x})"},
+      {"op": "type", "text": "N"},
+      {"op": "snippet", "text": "await(${1:e}).getN", "expect": {"text": "await(e).getN(x)", "stops": ["0 13", "6 7 c", "13 13 0", "14 15", "16 16 0"]}},
+      {"op": "next", "expect": {"stop": [0, 13]}},
+      {"op": "next", "expect": {"stop": [14, 15]}}] },
+    { "name": "a snippet with an import and the typed text alone leaves the outer one", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x})"},
+      {"op": "type", "text": "N"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "ame"},
+      {"op": "answer", "items": [{"label": "x", "insert": "get${1:Name}", "filter": "getName", "snippet": true, "extra": [[0, 0, "use\n"]]}]},
+      {"op": "accept", "expect": {"text": "use\ngetName(x)", "stops": ["7 11", "7 11 c", "11 11 0", "12 13", "14 14 0"]}},
+      {"op": "next", "expect": {"stop": [7, 11]}},
+      {"op": "next", "expect": {"stop": [12, 13]}}] },
+    { "name": "a snippet for a word typed in full leaves the outer one", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x})"},
+      {"op": "type", "text": "Name"},
+      {"op": "snippet", "text": "get${1:Name}", "expect": {"text": "getName(x)", "stops": ["3 7", "3 7 c", "7 7 0", "8 9", "10 10 0"]}},
+      {"op": "next", "expect": {"stop": [3, 7]}},
+      {"op": "next", "expect": {"stop": [8, 9]}}] },
+    { "name": "a stop in the letters in front takes them into the outer stop and its copies", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}(${2:x}) $1"},
+      {"op": "type", "text": "Name"},
+      {"op": "snippet", "text": "${1:get}Name", "expect": {"text": "getName(x) getName", "stops": ["0 7", "0 3 c", "7 7 0", "8 9", "11 18 =", "18 18 0"]}},
+      {"op": "next", "expect": {"stop": [0, 7]}},
+      {"op": "undo", "expect": {"text": "getName(x) Name", "stop": [3, 7]}},
+      {"op": "undo", "expect": {"text": "getN(x) N"}}] },
+    { "name": "a stop that takes the letters in front takes them for all the stops around it", "text": "", "ops": [
+      {"op": "snippet", "text": "a${1:x}(${2:y})"},
+      {"op": "type", "text": "b"},
+      {"op": "snippet", "text": "abc${1:z}[${2:w}]", "expect": {"text": "abcz[w](y)"}},
+      {"op": "type", "text": "d", "expect": {"text": "abcd[w](y)"}},
+      {"op": "snippet", "text": "ab-${1:k}", "expect": {"text": "ab-k[w](y)", "stops": ["0 7", "0 4", "3 4 c", "4 4 0", "5 6", "7 7 0", "8 9", "10 10 0"]}},
+      {"op": "next", "expect": {"stop": [0, 4]}},
+      {"op": "next", "expect": {"stop": [5, 6]}},
+      {"op": "next", "expect": {"stop": [0, 7]}},
+      {"op": "next", "expect": {"stop": [8, 9]}}] },
+    { "name": "a last stop in the letters in front widens the outer stop, which counts as a change", "text": "", "ops": [
+      {"op": "snippet", "text": "get${1:Name}"},
+      {"op": "type", "text": "N", "expect": {"stop": [3, 4]}},
+      {"op": "snippet", "text": "g$0etN", "expect": {"text": "getN", "selection": {"anchor": 1, "head": 1}, "stop": [0, 4], "snippetMoved": true}}] },
+    { "name": "a stop in letters that stay takes them for all the stops around it", "text": "", "ops": [
+      {"op": "snippet", "text": "a${1:x}(${2:y})"},
+      {"op": "type", "text": "b"},
+      {"op": "snippet", "text": "ab${1:z}", "expect": {"text": "abz(y)"}},
+      {"op": "type", "text": "c", "expect": {"text": "abc(y)"}},
+      {"op": "snippet", "text": "a${1:b}c", "expect": {"text": "abc(y)", "stops": ["0 3", "0 3", "1 2 c", "3 3 0", "3 3 0", "4 5", "6 6 0"]}},
+      {"op": "next", "expect": {"stop": [0, 3]}},
+      {"op": "next", "expect": {"stop": [0, 3]}},
+      {"op": "next", "expect": {"stop": [4, 5]}}] },
+    { "name": "a word that begins like the letters in front of the stop fills the stop with the rest", "text": "", "ops": [
+      {"op": "snippet", "text": "on${1:Event}={handle$1}"},
+      {"op": "typed", "text": "Cl"},
+      {"op": "answer", "items": [{"label": "onClick"}]},
+      {"op": "accept", "expect": {"text": "onClick={handleClick}", "selection": {"anchor": 7, "head": 7}, "stop": [2, 7]}}] },
+    { "name": "a caret at an empty stop of the outer one stays in the inner one", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:$2} $1"},
+      {"op": "snippet", "text": "$1)", "expect": {"text": ") )"}},
+      {"op": "type", "text": "x", "expect": {"text": "x) x)", "stops": ["0 2", "0 0", "0 1 c", "2 2 0", "3 5 =", "5 5 0"]}},
+      {"op": "setSelection", "anchor": 0, "head": 0, "expect": {"stops": ["0 2", "0 0", "0 1 c", "2 2 0", "3 5 =", "5 5 0"]}},
+      {"op": "next", "expect": {"stop": [0, 2]}},
+      {"op": "next", "expect": {"selection": {"anchor": 0, "head": 0}, "stop": [0, 0]}}] },
+    { "name": "the list opens for a word typed in a linked stop", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "typed", "text": "us", "expect": {"asked": {"word": "us", "start": 0, "end": 2, "reason": "typing"}, "text": "us us"}}] },
+    { "name": "the word ends where the stop ends", "text": "", "ops": [
+      {"op": "snippet", "text": "$1$1"},
+      {"op": "typed", "text": "us", "expect": {"asked": {"word": "us", "start": 0, "end": 2, "reason": "typing"}, "text": "usus"}},
+      {"op": "answer", "items": [{"label": "use"}]},
+      {"op": "accept", "expect": {"text": "useuse", "selection": {"anchor": 3, "head": 3}}}] },
+    { "name": "an accept keeps the letters behind the stop", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:Name}Props"},
+      {"op": "typed", "text": "Us"},
+      {"op": "answer", "items": [{"label": "User"}]},
+      {"op": "accept", "expect": {"text": "UserProps", "selection": {"anchor": 4, "head": 4}, "stop": [0, 4]}}] },
+    { "name": "enter on a word typed in full passes with a stop at the end alone", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "insert": "log$0", "snippet": true}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "enter", "expect": {"key": "pass"}}] },
+    { "name": "enter on a word typed in full takes a stop in it", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "insert": "${1:log}", "snippet": true}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "enter", "expect": {"key": "accept"}}] },
+    { "name": "enter takes the brackets a snippet adds", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "insert": "log($1)", "snippet": true}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "enter", "expect": {"key": "accept"}}] },
+    { "name": "a snippet that is the typed word alone opens no list", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "insert": "log$1", "snippet": true}], "expect": {"list": null}}] },
+    { "name": "the typed word is not offered from its own copies", "text": "", "ops": [
+      {"op": "snippet", "text": "for (let ${1:i} = 0; $1 < n; $1++)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id", "expect": {"text": "for (let id = 0; id < n; id++)", "list": null}},
+      {"op": "typed", "text": "x", "expect": {"list": null}},
+      {"op": "show", "expect": {"list": []}}] },
+    { "name": "a name of the file is offered next to the copies", "text": "idea\n", "ops": [
+      {"op": "setSelection", "anchor": 5, "head": 5},
+      {"op": "snippet", "text": "for (let ${1:i} = 0; $1 < n; $1++)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id", "expect": {"list": ["idea"]}}] },
+    { "name": "a name that stands outside of the copies too is offered", "text": "id idea\n", "ops": [
+      {"op": "setSelection", "anchor": 8, "head": 8},
+      {"op": "snippet", "text": "for (let ${1:i} = 0; $1 < n; $1++)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id", "expect": {"list": ["id", "idea"]}}] },
+    { "name": "a word that holds a copy is not offered", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:x} set$1"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "Ca", "expect": {"text": "Ca setCa", "list": null}}] },
+    { "name": "the typed word is not offered from the copies of the outer stop", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} $1"},
+      {"op": "type", "text": "x"},
+      {"op": "snippet", "text": "g($1)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "idx", "expect": {"text": "g(idx) g(idx)", "list": null}}] },
+    { "name": "the typed word is not offered from the copies of the stops around its own", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:${2:${3:item}}s} $1 $2"},
+      {"op": "next"},
+      {"op": "next", "expect": {"stop": [0, 4]}},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id", "expect": {"text": "ids ids id", "list": null}}] },
+    { "name": "a name in the stop around the typed word is offered", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:idea ${2:x}} $1"},
+      {"op": "next"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id", "expect": {"text": "idea id idea id", "list": ["idea"]}}] },
+    { "name": "the names of a parsed file leave the copies out too", "text": "", "ops": [
+      {"op": "language", "grammar": "javascript"},
+      {"op": "snippet", "text": "for (let ${1:i} = 0; $1 < n; $1++)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "idx"},
+      {"op": "settle"},
+      {"op": "hide"},
+      {"op": "show", "expect": {"list": []}}] },
+    { "name": "a parsed name far from the copies is offered", "text": "let idea;\n", "ops": [
+      {"op": "language", "grammar": "javascript"},
+      {"op": "setSelection", "anchor": 9, "head": 9},
+      {"op": "snippet", "text": "for (let ${1:i} = 0; $1 < n; $1++)"},
+      {"op": "completions", "builtIn": true},
+      {"op": "typed", "text": "id"},
+      {"op": "settle"},
+      {"op": "hide"},
+      {"op": "show", "expect": {"list": ["idea"]}}] },
+    { "name": "tab on a word typed in full goes on to the next stop", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log"}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "pass", "list": null, "text": "log b"}},
+      {"op": "next", "expect": {"selection": {"anchor": 4, "head": 5}}}] },
+    { "name": "tab on a word typed in full accepts without a snippet", "text": "", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log"}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "accept"}}] },
+    { "name": "tab on a word that is not typed in full accepts in a snippet", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "lo"},
+      {"op": "answer", "items": [{"label": "log"}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "accept"}}] },
+    { "name": "tab takes a picked row in a snippet when it brings an import", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "detail": "a"}, {"label": "log", "detail": "b", "extra": [[0, 0, "use\n"]]}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "down", "expect": {"selected": 1}},
+      {"op": "key", "key": "tab", "expect": {"key": "accept"}}] },
+    { "name": "tab in a snippet takes a row typed in full for its import, and the next one goes on", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "extra": [[0, 0, "use\n"]]}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "accept", "list": ["log", "logger"]}},
+      {"op": "accept", "expect": {"text": "use\nlog b", "stop": [4, 7], "list": null}},
+      {"op": "next", "expect": {"selection": {"anchor": 8, "head": 9}}}] },
+    { "name": "tab on a strip takes the import of its first row in a snippet too", "text": "", "ops": [
+      {"op": "sync", "strip": true, "onScreen": true},
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "extra": [[0, 0, "use\n"]]}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "accept"}}] },
+    { "name": "enter in a snippet leaves the import of a row nobody picked", "text": "", "ops": [
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log", "extra": [[0, 0, "use\n"]]}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "enter", "expect": {"key": "pass", "list": null}}] },
+    { "name": "tab on a strip goes on when its first row is typed in full", "text": "", "ops": [
+      {"op": "sync", "strip": true, "onScreen": true},
+      {"op": "snippet", "text": "${1:a} ${2:b}"},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log"}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "pass", "list": null}},
+      {"op": "next", "expect": {"stop": [4, 5]}}] },
+    { "name": "tab on a strip accepts without a snippet", "text": "", "ops": [
+      {"op": "sync", "strip": true, "onScreen": true},
+      {"op": "completions", "provider": true},
+      {"op": "typed", "text": "log"},
+      {"op": "answer", "items": [{"label": "log"}, {"label": "logger"}]},
+      {"op": "wait", "ms": 75},
+      {"op": "key", "key": "tab", "expect": {"key": "accept"}}] }
+  ]
+}

@@ -26,6 +26,7 @@ final class UndoManager {
     cp_editor_begin_group(document.handle)
   }
 
+  /// It can write the copies of a snippet's linked stops, so the listeners may run.
   func endGroup() {
     cp_editor_end_group(document.handle)
   }

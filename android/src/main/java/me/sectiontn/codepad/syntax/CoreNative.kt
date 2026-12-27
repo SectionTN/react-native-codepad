@@ -93,6 +93,10 @@ internal object CoreNative {
   @JvmStatic external fun completionRequest(editor: Long, id: Int, out: IntArray, language: LongArray): Boolean
   @JvmStatic external fun completionAnswer(editor: Long, id: Int, items: IntArray, text: String, incomplete: Boolean): Boolean
   @JvmStatic external fun completionFitBox(space: DoubleArray, rows: Int, side: Int, place: DoubleArray, counts: IntArray)
+  @JvmStatic external fun snippetState(editor: Long, out: IntArray)
+  @JvmStatic external fun snippetMove(editor: Long, forward: Boolean): Boolean
+  @JvmStatic external fun snippetEnd(editor: Long)
+  @JvmStatic external fun snippetRanges(editor: Long): IntArray
 
   @JvmStatic external fun layoutNew(): Long
   @JvmStatic external fun layoutFree(layout: Long)

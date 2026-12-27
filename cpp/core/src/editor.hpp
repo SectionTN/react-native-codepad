@@ -17,6 +17,7 @@
 #include "indenter.hpp"
 #include "layout.hpp"
 #include "search.hpp"
+#include "snippet.hpp"
 #include "undo.hpp"
 
 namespace codepad {
@@ -40,6 +41,7 @@ class Editor {
   Settings settings;
   Decorations decorations;
   Completion completion{*this};
+  Snippets snippets{*this};
 
   Selection selection() const;
   // Bit 0 can undo, bit 1 can redo.
@@ -51,7 +53,12 @@ class Editor {
   void set_text(std::u16string_view text, bool keep_history);
   void insert(std::u16string_view text, int32_t origin);
   // Input edits as one undo step. They are in order, do not overlap, and count offsets in the text before all of them.
-  void apply(std::vector<TextEdit> edits);
+  // read is what the text of the one the caret goes to was read from, when that is a snippet.
+  void apply(std::vector<TextEdit> edits, const snippet::Read *read = nullptr);
+  // The same for a text that stands there already.
+  void start_snippet(int32_t at, const snippet::Read &read);
+  // Part of the last undo step and nothing the user typed. A copy in front of the caret moves it along.
+  void write_copy(uint32_t start, uint32_t end, std::u16string_view text, CopyAt place);
   // One code point at a time, through auto close and auto indent. A text with one line break indents the new line from
   // the grammar, one with several keeps the indents it comes with.
   void type(std::u16string_view text);
@@ -63,6 +70,8 @@ class Editor {
   bool deletes_pair(uint32_t caret) const;
   void begin_group();
   void end_group();
+  // The host has a group open, as a keyboard does while it composes a word.
+  bool composing() const { return host_groups_ > 0; }
   bool selection_dirty() const { return undo_.selection_dirty; }
   void set_selection_dirty(bool dirty) { undo_.selection_dirty = dirty; }
   BracketPair bracket_match(const cp_snapshot *snapshot, uint32_t caret) const;
@@ -127,8 +136,14 @@ class Editor {
   void erase_forward();
   bool undo();
   bool redo();
-  // Replays a history change: no recording, the selection maps silently until the group lands.
-  void replay(uint32_t start, uint32_t end, const std::u16string &text, int32_t origin);
+  // Replays a history change: no recording, the selection maps silently until the group lands. landing, for the last
+  // one, holds the snippets to go back to.
+  void replay(uint32_t start, uint32_t end, const std::u16string &text, int32_t origin,
+              const std::shared_ptr<const SnippetState> *landing);
+  // An undo step of the editor's own, whose edits count on offsets. The copies of linked stops wait for its end.
+  void begin_step(Selection before);
+  void end_step();
+  void follow_copies();
   void move_selection(Selection next, bool from_edit);
   void store(Selection s);
   Selection clamped(Selection s) const;
@@ -150,6 +165,14 @@ class Editor {
   uint32_t replaced_ = 0;
   // The next change belongs to the undo group of the one before it.
   bool joins_last_ = false;
+  // What the next change is: a part of an accept, and the text of its snippet.
+  std::optional<EditBy> by_;
+  const snippet::Read *read_ = nullptr;
+  int32_t host_groups_ = 0;
+  int32_t steps_ = 0;
+  // Who the copies of the last change belong to, and how far the ones in front of the caret moved it.
+  int32_t copy_origin_ = CP_ORIGIN_INPUT;
+  int32_t ahead_ = 0;
   cp_indent_stats indent_stats_{};
   // Microseconds this key may still parse for.
   int64_t indent_left_ = 0;

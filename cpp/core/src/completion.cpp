@@ -12,8 +12,10 @@
 
 #include "editor.hpp"
 #include "engine.hpp"
+#include "indenter.hpp"
 #include "language.hpp"
 #include "snapshot.hpp"
+#include "snippet.hpp"
 #include "unicode.hpp"
 
 namespace codepad {
@@ -99,14 +101,19 @@ void arrange(std::vector<Item> &items) {
   std::sort(items.begin(), items.end(), comes_first);
 }
 
+// The whitespace that starts the line of at, up to there.
+std::u16string indent_at(const Document &doc, int32_t at) {
+  uint32_t start = doc.line_start(doc.line_at(static_cast<uint32_t>(at)));
+  uint32_t end = start;
+  while (end < static_cast<uint32_t>(at) && (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t')) end++;
+  return doc.text(start, end);
+}
+
 // text with the indent of the line that holds at on each line after its first.
 std::u16string indented(std::u16string_view text, const Document &doc, int32_t at) {
   std::u16string lines = normalize_newlines(text);
   if (lines.find(u'\n') == std::u16string::npos) return lines;
-  uint32_t start = doc.line_start(doc.line_at(static_cast<uint32_t>(at)));
-  uint32_t end = start;
-  while (end < static_cast<uint32_t>(at) && (doc.unit_at(end) == u' ' || doc.unit_at(end) == u'\t')) end++;
-  std::u16string indent = doc.text(start, end);
+  std::u16string indent = indent_at(doc, at);
   std::u16string out;
   for (char16_t u : lines) {
     out += u;
@@ -225,7 +232,12 @@ int32_t Completion::key(int32_t key, int32_t flags) {
   // The clock is the wall's, so it can go back.
   int64_t since = editor_.now() - changed_at_;
   int32_t accepts = since >= 0 && since < kKeyGuardMillis ? CP_COMPLETION_PASS : CP_COMPLETION_ACCEPT;
-  if (key == CP_KEY_TAB) return accepts;
+  if (key == CP_KEY_TAB) {
+    // Without a highlight Tab takes the first row. In a snippet one that adds nothing leaves it to the next stop.
+    if (!editor_.snippets.active() || !is_typed_word(row(std::max(selected_, 0)))) return accepts;
+    close();
+    return CP_COMPLETION_PASS;
+  }
   if (strip_) return CP_COMPLETION_PASS;
   int32_t last = count() - 1;
   switch (key) {
@@ -244,7 +256,7 @@ int32_t Completion::key(int32_t key, int32_t flags) {
     case CP_KEY_ENTER:
       if ((flags & CP_COMPLETION_ON_SCREEN) != 0 || selected_ < 0) return CP_COMPLETION_PASS;
       // The word is typed in full, so only the extra edits of a row the user went to are left to add.
-      if (insert_of(row(selected_), word_) == word_.text && (!picked_ || row(selected_).extra_count == 0)) {
+      if (typed_in_full(row(selected_)) && (!picked_ || row(selected_).extra_count == 0)) {
         close();
         return CP_COMPLETION_PASS;
       }
@@ -280,8 +292,10 @@ bool Completion::accept(int32_t id) {
                        normalize_newlines(extra.text)});
     }
   }
+  std::optional<snippet::Read> read;
+  if (item->snippet) read = snippet::read(item->insert, indent_at(doc, main.start), indenter::unit(editor_.settings));
   edits.push_back({static_cast<uint32_t>(main.start), static_cast<uint32_t>(main.end),
-                   indented(insert_of(*item, *word), doc, main.start), true});
+                   read ? read->text : indented(insert_of(*item, *word), doc, main.start), true});
   std::stable_sort(edits.begin(), edits.end(), [](const TextEdit &a, const TextEdit &b) {
     return std::tie(a.start, a.end) < std::tie(b.start, b.end);
   });
@@ -297,7 +311,9 @@ bool Completion::accept(int32_t id) {
   // The item goes away here, and the host may call back during the edits.
   close();
   if (changes) {
-    editor_.apply(std::move(edits));
+    editor_.apply(std::move(edits), read ? &*read : nullptr);
+  } else if (read) {
+    editor_.start_snippet(main.start, *read);
   } else {
     editor_.set_selection(main.end, main.end);
   }
@@ -346,8 +362,11 @@ std::optional<Completion::Word> Completion::word_at(int32_t caret) const {
   auto at = static_cast<size_t>(caret - from);
   size_t start = at;
   size_t end = at;
+  // What stands behind the current stop of a snippet is no part of the word that is typed in it.
+  std::optional<int32_t> stop = editor_.snippets.end_at(caret);
+  size_t limit = stop ? std::min(near.size(), static_cast<size_t>(*stop - from)) : near.size();
   while (start > 0 && in_word(near[start - 1], signs_)) start--;
-  while (end < near.size() && in_word(near[end], signs_)) end++;
+  while (end < limit && in_word(near[end], signs_)) end++;
   if (as_int(at - start) > kMaxSide || as_int(end - at) > kMaxSide) return std::nullopt;
   return Word{from + as_int(start), caret, near.substr(start, end - start)};
 }
@@ -558,14 +577,17 @@ void Completion::add_names() {
   for (const Item &word : words) {
     if (word.behind > 0) covered.insert(word.filter.substr(0, word.filter.size() - static_cast<size_t>(word.behind)));
   }
-  OffsetRange word{word_.start, word_.end()};
+  // The copies of the typed word in the linked stops of a snippet are no names of the file.
+  std::vector<OffsetRange> ranges = editor_.snippets.copies();
+  ranges.insert(ranges.begin(), OffsetRange{word_.start, word_.end()});
   bool behind_sign = behind_private_sign();
   // Words that begin with a sign, such as #include, are only there when it stands before the typed word, and come first.
   bool words_first = !words.empty() && !in_word(words.front().label.front(), signs_);
   if (words_first) own_ = words;
   Names::Matches found =
-      language_at_ != nullptr ? engine_names(*editor_.engine(), editor_.doc, word, word_.typed(), behind_sign)
-                              : words_near(editor_.doc, word, word_.typed());
+      language_at_ != nullptr
+          ? engine_names(*editor_.engine(), editor_.doc, std::move(ranges), word_.typed(), behind_sign)
+          : words_near(editor_.doc, std::move(ranges), word_.typed());
   labels_ = std::move(found.labels);
   named_ = word_.typed();
   all_named_ = found.whole;
@@ -820,9 +842,13 @@ std::u16string_view Completion::insert_of(const Item &item, const Word &word) co
   return text;
 }
 
-bool Completion::is_typed_word(const Item &item) const {
-  return insert_of(item, word_) == word_.text && item.extra_count == 0;
+bool Completion::typed_in_full(const Item &item) const {
+  if (!item.snippet) return insert_of(item, word_) == word_.text;
+  snippet::Read read = snippet::read(item.insert, u"", u"\t");
+  return read.plain() && read.text == word_.text;
 }
+
+bool Completion::is_typed_word(const Item &item) const { return item.extra_count == 0 && typed_in_full(item); }
 
 std::vector<int32_t> Completion::matched(int32_t index) const {
   const Item &item = row(index);
