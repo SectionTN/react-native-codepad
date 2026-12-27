@@ -18,6 +18,7 @@
 #include "codepad.h"
 #include "engine.hpp"
 #include "language.hpp"
+#include "names.hpp"
 #include "nearby.hpp"
 #include "snapshot.hpp"
 #include "spans.hpp"
@@ -185,6 +186,11 @@ constexpr size_t kIndentLogCap = 256;
 // How far above a line its catch-up looks, however many of the lines there are blank.
 constexpr int32_t kLinesUp = 1000;
 
+// The units one turn of the worker reads names in, so an edit never waits long.
+constexpr int32_t kWalkUnits = 16384;
+// What finding a place in the tree costs, in units, so many short ranges end a turn too.
+constexpr int32_t kWalkStart = 64;
+
 // The lines a catch-up reads: the two non-blank lines above offset's line through the line below it, and every line
 // edited since the snapshot inside [start, end], whose old siblings may be wrong.
 LineRun lines_to_read(const Document &doc, int32_t offset, const std::vector<LoggedEdit> &edits, int32_t start,
@@ -239,6 +245,9 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::atomic<uint64_t> epoch{0};
   // Set for good once the editor suggests words.
   std::atomic<bool> suggests{false};
+  // Set for good once it suggests the names of the text.
+  std::atomic<bool> suggests_names{false};
+  Names names;
   // Snapshots made and not freed yet.
   std::atomic<int32_t> live_snapshots{0};
   // Main thread: set by close, after which attaches and edits are ignored since the host may be gone.
@@ -275,6 +284,12 @@ struct Engine : std::enable_shared_from_this<Engine> {
   std::unordered_set<const cp_language *> warmed;
   // The languages whose words were asked for.
   std::unordered_set<const cp_language *> worded;
+  // The names of the text are read, which starts after suggests_names is set.
+  bool reads_names = false;
+  // Where names are still to be read, shifted like dirty.
+  std::vector<int32_t> unread;
+  // A turn of the walk is queued.
+  bool walking = false;
 
   struct Work {
     std::shared_ptr<Engine> engine;
@@ -360,6 +375,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       language = next;
       tree.reset();
       drop_kept();
+      drop_names();
       drop_frozen();
       resolved.clear();
       ts_parser_reset(parser.get());
@@ -386,7 +402,9 @@ struct Engine : std::enable_shared_from_this<Engine> {
         dirty.push_back(static_cast<int32_t>(text->length()));
       }
       // A refresh queued behind another one finds no names left, so it runs the pass the first one deferred.
-      if (!dirty.empty()) reparse();
+      if (!dirty.empty()) return reparse();
+      // The walk stops while a call is pending, and no pass follows this one.
+      walk_soon();
     });
   }
 
@@ -405,6 +423,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       revision = rev;
       tree.reset();
       drop_kept();
+      drop_names();
       drop_frozen();
       ts_parser_reset(parser.get());
       reparse();
@@ -445,6 +464,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
       dirty.push_back(start);
       dirty.push_back(new_end);
       dirty = coalesce(dirty);
+      if (reads_names) {
+        shift(unread.data(), unread.size(), start, old_end, new_end);
+        names.edited(start, old_end, new_end, rev);
+      }
       if (pending.fetch_sub(1) == 1) {
         cancel.store(0);
         reparse();
@@ -465,6 +488,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       closed = true;
       tree.reset();
       drop_kept();
+      drop_names();
       drop_frozen();
       parser.reset();
       // The last call the host gets: every snapshot posted before it has been delivered.
@@ -483,6 +507,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
     kept.clear();
     reconciled.reset();
     dirty.clear();
+  }
+
+  void drop_names() {
+    unread.clear();
+    if (reads_names) names.reset(text_epoch, revision);
   }
 
   void drop_frozen() {
@@ -688,6 +717,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
         }
         TSTree *parsed = parse(sub.get(), old ? old->tree.get() : nullptr, *text, &cancel, 0, host);
         if (!parsed) return cancelled();
+        // Here and not at the end, since a tree that outlives a cancelled pass is no new one to the next.
+        read_again(old, parsed, m.start, m.end);
         if (changed) collect_hulls(target->highlights->query(), parsed, regions, length, *changed);
         if (old) {
           old->tree.reset();
@@ -733,6 +764,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
       set_included_ranges(sub.get(), flat);
       TSTree *parsed = parse(sub.get(), same ? old->tree.get() : nullptr, *text, &cancel, 0, host);
       if (!parsed) return cancelled();
+      int32_t start = group.front().start;
+      int32_t end = group.back().end;
+      read_again(same ? old : nullptr, parsed, start, end);
+      if (old && !same) read_again(nullptr, parsed, old->start(), old->end());
       if (changed) collect_hulls(target->highlights->query(), parsed, regions, length, *changed);
       if (old) {
         old->tree.reset();
@@ -743,13 +778,14 @@ struct Engine : std::enable_shared_from_this<Engine> {
       } else {
         counts.fresh++;
       }
-      int32_t start = group.front().start;
-      int32_t end = group.back().end;
       next.push_back(std::make_unique<Kept>(target, Tree(ts_tree_copy(parsed)), true, hulls, start, end,
                                             group.front().ranges6[2], group.front().ranges6[3]));
       int32_t row = group.front().ranges6[2];
       int32_t col = group.front().ranges6[3];
       out.push_back(InjectedTree{target, Tree(parsed), start, end, 0, clip_of(flat), row, col, row, col});
+    }
+    for (const Kept *k : touched) {
+      if (!k->consumed) read_again(nullptr, nullptr, k->start(), k->end());
     }
     counts.carried = static_cast<int32_t>(carried.size());
     std::vector<InjectedTree> result;
@@ -799,6 +835,10 @@ struct Engine : std::enable_shared_from_this<Engine> {
     reconciled = Tree(ts_tree_copy(live));
     reconciled_revision = revision;
     dirty.clear();
+    if (reads_names) {
+      unread.insert(unread.end(), regions.begin(), regions.end());
+      unread = coalesce(unread);
+    }
     auto *snapshot = new cp_snapshot();
     snapshot->revision = revision;
     snapshot->language = lang;
@@ -833,6 +873,68 @@ struct Engine : std::enable_shared_from_this<Engine> {
     warm(lang);
     for (const auto &k : kept) warm(k->language);
     read_words();
+    walk_soon();
+  }
+
+  // Marks what a parse of [start, end) may have changed the names of: all of it, or what differs from the old tree.
+  void read_again(const Kept *old, const TSTree *parsed, int32_t start, int32_t end) {
+    if (!reads_names) return;
+    if (!old) {
+      unread.insert(unread.end(), {start, end});
+      return;
+    }
+    std::vector<int32_t> differs = changed_ranges(old->tree.get(), parsed);
+    unread.insert(unread.end(), differs.begin(), differs.end());
+  }
+
+  // The editor suggests names from now on.
+  void start_names() {
+    reads_names = true;
+    names.reset(text_epoch, revision);
+    if (language) unread = {0, static_cast<int32_t>(text->length())};
+    walk_soon();
+  }
+
+  // Queues the next turn of the walk.
+  void walk_soon() {
+    if (walking || unread.empty()) return;
+    walking = true;
+    schedule([this] {
+      walking = false;
+      if (!closed) walk();
+    });
+  }
+
+  // Reads names where the text or its trees changed. Only a finished pass has trees of the text as it is, and the
+  // next one walks on.
+  void walk() {
+    if (pending.load() > 0 || frozen || !reconciled || reconciled_revision != revision) return;
+    auto length = static_cast<int32_t>(text->length());
+    int32_t left = kWalkUnits;
+    size_t done = 0;
+    for (; done < unread.size() && left > 0; done += 2) {
+      int32_t from = std::clamp(unread[done], 0, length);
+      int32_t end = std::clamp(unread[done + 1], from, length);
+      int32_t to = std::min(end, from + left);
+      names.put(from, to, names_in(from, to));
+      left -= to - from + kWalkStart;
+      if (to == end) continue;
+      unread[done] = to;
+      break;
+    }
+    unread.erase(unread.begin(), unread.begin() + static_cast<ptrdiff_t>(done));
+    names.walked(unread.empty());
+    walk_soon();
+  }
+
+  std::vector<Names::Use> names_in(int32_t from, int32_t to) const {
+    std::vector<Names::Use> out;
+    read_names(reconciled.get(), language->completions.get(language->ts), *text, 0, from, to, out);
+    for (const auto &k : kept) {
+      if (k->end() < from || k->start() > to || comment_language(*k->language)) continue;
+      read_names(k->tree.get(), k->language->completions.get(k->language->ts), *text, k->shift(), from, to, out);
+    }
+    return out;
   }
 
   // Reads the words of every language in the text, each in its own turn of the worker.
@@ -876,6 +978,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
       if (l == main_log.rend() || l->revision != revision || l->start <= offset) return false;
     }
     return true;
+  }
+
+  // Main thread. Where word of doc stands in the text of an older revision. The ends of an edit it holds stand for what
+  // the edit put in, so all it replaced is part of the word.
+  OffsetRange range_at(const Document &doc, int32_t revision, OffsetRange word) {
+    std::lock_guard lock(main_mutex);
+    int32_t at = doc.revision();
+    for (auto l = main_log.rbegin(); l != main_log.rend() && at != revision && l->revision == at; ++l, at--) {
+      int32_t back = l->old_end - l->new_end;
+      word.start = word.start >= l->new_end ? word.start + back : std::min(word.start, l->start);
+      word.end = word.end >= l->new_end ? word.end + back : word.end > l->start ? l->old_end : word.end;
+    }
+    return word;
   }
 
   // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
@@ -1087,11 +1202,21 @@ const cp_language *engine_language(Engine &engine) {
   return engine.main_language;
 }
 
-void engine_read_words(Engine &engine) {
-  if (engine.shut || engine.suggests.exchange(true)) return;
-  engine.schedule([&engine] {
-    if (!engine.closed) engine.read_words();
+void engine_read_words(Engine &engine, bool names) {
+  if (engine.shut) return;
+  bool words = !engine.suggests.exchange(true);
+  names = names && !engine.suggests_names.exchange(true);
+  if (!words && !names) return;
+  engine.schedule([&engine, names] {
+    if (engine.closed) return;
+    engine.read_words();
+    if (names) engine.start_names();
   });
+}
+
+Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed) {
+  return engine.names.matching(typed, engine.epoch.load(),
+                               [&](int32_t revision) { return engine.range_at(doc, revision, word); });
 }
 
 bool engine_has(Engine &engine, const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
@@ -1202,4 +1327,10 @@ extern "C" uint32_t cp_test_tree_string(const cp_snapshot *snapshot, char *out, 
 }
 
 extern "C" int32_t cp_test_live_snapshots(const cp_engine *engine) { return engine->engine->live_snapshots.load(); }
+
+extern "C" uint32_t cp_test_names(cp_engine *engine, char *out, uint32_t cap) {
+  std::string names = engine->engine->names.list();
+  if (names.size() < cap) std::copy(names.c_str(), names.c_str() + names.size() + 1, out);
+  return static_cast<uint32_t>(names.size());
+}
 #endif

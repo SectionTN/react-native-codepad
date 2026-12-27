@@ -80,6 +80,8 @@ const Words::After *Words::access(std::u16string_view before) const {
 
 Words parse_words(std::string_view text, const TSLanguage *language) {
   Words out;
+  // A package made before there was a word list.
+  bool listed = !text.empty();
   std::vector<std::string_view> spelled;
   std::vector<std::string_view> names;
   std::vector<std::string_view> text_types;
@@ -118,7 +120,8 @@ Words parse_words(std::string_view text, const TSLanguage *language) {
       auto [first, added] = tokens.emplace(name, symbol);
       if (!added) out.twins.emplace_back(symbol, first->second);
     } else {
-      out.names[i] = std::find(names.begin(), names.end(), name) != names.end();
+      out.names[i] = listed ? std::find(names.begin(), names.end(), name) != names.end()
+                            : name.ends_with("name") || name.find("identifier") != std::string_view::npos;
       out.text[i] = std::find(text_types.begin(), text_types.end(), name) != text_types.end();
       if (name.starts_with(kKeyword)) tokens.emplace(name.substr(kKeyword.size()), symbol);
     }

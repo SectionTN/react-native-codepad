@@ -33,6 +33,8 @@ constexpr int32_t kTypingDelayMillis = 100;
 // Enter and Tab may have been meant for the text when the list changed this recently.
 constexpr int64_t kKeyGuardMillis = 75;
 constexpr int32_t kPageRows = 8;
+// With this many names that start like the word, nobody looks for one that is further away.
+constexpr int32_t kFewNames = 20;
 // A longer run of letters on a side of the caret is data, and reading it on every key would cost its length.
 constexpr int32_t kMaxSide = 256;
 
@@ -85,7 +87,7 @@ RowKey key_of(const Item &item) { return {item.label, item.detail}; }
 
 // The order inside a rank.
 bool comes_first(const Item &a, const Item &b) {
-  return std::tie(a.near, a.order, a.sort, a.label, a.index) < std::tie(b.near, b.order, b.sort, b.label, b.index);
+  return std::tie(a.order, a.near, a.sort, a.label, a.index) < std::tie(b.order, b.near, b.sort, b.label, b.index);
 }
 
 // Drops the items that look like one before them in the answer, then takes the order they have inside a rank.
@@ -375,7 +377,9 @@ void Completion::update(const cp_snapshot *snapshot, int32_t flags) {
   Typed inserted = std::exchange(inserted_, Typed{});
   bool by_keyboard = (flags & CP_COMPLETION_TYPED) != 0 && inserted.start < inserted.end;
   if (live_ && language_ != editor_.language()) close();
-  if (config_.enabled != 0 && editor_.engine() != nullptr) engine_read_words(*editor_.engine());
+  if (config_.enabled != 0 && editor_.engine() != nullptr) {
+    engine_read_words(*editor_.engine(), config_.built_in != 0);
+  }
   if (!live_ && hidden_ < 0 && !by_keyboard) return;
   Selection s = editor_.selection();
   std::u16string_view signs = editor_signs();
@@ -399,7 +403,7 @@ void Completion::update(const cp_snapshot *snapshot, int32_t flags) {
   bool triggered = by_keyboard && config_.provider != 0 && inserted.start < s.head && s.head <= inserted.end &&
                    is_trigger(editor_.doc.unit_at(static_cast<uint32_t>(s.head) - 1), inserted.alone);
   if (live_) {
-    follow(*word, typed, triggered);
+    follow(*word, typed, triggered, snapshot);
   } else if (hidden_ < 0 && triggered) {
     begin(kCharacter, *word);
   } else if (hidden_ < 0 && typed && long_enough(*word)) {
@@ -452,7 +456,9 @@ bool Completion::read_place(const cp_snapshot *snapshot) {
     }
     language_at_ = place->language();
     inside_ = place->inside();
-    if (!provider_only_ && inside_ == Inside::kCode) add_words(*place);
+    if (!provider_only_) read_own(&*place);
+  } else if (!provider_only_) {
+    read_own(nullptr);
   }
   placed_ = true;
   return true;
@@ -463,8 +469,79 @@ std::optional<Place> Completion::place_in(const cp_snapshot &snapshot) const {
   return Place(snapshot, word_.start, word_.text.empty());
 }
 
-void Completion::add_words(const Place &place) {
-  const cp_language &language = *place.language();
+void Completion::read_own(const Place *place) {
+  if (inside_ != Inside::kCode) return;
+  add_names();
+  auto names = static_cast<ptrdiff_t>(own_.size());
+  if (language_at_ != nullptr) add_words(place);
+  std::sort(own_.begin() + names, own_.end(), comes_first);
+}
+
+bool Completion::renew(const cp_snapshot *snapshot, bool narrow) {
+  if (!placed_ || config_.built_in == 0 || inside_ != Inside::kCode) return false;
+  // The items at hand are read while the new ones join, so what they point into lives on until the end.
+  std::shared_ptr<const void> old = labels_;
+  if (provider_only_) {
+    if (!long_enough(word_)) return false;
+    provider_only_ = false;
+    std::optional<Place> place = snapshot != nullptr && language_ != nullptr ? place_in(*snapshot) : std::nullopt;
+    read_own(place ? &*place : nullptr);
+  } else {
+    if (completion::narrows(named_, word_.typed())) {
+      if (all_named_) return false;
+      // What was left out is further away than the names at hand, so it only counts when few of these are left.
+      auto starts = [&](const Row &row) {
+        return items_[static_cast<size_t>(row.item)].source == Source::kName &&
+               completion::match_start(word_.typed(), items_[static_cast<size_t>(row.item)].filter) <= Rank::kPrefix;
+      };
+      if (narrow && std::count_if(rows_.begin(), rows_.end(), starts) >= kFewNames) return false;
+    }
+    std::vector<Item> before = std::exchange(own_, {});
+    add_names();
+    std::copy_if(before.begin(), before.end(), std::back_inserter(own_),
+                 [](const Item &item) { return item.source == Source::kWord; });
+  }
+  replace_own();
+  filter(false);
+  return true;
+}
+
+void Completion::replace_own() {
+  // The provider's items come first and stay as they are, since a long answer would cost every letter its length.
+  auto first = std::find_if(items_.begin(), items_.end(),
+                            [](const Item &item) { return item.source != Source::kProvider; });
+  std::unordered_map<std::u16string_view, int32_t> ids;
+  for (auto item = first; item != items_.end(); ++item) ids.emplace(item->label, item->id);
+  items_.erase(first, items_.end());
+  // Between two sources a label shows once, the one that comes first.
+  std::unordered_set<std::u16string_view> labels;
+  for (const Item &item : own_) labels.insert(item.label);
+  for (const Item &item : items_) labels.erase(item.label);
+  for (const Item &item : own_) {
+    if (labels.erase(item.label) == 0) continue;
+    auto known = ids.find(item.label);
+    items_.push_back(item);
+    items_.back().id = known != ids.end() ? known->second : take_id();
+  }
+}
+
+void Completion::add_names() {
+  OffsetRange word{word_.start, word_.end()};
+  Names::Matches found = language_at_ != nullptr
+                             ? engine_names(*editor_.engine(), editor_.doc, word, word_.typed())
+                             : words_near(editor_.doc, word, word_.typed());
+  labels_ = std::move(found.labels);
+  named_ = word_.typed();
+  all_named_ = found.whole;
+  for (const Names::Found &name : found.names) {
+    // Another language of the text can have a sign that ends the word here, such as the hyphen of a tag.
+    bool fits = std::all_of(name.label.begin(), name.label.end(), [&](char16_t u) { return in_word(u, signs_); });
+    if (fits) add(Source::kName, name.label, name.near, 1, name.letters);
+  }
+}
+
+void Completion::add_words(const Place *place) {
+  const cp_language &language = *language_at_;
   const Words &words = words_of(language);
   std::u16string before = editor_.doc.text(static_cast<uint32_t>(std::max(word_.start - words.reach, 0)),
                                            static_cast<uint32_t>(word_.start));
@@ -488,7 +565,7 @@ void Completion::add_words(const Place &place) {
     if (word->symbol != 0) {
       auto [at, added] = accepted.try_emplace(lead);
       if (added) {
-        at->second = accepted_symbols(language.ts, place.state(lead));
+        if (place != nullptr) at->second = accepted_symbols(language.ts, place->state(lead));
         for (auto [twin, symbol] : words.twins) {
           if (!at->second.empty() && at->second[twin]) at->second[symbol] = true;
         }
@@ -502,7 +579,6 @@ void Completion::add_words(const Place &place) {
     item.insert = item.filter = item.label.substr(static_cast<size_t>(lead));
     item.sort = item.label.substr(static_cast<size_t>(word->front));
   }
-  std::sort(own_.begin(), own_.end(), comes_first);
 }
 
 Item &Completion::add(Source source, std::u16string_view label, int32_t near, uint8_t order, uint64_t letters) {
@@ -516,13 +592,13 @@ Item &Completion::add(Source source, std::u16string_view label, int32_t near, ui
   return item;
 }
 
-void Completion::follow(const Word &word, bool typed, bool triggered) {
+void Completion::follow(const Word &word, bool typed, bool triggered, const cp_snapshot *snapshot) {
   bool same_letters = word.typed() == word_.typed();
   if (same_letters && word.text == word_.text) return;
   if (!same_letters) opens_ = typed || triggered;
   bool narrow = completion::narrows(word_.typed(), word.typed());
   word_ = word;
-  if (filter(narrow) || !same_letters) rows_changed_ = true;
+  if (renew(snapshot, narrow) || filter(narrow) || !same_letters) rows_changed_ = true;
   if (triggered) {
     any_length_ = true;
     ask(kCharacter);
@@ -571,6 +647,12 @@ bool Completion::filter(bool narrow) {
   return changed;
 }
 
+int32_t Completion::take_id() {
+  int32_t id = next_id_;
+  next_id_ = (next_id_ + 1) & INT32_MAX;
+  return id;
+}
+
 void Completion::join(std::vector<Item> sent) {
   std::vector<Item> before = std::exchange(items_, std::move(sent));
   if (!own_.empty()) {
@@ -602,8 +684,7 @@ void Completion::join(std::vector<Item> sent) {
       item.id = other->second->id;
       left.erase(other);
     } else {
-      item.id = next_id_;
-      next_id_ = (next_id_ + 1) & INT32_MAX;
+      item.id = take_id();
     }
   }
   std::vector<Row> shown;
@@ -673,6 +754,7 @@ void Completion::close() {
   rows_ = std::vector<Row>();
   items_ = std::vector<Item>();
   own_ = std::vector<Item>();
+  labels_.reset();
   answer_.reset();
 }
 

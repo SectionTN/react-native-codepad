@@ -184,6 +184,7 @@ final class TestEngine: @unchecked Sendable {
   private(set) var latest: Snapshot?
   private let core: EditorCore
   private var engine: SyntaxEngine!
+  private var grammar: String
 
   // Every package once per process, so injected languages resolve.
   private static let loaded: Void = { for (id, grammar) in HostLanguages.packages() { HostLanguages.load(id, grammar) } }()
@@ -191,6 +192,7 @@ final class TestEngine: @unchecked Sendable {
   init(_ core: EditorCore, _ grammar: String) {
     _ = Self.loaded
     self.core = core
+    self.grammar = grammar
     engine = SyntaxEngine(
       postToMain: { [weak self] work in self?.lock.withLock { self?.posts.append(work) } },
       onSnapshot: { [weak self] in self?.latest = $0 })
@@ -201,7 +203,8 @@ final class TestEngine: @unchecked Sendable {
   /// Runs the worker and delivers its posts until the current text's snapshot landed and the worker is idle.
   func settle() {
     let deadline = Date(timeIntervalSinceNow: 60)
-    while latest?.revision != core.document.revision {
+    // A language change leaves the revision as it is.
+    while latest?.revision != core.document.revision || latest?.languageId != grammar {
       precondition(Date() < deadline, "the text never parsed")
       engine.queue.sync {}
       deliver()
@@ -210,6 +213,40 @@ final class TestEngine: @unchecked Sendable {
     engine.queue.sync {}
     deliver()
   }
+
+  /// Every name in the text with a tab and its count, by first use, once the worker has read all of it.
+  func names() -> [String] {
+    settle()
+    // A long text is read in turns of 16,384 units.
+    for _ in 0..<(core.document.length / 16_384 + 2) { engine.queue.sync {} }
+    return namesSoFar()
+  }
+
+  /// The names the worker has at this moment.
+  func namesSoFar() -> [String] {
+    var out = [CChar](repeating: 0, count: 1 << 20)
+    let length = cp_test_names(engine.pointer, &out, UInt32(out.count))
+    precondition(length < out.count, "\(length) bytes of names")
+    return String(cString: out).split(separator: "\n").map(String.init)
+  }
+
+  /// Runs block with the worker held back behind the turns it has queued so far.
+  func whileHeld(_ block: () -> Void) {
+    let gate = DispatchSemaphore(value: 0)
+    engine.queue.async { gate.wait() }
+    block()
+    gate.signal()
+  }
+
+  /// Delivers what the worker posted, without waiting for more.
+  func deliverNow() { deliver() }
+
+  func setLanguage(_ grammar: String) {
+    self.grammar = grammar
+    engine.setLanguage(grammar)
+  }
+
+  func refreshInjections() { cp_engine_refresh_injections(engine.pointer) }
 
   private func deliver() {
     while let work = lock.withLock({ posts.isEmpty ? nil : posts.removeFirst() }) { work() }

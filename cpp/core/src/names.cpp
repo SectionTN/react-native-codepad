@@ -1,0 +1,394 @@
+#include "names.hpp"
+
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstdlib>
+#include <iterator>
+#include <tuple>
+#include <utility>
+
+#include "regex.hpp"
+#include "tree.hpp"
+#include "unicode.hpp"
+
+namespace codepad {
+namespace {
+
+constexpr int32_t kMinName = 2;
+constexpr int32_t kMaxName = 100;
+// Fewer names than this without a use are not worth a new table.
+constexpr int32_t kManyUnused = 1000;
+// The names of one rank a list has at most. The next letter reads them again when there are more.
+constexpr size_t kMost = 100;
+// Looking for the typed letters inside a label costs the most, so only this many of the nearest names get it.
+constexpr int32_t kMostInside = 500;
+// How far from the word names are looked for first, twice as far each time after that.
+constexpr int32_t kReach = 4096;
+// Names further away than this, some thousand lines, are equally far. Looking at every use would cost each key.
+constexpr int32_t kFar = kReach << 5;
+// With no language, words are read from this many lines and units on each side of the caret.
+constexpr int32_t kTextLines = 1000;
+constexpr int32_t kTextUnits = 32768;
+
+int32_t as_int(size_t n) { return static_cast<int32_t>(n); }
+
+class TreeCursor {
+ public:
+  explicit TreeCursor(TSNode node) : cursor_(ts_tree_cursor_new(node)) {}
+  ~TreeCursor() { ts_tree_cursor_delete(&cursor_); }
+  TreeCursor(const TreeCursor &) = delete;
+  TreeCursor &operator=(const TreeCursor &) = delete;
+  TSTreeCursor *get() { return &cursor_; }
+
+ private:
+  TSTreeCursor cursor_;
+};
+
+// The first four units of text in one case, and the bits they take.
+std::pair<uint64_t, uint64_t> head_of(std::u16string_view text) {
+  uint64_t head = 0;
+  uint64_t bits = 0;
+  for (size_t i = 0; i < std::min<size_t>(text.size(), 4); i++) {
+    head |= uint64_t{unicode::fold(text[i])} << (16 * i);
+    bits |= uint64_t{0xFFFF} << (16 * i);
+  }
+  return {head, bits};
+}
+
+// The rest of what makes a name is that every unit can be part of a word.
+bool has_name_size(std::u16string_view label) {
+  int32_t size = as_int(label.size());
+  return size >= kMinName && size <= kMaxName && !(label[0] >= u'0' && label[0] <= u'9');
+}
+
+// How many names there are of each rank.
+using Counts = std::array<size_t, static_cast<size_t>(completion::Rank::kNone)>;
+
+// Puts the nearest first and leaves out what is over kMost in a rank. False when it left some out.
+bool keep_nearest(std::vector<Names::Found> &names, Counts &counts) {
+  std::sort(names.begin(), names.end(), [](const Names::Found &a, const Names::Found &b) {
+    return std::tie(a.near, a.label) < std::tie(b.near, b.label);
+  });
+  return std::erase_if(names, [&](const Names::Found &found) {
+           return ++counts[static_cast<size_t>(found.rank)] > kMost;
+         }) == 0;
+}
+
+}  // namespace
+
+struct Names::Typed {
+  std::u16string_view text;
+  uint64_t letters = completion::letters_of(text);
+  uint64_t first = completion::letters_of(text.substr(0, 1));
+  std::pair<uint64_t, uint64_t> head = head_of(text);
+  // How many labels it was looked for behind their start.
+  int32_t inside = 0;
+
+  completion::Rank match(std::u16string_view label, const Outline &outline) {
+    if ((letters & ~outline.letters) != 0 || (first & ~outline.starts) != 0) return completion::Rank::kNone;
+    if ((outline.head & head.second) == head.first) {
+      completion::Rank start = completion::match_start(text, label);
+      if (start != completion::Rank::kNone) return start;
+    }
+    return ++inside > kMostInside ? completion::Rank::kNone : completion::match(text, label);
+  }
+};
+
+Names::Outline Names::outline_of(std::u16string_view label) {
+  return {completion::letters_of(label), completion::starts_of(label), head_of(label).first};
+}
+
+int32_t Names::Table::use(std::u16string_view label) {
+  auto known = ids.find(label);
+  if (known != ids.end()) {
+    Name &name = names[static_cast<size_t>(known->second)];
+    if (name.count++ == 0) unused--;
+    return known->second;
+  }
+  int32_t id = as_int(names.size());
+  std::u16string_view kept = labels->emplace_back(label);
+  names.push_back({kept, 1});
+  outlines.push_back(outline_of(kept));
+  ids.emplace(kept, id);
+  return id;
+}
+
+void Names::Table::drop(int32_t name) {
+  if (--names[static_cast<size_t>(name)].count == 0) unused++;
+}
+
+size_t Names::Table::first_near(int32_t offset) const {
+  auto it = std::lower_bound(places.begin(), places.end(), offset - kMaxName,
+                             [](const Place &place, int32_t at) { return place.at < at; });
+  return static_cast<size_t>(it - places.begin());
+}
+
+void Names::reset(uint64_t epoch, int32_t revision) {
+  // Freed after the lock is.
+  Table old;
+  std::lock_guard lock(mutex_);
+  std::swap(old, table_);
+  epoch_ = epoch;
+  revision_ = revision;
+  whole_ = false;
+}
+
+void Names::edited(int32_t start, int32_t old_end, int32_t new_end, int32_t revision) {
+  std::lock_guard lock(mutex_);
+  revision_ = revision;
+  std::vector<Place> &places = table_.places;
+  size_t read = table_.first_near(start);
+  size_t write = read;
+  for (; read < places.size() && places[read].at < old_end; read++) {
+    if (table_.end(places[read]) > start) {
+      table_.drop(places[read].name);
+    } else {
+      places[write++] = places[read];
+    }
+  }
+  int32_t delta = new_end - old_end;
+  for (size_t i = read; i < places.size(); i++) places[i].at += delta;
+  places.erase(places.begin() + static_cast<ptrdiff_t>(write), places.begin() + static_cast<ptrdiff_t>(read));
+}
+
+void Names::put(int32_t from, int32_t to, std::vector<Use> found) {
+  auto order = [](const Use &a, const Use &b) { return std::tie(a.at, a.label) < std::tie(b.at, b.label); };
+  std::sort(found.begin(), found.end(), order);
+  // The tree of a tag and that of the script in it can both have a name.
+  auto same = [](const Use &a, const Use &b) { return a.at == b.at && a.label == b.label; };
+  found.erase(std::unique(found.begin(), found.end(), same), found.end());
+  int32_t low = from;
+  int32_t high = to;
+  for (const Use &use : found) {
+    low = std::min(low, use.at);
+    high = std::max(high, use.at + as_int(use.label.size()));
+  }
+  std::lock_guard lock(mutex_);
+  std::vector<Place> &places = table_.places;
+  size_t first = table_.first_near(low);
+  size_t last = first;
+  std::vector<Place> stay;
+  for (; last < places.size() && places[last].at <= high; last++) {
+    const Place &place = places[last];
+    std::u16string_view label = table_.names[static_cast<size_t>(place.name)].label;
+    bool gone = place.at <= to && table_.end(place) >= from;
+    // A name that only starts or ends in the range is found again.
+    if (gone || std::any_of(found.begin(), found.end(),
+                            [&](const Use &use) { return use.at == place.at && use.label == label; })) {
+      table_.drop(place.name);
+    } else {
+      stay.push_back(place);
+    }
+  }
+  std::vector<Place> next;
+  next.reserve(stay.size() + found.size());
+  for (const Use &use : found) next.push_back({use.at, table_.use(use.label)});
+  auto middle = static_cast<ptrdiff_t>(next.size());
+  next.insert(next.end(), stay.begin(), stay.end());
+  std::inplace_merge(next.begin(), next.begin() + middle, next.end(),
+                     [](const Place &a, const Place &b) { return a.at < b.at; });
+  size_t over = std::min(next.size(), last - first);
+  std::copy_n(next.begin(), over, places.begin() + static_cast<ptrdiff_t>(first));
+  if (over < next.size()) {
+    places.insert(places.begin() + static_cast<ptrdiff_t>(last), next.begin() + static_cast<ptrdiff_t>(over),
+                  next.end());
+  } else {
+    places.erase(places.begin() + static_cast<ptrdiff_t>(first + over), places.begin() + static_cast<ptrdiff_t>(last));
+  }
+}
+
+void Names::walked(bool whole) {
+  if (whole && table_.unused > kManyUnused && table_.unused > as_int(table_.names.size()) / 2) compact();
+  std::lock_guard lock(mutex_);
+  if (whole && !whole_) table_.places.shrink_to_fit();
+  whole_ = whole;
+}
+
+void Names::compact() {
+  Table next;
+  std::vector<int32_t> moved(table_.names.size(), -1);
+  for (size_t i = 0; i < table_.names.size(); i++) {
+    const Name &name = table_.names[i];
+    if (name.count == 0) continue;
+    moved[i] = next.use(name.label);
+    next.names.back().count = name.count;
+  }
+  next.places = table_.places;
+  for (Place &place : next.places) place.name = moved[static_cast<size_t>(place.name)];
+  std::lock_guard lock(mutex_);
+  std::swap(table_, next);
+}
+
+Names::Matches Names::matching(std::u16string_view typed, uint64_t epoch,
+                               const std::function<OffsetRange(int32_t revision)> &word_at) const {
+  Matches out;
+  Typed wanted{typed};
+  std::lock_guard lock(mutex_);
+  out.whole = false;
+  if (epoch_ != epoch) return out;
+  out.labels = table_.labels;
+  OffsetRange word = word_at(revision_);
+  // By name: 0 until it is looked at, -1 when it does not match, else one more than its place in out.
+  std::vector<int32_t> known(table_.names.size());
+  Counts found{};
+  auto full = [&](completion::Rank rank) { return found[static_cast<size_t>(rank)] >= kMost; };
+  auto look = [&](const Place &place) {
+    int32_t near = std::abs(place.at - word.start);
+    int32_t &index = known[static_cast<size_t>(place.name)];
+    if (index < 0) return;
+    if (index > 0) {
+      Found &again = out.names[static_cast<size_t>(index - 1)];
+      again.near = std::min(again.near, near);
+      return;
+    }
+    const Outline &outline = table_.outlines[static_cast<size_t>(place.name)];
+    std::u16string_view label = table_.names[static_cast<size_t>(place.name)].label;
+    completion::Rank rank = wanted.match(label, outline);
+    index = -1;
+    if (rank == completion::Rank::kNone) return;
+    found[static_cast<size_t>(rank)]++;
+    out.names.push_back({label, outline.letters, rank, near});
+    index = as_int(out.names.size());
+  };
+  const std::vector<Place> &places = table_.places;
+  size_t left = table_.first_near(word.start);
+  size_t right = left;
+  std::vector<int32_t> typed_here;
+  for (; right < places.size() && places[right].at <= word.end; right++) {
+    if (table_.end(places[right]) >= word.start) {
+      typed_here.push_back(places[right].name);
+    } else {
+      look(places[right]);
+    }
+  }
+  // Names that start like the word come first, so none further away is missed once there are enough of them.
+  auto enough = [&] { return full(completion::Rank::kPrefix); };
+  for (int32_t reach = kReach; reach <= kFar && !enough(); reach *= 2) {
+    while (left > 0 && places[left - 1].at >= word.start - reach) look(places[--left]);
+    while (right < places.size() && places[right].at <= word.start + reach) look(places[right++]);
+  }
+  bool all = !enough();
+  found = {};
+  out.whole = keep_nearest(out.names, found) && whole_ && all;
+  if (!all) return out;
+  auto near = static_cast<ptrdiff_t>(out.names.size());
+  for (size_t id = 0; id < known.size(); id++) {
+    const Name &name = table_.names[id];
+    if (known[id] != 0 || name.count == 0) continue;
+    completion::Rank rank = wanted.match(name.label, table_.outlines[id]);
+    if (rank == completion::Rank::kNone) continue;
+    if (name.count == std::count(typed_here.begin(), typed_here.end(), as_int(id))) continue;
+    if (full(rank)) {
+      all = false;
+      continue;
+    }
+    found[static_cast<size_t>(rank)]++;
+    out.names.push_back({name.label, table_.outlines[id].letters, rank, INT32_MAX});
+  }
+  out.whole = out.whole && all && wanted.inside <= kMostInside;
+  std::sort(out.names.begin() + near, out.names.end(),
+            [](const Found &a, const Found &b) { return a.label < b.label; });
+  return out;
+}
+
+Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_view typed) {
+  int32_t line = doc.line_at(static_cast<uint32_t>(word.start));
+  auto first = static_cast<int32_t>(doc.line_start(std::max(line - kTextLines, 0)));
+  auto last = static_cast<int32_t>(doc.line_end(std::min(line + kTextLines, doc.line_count() - 1)));
+  int32_t from = std::max(first, word.start - kTextUnits);
+  int32_t to = std::min(last, word.end + kTextUnits);
+  auto text = std::make_shared<const std::u16string>(doc.text(static_cast<uint32_t>(from), static_cast<uint32_t>(to)));
+  uint64_t typed_letters = completion::letters_of(typed);
+  Names::Matches out;
+  std::unordered_map<std::u16string_view, size_t> known;
+  int32_t size = to - from;
+  for (int32_t start = 0, end = 0; start < size; start = end + 1) {
+    end = start;
+    while (end < size && unicode::is_name_unit((*text)[static_cast<size_t>(end)])) end++;
+    std::u16string_view label(text->data() + start, static_cast<size_t>(end - start));
+    if (!has_name_size(label) || from + start == word.start) continue;
+    // A long line is cut anywhere, which can be inside a word.
+    if ((start == 0 && from > first) || (end == size && to < last)) continue;
+    uint64_t letters = completion::letters_of(label);
+    if ((typed_letters & ~letters) != 0) continue;
+    completion::Rank rank = completion::match(typed, label);
+    if (rank == completion::Rank::kNone) continue;
+    int32_t near = std::abs(from + start - word.start);
+    auto [place, added] = known.try_emplace(label, out.names.size());
+    if (added) {
+      out.names.push_back({label, letters, rank, near});
+    } else {
+      out.names[place->second].near = std::min(out.names[place->second].near, near);
+    }
+  }
+  Counts counts{};
+  out.whole = keep_nearest(out.names, counts);
+  out.labels = std::move(text);
+  return out;
+}
+
+std::string Names::list() const {
+  std::lock_guard lock(mutex_);
+  // By label too, since two trees can have a name at one offset.
+  std::vector<std::pair<int32_t, std::u16string_view>> first;
+  std::vector<bool> seen(table_.names.size());
+  for (const Place &place : table_.places) {
+    auto name = static_cast<size_t>(place.name);
+    if (!seen[name]) first.emplace_back(place.at, table_.names[name].label);
+    seen[name] = true;
+  }
+  std::sort(first.begin(), first.end());
+  std::string out;
+  for (const auto &[at, label] : first) {
+    const Name &name = table_.names[static_cast<size_t>(table_.ids.at(label))];
+    if (!out.empty()) out += '\n';
+    out += utf16_to_utf8(label) + '\t' + std::to_string(name.count);
+  }
+  return out;
+}
+
+bool is_name(std::u16string_view label, const Words &words) {
+  return has_name_size(label) &&
+         std::all_of(label.begin(), label.end(), [&](char16_t unit) { return words.holds(unit); });
+}
+
+void read_names(const TSTree *tree, const Words &words, const Text &text, int32_t shift, int32_t from, int32_t to,
+                std::vector<Names::Use> &out) {
+  if (std::find(words.names.begin(), words.names.end(), true) == words.names.end()) return;
+  // A keyword used as a name can stand in the node as a token of its own.
+  auto holds_token = [](TSNode node) {
+    TSNode token = ts_node_child(node, 0);
+    return ts_node_child_count(node) == 1 && !ts_node_is_named(token) && ts_node_child_count(token) == 0 &&
+           ts_node_start_byte(token) == ts_node_start_byte(node) && ts_node_end_byte(token) == ts_node_end_byte(node);
+  };
+  // A child counts when it ends behind this unit, so one that ends at from does.
+  uint32_t first = bytes(std::max(from - shift - 1, 0));
+  int32_t last = to - shift;
+  TreeCursor cursor(ts_tree_root_node(tree));
+  while (true) {
+    TSNode node = ts_tree_cursor_current_node(cursor.get());
+    int32_t start = units(ts_node_start_byte(node));
+    if (start > last) return;
+    TSSymbol symbol = ts_node_symbol(node);
+    bool named = symbol < words.names.size() && words.names[symbol] &&
+                 (ts_node_child_count(node) == 0 || holds_token(node));
+    if (!named) {
+      if (ts_tree_cursor_goto_first_child_for_byte(cursor.get(), first) >= 0) continue;
+      // It finds none when first is in a part of a broken node that shows no child, though one can stand behind it.
+      if (ts_node_end_byte(node) > first && ts_tree_cursor_goto_first_child(cursor.get())) continue;
+    }
+    int32_t end = units(ts_node_end_byte(node));
+    bool inside = start + shift >= 0 && end + shift <= static_cast<int32_t>(text.length());
+    if (named && inside && end - start >= kMinName && end - start <= kMaxName) {
+      std::u16string label =
+          text.string(static_cast<uint32_t>(start + shift), static_cast<uint32_t>(end + shift));
+      if (is_name(label, words)) out.push_back({start + shift, std::move(label)});
+    }
+    while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+      if (!ts_tree_cursor_goto_parent(cursor.get())) return;
+    }
+  }
+}
+
+}  // namespace codepad

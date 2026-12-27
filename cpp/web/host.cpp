@@ -246,14 +246,15 @@ CPW void cpw_set_clock(int32_t e, double millis) {
   if (Editor *ed = at(e)) ed->clock = millis;
 }
 
-// Runs worker work, then main work, until both queues are empty or budget_ms is spent. After the first item, another
-// starts only while a parse slice of slice_ms still fits. Returns the items left.
+// Runs the work of both queues until they are empty or budget_ms is spent, main work first so that a snapshot lands
+// before what the worker still does on its own. After the first item, another starts only while a parse slice of
+// slice_ms still fits. Returns the items left.
 CPW int32_t cpw_pump(double budget_ms, double slice_ms) {
   double end = emscripten_get_now() + budget_ms;
   bool first = true;
   while ((!worker_q.empty() || !main_q.empty()) && (first || emscripten_get_now() + slice_ms < end)) {
     first = false;
-    std::deque<Work> &q = !worker_q.empty() ? worker_q : main_q;
+    std::deque<Work> &q = !main_q.empty() ? main_q : worker_q;
     Work w = q.front();
     q.pop_front();
     w.fn(w.arg);

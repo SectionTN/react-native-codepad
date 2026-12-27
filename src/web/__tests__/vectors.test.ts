@@ -697,6 +697,31 @@ if (dir && !existsSync(javascript))
   },
 );
 
+// Reading the names of a long file takes many turns, and its colors would wait for all of them.
+(dir && existsSync(javascript) ? test : test.skip)(
+  'a snapshot lands before the names of the file are read',
+  () => {
+    pumpAll(m);
+    loadGrammar(m, javascript, 'javascript', join(ROOT, 'languages/javascript/queries/javascript'));
+    const core = new EditorCore(m, 'const value = other;\n'.repeat(5000), 1000);
+    core.completions.configure({
+      enabled: true,
+      builtIn: true,
+      provider: false,
+      triggerCharacters: '',
+      minLength: 2,
+    });
+    core.setLanguage('javascript');
+    core.completions.sync(0, 0);
+    let left = 1;
+    while (core.snapshot === 0 && left > 0) left = m._cpw_pump(0, 0);
+    expect(core.snapshot).not.toBe(0);
+    expect(left).toBeGreaterThan(0);
+    core.close();
+    pumpAll(m);
+  },
+);
+
 // A provider can reply once its editor is gone, and by then another one may have its memory.
 (dir ? test : test.skip)('an answer after close reaches no editor', () => {
   const open = () => {
