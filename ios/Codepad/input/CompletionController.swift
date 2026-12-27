@@ -96,6 +96,9 @@ final class CompletionController {
   private var asked = 0
   private var timer: (any CompletionTask)?
 
+  // One whose delay ended between two calls of a keyboard.
+  private var due = 0
+
   // What the last event said.
   private var sentVersion = CompletionController.closed.version
   private var told = false
@@ -111,7 +114,8 @@ final class CompletionController {
     if !config.enabled && !enabled { return }
     enabled = config.enabled
     core.completions.configure(config)
-    resync()
+    stale = true
+    flush()
   }
 
   /// The text or the caret changed. The sync follows in the next frame, or before a call that needs it.
@@ -150,6 +154,7 @@ final class CompletionController {
     typed = false
     last = nil
     took(core.completions.sync(host.snapshot, flags))
+    if due != 0 { ask(due) }
   }
 
   func key(_ key: CompletionKey) -> CompletionKeyResult {
@@ -179,7 +184,7 @@ final class CompletionController {
 
   /// `index` is a row of the last event, -1 for no highlight.
   func select(_ index: Int) {
-    flush()
+    if last != .edit { flush() }
     if !open { return }
     if index == -1 { return highlight(-1) }
     guard rows.indices.contains(index) else { return }
@@ -199,13 +204,11 @@ final class CompletionController {
     return accepted
   }
 
-  /// `items` and `text` as `cp_completion_answer` reads them.
+  /// `items` and `text` as `cp_completion_answer` reads them. One that nobody waits for changes nothing.
   func answer(_ id: Int, items: [Int32], text: String, incomplete: Bool) {
     if !enabled { return }
-    flush()
     if id == asked { asked = 0 }
-    _ = core.completions.answer(id, items: items, text: text, incomplete: incomplete)
-    resync()
+    if core.completions.answer(id, items: items, text: text, incomplete: incomplete) { resync() }
   }
 
   /// Once per frame, after the draw, so a listener finds the caret where it is on the screen.
@@ -231,16 +234,19 @@ final class CompletionController {
     timer?.cancel()
     timer = nil
     waiting = 0
+    due = 0
     enabled = false
     stale = false
     typed = false
+    last = nil
     state = Self.closed
     sentVersion = Self.closed.version
   }
 
+  // Between two calls of a keyboard the frame syncs, or a letter it selects to delete would close the list.
   private func resync() {
     stale = true
-    flush()
+    if last != .edit { flush() }
   }
 
   private func highlight(_ index: Int) {
@@ -273,6 +279,11 @@ final class CompletionController {
   }
 
   private func ask(_ id: Int) {
+    if last == .edit {
+      due = id
+      return
+    }
+    due = 0
     flush()
     if !enabled || waiting != id { return }
     waiting = 0

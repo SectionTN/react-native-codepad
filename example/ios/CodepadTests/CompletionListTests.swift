@@ -1,3 +1,4 @@
+import NitroModules
 import UIKit
 import XCTest
 
@@ -93,6 +94,7 @@ final class CompletionListTests: XCTestCase {
   func testEnterAcceptsFromAHardwareKeyboardAndIsANewLineFromTheScreen() throws {
     let screen = open("console ")
     type("co", screen)
+    XCTAssertEqual(events.last?.open, true)
     settle()
     screen.textInput.insertText("\n")
     XCTAssertEqual(screen.core.document.text(), "console co\n")
@@ -112,6 +114,59 @@ final class CompletionListTests: XCTestCase {
     XCTAssertFalse(text.textInput.pressed(.keyboardReturnOrEnter, modifiers: []))
     text.textInput.insertText("\n")
     XCTAssertEqual(text.core.document.text(), "console console")
+    // That Enter is used up, so the next one is of the screen, as long as a key may still wait for its text.
+    type(" co", text)
+    settle()
+    text.textInput.insertText("\n")
+    XCTAssertEqual(text.core.document.text(), "console console co\n")
+
+    // A tap on the Enter of the screen after typing with keys, so the first row is highlighted.
+    let mixed = open("console ")
+    type("co", mixed, hardware: [.keyboardC, .keyboardO])
+    XCTAssertEqual(events.last?.selected, 0)
+    settle()
+    mixed.textInput.insertText("\n")
+    XCTAssertEqual(mixed.core.document.text(), "console co\n")
+  }
+
+  // UIKit sends these as text, since no command matches them.
+  func testEnterAndTabWithAModifierKeepWhatTheyDoWithoutTheList() {
+    for modifier in [UIKeyModifierFlags.shift, .alternate] {
+      let editor = open("console ")
+      type("co", editor, hardware: [.keyboardC, .keyboardO])
+      settle()
+      XCTAssertFalse(editor.textInput.pressed(.keyboardReturnOrEnter, modifiers: modifier))
+      editor.textInput.insertText("\n")
+      XCTAssertEqual(editor.core.document.text(), "console co\n")
+    }
+    let option = open("console ")
+    type("co", option, hardware: [.keyboardC, .keyboardO])
+    settle()
+    XCTAssertFalse(option.textInput.pressed(.keyboardTab, modifiers: .alternate))
+    option.textInput.insertText("\t")
+    XCTAssertEqual(option.core.document.text(), "console co    ", "puts in one indent of four spaces")
+
+    let screen = open("console ")
+    type("co", screen)
+    settle()
+    screen.textInput.insertText("\t")
+    XCTAssertEqual(screen.core.document.text(), "console console", "Tab of an iPad's keyboard on the screen accepts")
+  }
+
+  // A prediction may come as marked text, which closes the list and opens it again with the next letter.
+  func testInlinePredictionsAreOffWhileTheListIsOffered() {
+    let editor = launch()
+    let input = editor.textInput
+    editor.setSuggestions(.on)
+    XCTAssertEqual(input.inlinePredictionType, .yes)
+    editor.setCompletions(CompletionConfig(enabled: true))
+    XCTAssertEqual(input.inlinePredictionType, .no)
+    XCTAssertEqual(input.autocorrectionType, .yes, "autocorrection stays")
+    editor.setSuggestions(.off)
+    editor.setSuggestions(.on)
+    XCTAssertEqual(input.inlinePredictionType, .no)
+    editor.setCompletions(CompletionConfig())
+    XCTAssertEqual(input.inlinePredictionType, .yes)
   }
 
   func testTheKeysOfTheListAreTakenOnlyWhileItIsOffered() throws {
@@ -173,26 +228,50 @@ final class CompletionListTests: XCTestCase {
     XCTAssertEqual(events.map(\.open), [true, false], "a scroll away closes it")
   }
 
-  func testAPageThatScrollsTheEditorAwayClosesTheList() throws {
+  /// An open list in an editor at `origin` of a page of 300 by 200 points, scrolled to `offset`.
+  private func openOnPage(origin: CGPoint = .zero, offset: CGPoint = .zero) throws -> (UIScrollView, CodeEditorView) {
     let editor = open("console ")
     let window = try XCTUnwrap(editor.window)
     let page = UIScrollView(frame: window.bounds)
     page.contentInsetAdjustmentBehavior = .never
-    page.contentSize = CGSize(width: 300, height: 2000)
+    page.contentSize = CGSize(width: 2000, height: 2000)
     let controller = UIViewController()
     controller.view = page
     window.rootViewController = controller
-    editor.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+    editor.frame = CGRect(origin: origin, size: CGSize(width: 300, height: 200))
     page.addSubview(editor)
+    page.contentOffset = offset
     window.layoutIfNeeded()
     editor.focus()
     type("co", editor)
     XCTAssertEqual(events.last?.open, true)
-    page.contentOffset.y = 5
-    window.layoutIfNeeded()
-    XCTAssertEqual(events.last?.open, true, "the caret is still in view")
-    page.contentOffset.y = 400
-    window.layoutIfNeeded()
+    return (page, editor)
+  }
+
+  private func scroll(_ page: UIScrollView, to offset: CGPoint) {
+    page.contentOffset = offset
+    page.window?.layoutIfNeeded()
+  }
+
+  func testAPageThatScrollsTheEditorAwayClosesTheList() throws {
+    for away in [CGPoint(x: 0, y: 400), CGPoint(x: 400, y: 0)] {
+      let (page, _) = try openOnPage()
+      scroll(page, to: CGPoint(x: 5, y: 5))
+      XCTAssertEqual(events.last?.open, true, "the caret is still in view")
+      scroll(page, to: away)
+      XCTAssertEqual(events.last?.open, false, "\(away)")
+    }
+  }
+
+  func testAPageThatScrollsTheCaretUnderTheKeyboardClosesTheList() throws {
+    let (page, editor) = try openOnPage(origin: CGPoint(x: 0, y: 300), offset: CGPoint(x: 0, y: 250))
+    editor.setScrollEnabled(false)
+    editor.setAvoidKeyboard(true)
+    editor.applyKeyboardTop(120)
+    page.window?.layoutIfNeeded()
+    scroll(page, to: CGPoint(x: 0, y: 240))
+    XCTAssertEqual(events.last?.open, true, "the caret is still above it")
+    scroll(page, to: CGPoint(x: 0, y: 150))
     XCTAssertEqual(events.last?.open, false)
   }
 
@@ -211,5 +290,59 @@ final class CompletionListTests: XCTestCase {
     settle(0.3)
     XCTAssertEqual(events.count, 1)
     XCTAssertEqual(requests.count, 0)
+  }
+
+  // The way of an app's props, answers and calls, without React.
+  func testTheBindingTakesAnEmptyAnswerRefusesNaNAndIsSilentOnceDropped() throws {
+    let hybrid = HybridCodeEditorView()
+    var asked: [Double] = []
+    var lists: [(open: Bool, loading: Bool, labels: [String])] = []
+    var accepted: [Bool] = []
+    hybrid.initialValue = ""
+    hybrid.completions = NativeCompletionOptions(
+      enabled: true, builtIn: false, provider: true, triggerCharacters: "", minLength: 2)
+    hybrid.onCompletionRequest = { asked.append($0.id) }
+    hybrid.onCompletionsChange = { lists.append(($0.open, $0.loading, $0.rows.map(\.label))) }
+    hybrid.afterUpdate()
+    let editor = try XCTUnwrap(hybrid.view as? CodeEditorView)
+    let window = try XCTUnwrap(launch().window)
+    editor.frame = window.bounds
+    window.addSubview(editor)
+    editor.focus()
+
+    // Opened by hand, then an answer with no items, whose buffer has 0 bytes.
+    editor.showCompletions()
+    spin(until: { asked.count == 1 })
+    editor.layoutIfNeeded()
+    XCTAssertEqual(lists.last?.loading, true)
+    try hybrid.answerCompletions(id: asked[0], items: ArrayBuffer.allocate(size: 0), text: "", incomplete: false)
+    spin(until: { lists.last?.loading == false })
+    XCTAssertEqual(lists.last?.open, true)
+    XCTAssertEqual(lists.last?.labels, [])
+
+    type("co", editor)
+    spin(until: { asked.count == 2 })
+    let item: [Int32] = [5, -1, -1, -1, -1, 0, 0, -1, -1, 0]
+    let buffer = try ArrayBuffer.copy(data: item.withUnsafeBytes { Data($0) })
+    try hybrid.answerCompletions(id: try XCTUnwrap(asked.last), items: buffer, text: "count", incomplete: false)
+    spin(until: { lists.last?.labels == ["count"] })
+    XCTAssertEqual(lists.last?.labels, ["count"])
+    for index in [Double.nan, 0.5] {
+      _ = try hybrid.acceptCompletion(index: index).then { accepted.append($0) }
+      _ = try hybrid.selectCompletion(index: index)
+    }
+    spin(until: { accepted.count == 2 })
+    XCTAssertEqual(accepted, [false, false])
+    XCTAssertEqual(editor.core.document.text(), "co")
+
+    type(" de", editor)
+    spin(until: { asked.count == 3 })
+    XCTAssertEqual(asked.count, 3)
+    let sent = lists.count
+    hybrid.onDropView()
+    editor.removeFromSuperview()
+    settle(0.3)
+    XCTAssertEqual(asked.count, 3, "nobody hears that the request is over")
+    XCTAssertEqual(lists.count, sent)
   }
 }

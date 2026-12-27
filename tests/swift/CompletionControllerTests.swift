@@ -308,6 +308,46 @@ final class CompletionControllerTests: XCTestCase {
     XCTAssertEqual(t.asked.count, 1, "the answer still counts")
   }
 
+  // A sync there sees a selection, so the list would close and come back with the next letter.
+  func testNothingSyncsBetweenTheTwoHalvesOfABackspace() {
+    let between: [(String, (CompletionHarness) -> Void)] = [
+      ("the answer", { $0.answer("color") }),
+      ("an answer nobody waits for", { $0.list.answer(99, items: [], text: "", incomplete: false) }),
+      ("no highlight", { $0.list.select(-1) }),
+    ]
+    for (name, call) in between {
+      let t = CompletionHarness("console ", both)
+      t.type("con")
+      t.pass(100)
+      XCTAssertEqual(t.event()?.labels, ["console"], name)
+      t.call("setSelection", [[10, 11]])
+      t.syncs = 0
+      call(t)
+      XCTAssertEqual(t.syncs, 0, name)
+      t.call("deleteBackward")
+      XCTAssertEqual(t.event()?.open, true, name)
+    }
+  }
+
+  func testARequestDueBetweenTheTwoHalvesOfABackspaceGoesOutWithTheNextFrame() {
+    let t = CompletionHarness("", provider)
+    t.type("con")
+    t.call("setSelection", [[2, 3]])
+    t.pass(100, frame: false)
+    XCTAssertEqual(t.asked, [])
+    t.call("deleteBackward")
+    XCTAssertNil(t.event())
+    XCTAssertEqual(t.requests.map(\.word), ["co"])
+  }
+
+  func testAnAnswerNobodyWaitsForSyncsNothing() {
+    let t = CompletionHarness("console ")
+    t.type("co")
+    t.syncs = 0
+    t.list.answer(99, items: [], text: "", incomplete: false)
+    XCTAssertEqual(t.syncs, 0)
+  }
+
   // Some keyboards rewrite the last letter for each key, as the Korean one does.
   func testALetterRewrittenInOneFrameKeepsTheList() {
     let t = CompletionHarness("", provider)

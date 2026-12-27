@@ -34,6 +34,8 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   /// Where the recorder's JSON lines go: os_log under the ime category, or a test's capture.
   var recorderLog: (String) -> Void = { RecordingTextInput.log.info("\($0, privacy: .public)") }
   private var recorder: RecordingTextInput?
+  private var suggests = false
+  private var offersCompletions = false
   private var hardware = HardwareKeys()
   // The keys an open list took as presses, until they come up.
   private var taken: Set<UIKeyboardHIDUsage> = []
@@ -118,12 +120,25 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     markedUnderline.fillColor = theme.foreground
   }
 
-  /// `on` turns autocorrection and inline predictions on; smart quotes and dashes stay off in every mode.
   func setSuggestions(_ mode: Suggestions) {
-    let on = mode == .on
+    suggests = mode == .on
+    updateTraits()
+  }
+
+  func setOffersCompletions(_ on: Bool) {
+    if offersCompletions == on { return }
+    offersCompletions = on
+    // Without suggestions no trait changes, and a focused editor would reload its input views for nothing.
+    if suggests { updateTraits() }
+  }
+
+  /// `on` turns autocorrection and inline predictions on. Smart quotes and dashes stay off in every mode.
+  private func updateTraits() {
+    let on = suggests
     autocorrectionType = on ? .yes : .no
     spellCheckingType = on ? .yes : .no
-    inlinePredictionType = on ? .yes : .no
+    // A prediction may come as marked text, which closes the suggestion list, so the two do not go together.
+    inlinePredictionType = on && !offersCompletions ? .yes : .no
     smartQuotesType = .no
     smartDashesType = .no
     smartInsertDeleteType = .no
@@ -249,6 +264,12 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     (.shift, .shift), (.option, .alternate), (.command, .command), (.control, .control),
   ]
 
+  private static func modifiers(of flags: UIKeyModifierFlags) -> Modifiers {
+    var modifiers: Modifiers = []
+    for (modifier, flag) in modifierFlags where flags.contains(flag) { modifiers.insert(modifier) }
+    return modifiers
+  }
+
   // Only an editor that offers suggestions takes these, so they stand outside the table.
   private static let listInputs: [(Key, String)] = [(.space, " "), (.enter, "\r")]
 
@@ -289,10 +310,10 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   @objc private func handleKeyCommand(_ command: UIKeyCommand) {
     let inputs = TextInputView.keyInputs + TextInputView.listInputs
     guard let editor, let key = inputs.first(where: { $0.1 == command.input })?.0 else { return }
-    var mods: Modifiers = []
-    for (modifier, flag) in TextInputView.modifierFlags where command.modifierFlags.contains(flag) { mods.insert(modifier) }
+    let mods = TextInputView.modifiers(of: command.modifierFlags)
     editor.markInputTime()
     editor.completions.onScreen = false
+    if key == .enter { _ = hardware.takeEnter(at: CACurrentMediaTime()) }
     if KeyCommands.suggests(key, mods) { return editor.showCompletions() }
     if let listKey = KeyCommands.completionKey(key, mods), editor.listTakes(listKey) { return }
     guard let mapped = KeyCommands.map(key, mods) else { return }
@@ -319,10 +340,9 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   /// True when the key goes no further. An Escape the list takes must not close a sheet around the editor too.
   func pressed(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags) -> Bool {
     if let editor, editor.completions.enabled {
-      // A shortcut sends no text, and its end can get lost when it leaves the app.
-      if modifiers.isDisjoint(with: [.command, .control]) { hardware.press(usage.rawValue, at: CACurrentMediaTime()) }
-      let plain = modifiers.isDisjoint(with: [.shift, .alternate, .command, .control])
-      if usage == .keyboardEscape && plain && editor.listTakes(.escape) {
+      let mods = TextInputView.modifiers(of: modifiers)
+      hardware.press(usage.rawValue, mods, at: CACurrentMediaTime())
+      if usage == .keyboardEscape && mods.isEmpty && editor.listTakes(.escape) {
         taken.insert(usage)
         return true
       }
@@ -418,9 +438,10 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
 
   /// Tab of an iPad's keyboard on the screen and Enter of a hardware one. Enter on the screen is always a new line.
   private func listTakes(_ text: String) -> Bool {
-    guard let editor, editor.completions.enabled, session.marked == nil else { return false }
-    if text == "\t" { return editor.listTakes(.tab) }
-    return text == "\n" && hardware.sendsEnter(at: CACurrentMediaTime()) && editor.listTakes(.enter)
+    guard let editor, editor.completions.enabled else { return false }
+    let time = CACurrentMediaTime()
+    let plain = text == "\n" ? hardware.takeEnter(at: time) : text == "\t" && !hardware.sendsChangedTab(at: time)
+    return plain && session.marked == nil && editor.listTakes(text == "\n" ? .enter : .tab)
   }
 
   /// Several lines at once are a paste of the keyboard's. What it still sends after a blur opens no list.

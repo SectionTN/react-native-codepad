@@ -372,6 +372,7 @@ final class CodeEditorView: UIScrollView {
     var config = completionConfig
     config.enabled = config.enabled && !isReadOnly
     completions.configure(config)
+    textInput.setOffersCompletions(config.enabled)
   }
 
   func setPlaceholder(_ text: String?) {
@@ -796,24 +797,24 @@ final class CodeEditorView: UIScrollView {
     setNeedsLayout()
   }
 
-  // Whether any of the caret's row showed in the last draw, above the keyboard and inside every scroller around.
+  // Whether any of the caret showed in the last draw, above the keyboard and inside every scroller around.
   private func caretInView() -> Bool {
     guard let window, let caret = latestFrame.caret else { return false }
-    if caret.maxX <= CGFloat(viewport.textAreaLeft) || caret.minX >= bounds.width { return false }
-    let rowTop: CGFloat = max(caret.minY, 0)
-    let rowBottom: CGFloat = min(caret.maxY, bounds.height - keyboardInset)
-    var top: CGFloat = convert(CGPoint(x: 0, y: bounds.minY + rowTop), to: window).y
-    var bottom: CGFloat = convert(CGPoint(x: 0, y: bounds.minY + rowBottom), to: window).y
+    let left = CGFloat(viewport.textAreaLeft)
+    let area = CGRect(x: left, y: 0, width: max(0, bounds.width - left), height: max(0, bounds.height - keyboardInset))
+    let own: CGRect = caret.intersection(area)
+    if own.isEmpty { return false }
+    // The frame's rect stands still while the view's own coordinates scroll.
+    var shown: CGRect = convert(own.offsetBy(dx: bounds.minX, dy: bounds.minY), to: window)
+    if keyboardUp && shown.minY >= keyboardTop { return false }
     var view = superview
-    while let current = view {
+    while let current = view, !shown.isEmpty {
       if let scroller = current as? UIScrollView {
-        let band: CGRect = scroller.convert(scroller.bounds, to: window)
-        top = max(top, band.minY)
-        bottom = min(bottom, band.maxY)
+        shown = shown.intersection(scroller.convert(scroller.bounds, to: window))
       }
       view = current.superview
     }
-    return top < bottom
+    return !shown.isEmpty
   }
 
   // Search

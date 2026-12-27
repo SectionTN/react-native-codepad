@@ -100,8 +100,9 @@ final class CompletionHarness: CompletionHost {
     if case .request(_, let text)? = asked.last { text } else { nil }
   }
 
-  func pass(_ millis: Int64) {
-    list.flush()
+  /// Without a frame nothing syncs what is pending, as between two calls of one group.
+  func pass(_ millis: Int64, frame: Bool = true) {
+    if frame { list.flush() }
     clock.now += millis
     while let at = tasks.firstIndex(where: { $0.cancelled || $0.due <= clock.now }) {
       let task = tasks.remove(at: at)
