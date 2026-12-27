@@ -234,6 +234,40 @@ final class NamesTests: XCTestCase {
     }
   }
 
+  // Names from far away whose words start with the letters would take the place of a near one typed by a later word.
+  func testANearNameTypedByALaterWordIsFound() {
+    let far = (0..<110).map { "myViewArea\($0);" }.joined() + String(repeating: "\n", count: 20_000)
+    XCTAssertEqual(shown(far + "let getValue = 1;", "", "va").first, "getValue")
+  }
+
+  // Enter on a name typed in full is a new line only when the list knows that name, however far away it stands.
+  func testANameTypedInFullIsFoundFarAway() {
+    let near = (0..<150).map { "create\($0)x;" }.joined()
+    let text = "create;" + String(repeating: "\n", count: 900) + near + "\n"
+    func first(_ core: EditorCore, _ engine: TestEngine?, _ start: String = "cr") -> String? {
+      core.setSelection(anchor: core.document.length, head: core.document.length)
+      core.typeText(start)
+      _ = engine?.names()
+      _ = core.completions.sync(engine?.latest, .typed)
+      for letter in "eate" {
+        core.typeText(String(letter))
+        _ = core.completions.sync(engine?.latest, .typed)
+      }
+      return core.completions.rows(0, 1).first?.label
+    }
+    let (core, engine) = suggesting(String(repeating: ";\n", count: 100_000) + text, "javascript")
+    defer { engine.close() }
+    XCTAssertEqual(first(core, engine), "create")
+    let fields = (0..<150).map { "#create\($0)x;" }.joined()
+    let gap = String(repeating: "\n", count: 9_000)
+    let (inClass, other) = suggesting("class A { #create }\(gap)class B { \(fields) }\n", "javascript")
+    defer { other.close() }
+    XCTAssertEqual(first(inClass, other, "#cr"), "#create")
+    let plain = EditorCore(text)
+    plain.completions.configure(CompletionConfig(enabled: true))
+    XCTAssertEqual(first(plain, nil), "create", "no language")
+  }
+
   // A hundred names without the sign stand nearer, and they would take all the room of the one that has it.
   func testAPrivateFieldIsFoundBehindManyOtherNames() {
     let others = (0..<150).map { "count\($0);" }.joined()

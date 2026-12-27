@@ -1223,6 +1223,8 @@ Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange wor
                                [&](int32_t revision) { return engine.range_at(doc, revision, word); });
 }
 
+bool engine_has_name(Engine &engine, std::u16string_view label) { return engine.names.has(label); }
+
 bool engine_has(Engine &engine, const Document &doc, const cp_snapshot &snapshot, int32_t offset) {
   return engine.has(doc, snapshot, offset);
 }

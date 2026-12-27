@@ -32,6 +32,7 @@ struct Item {
   Source source = Source::kProvider;
   uint8_t kind = 0;
   // 0 the provider's, 1 a name, 2 a word the grammar may take here, 3 one it has no token for, 4 one it refuses here.
+  // 5 a name behind a sign that starts words of its own.
   uint8_t order = 0;
   // How far its nearest use is from the caret.
   int32_t near = INT32_MAX;
@@ -160,8 +161,12 @@ class Completion {
   // Fills own_, in order, with what the editor suggests itself. place is null when no snapshot has the word.
   void read_own(const Place *place);
   void add_words(const Place *place);
-  // Puts the names in front of the words in own_, in place of those there.
+  // Puts the names in own_, in place of those there. The words in it stay.
   void add_names();
+  // A # before the word starts a private name, and only such a name can stand there.
+  bool behind_private_sign() const;
+  // The names at hand were cut short and the typed word itself may be one that was left out.
+  bool lacks_typed_name() const;
   // Reads the names again when the ones at hand may lack one for the typed letters that belongs near the top.
   // narrow: no other rows than the ones there can match. True when it did.
   bool renew(const cp_snapshot *snapshot, bool narrow);

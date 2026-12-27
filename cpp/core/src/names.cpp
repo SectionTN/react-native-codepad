@@ -317,13 +317,17 @@ Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint
     while (left > 0 && places[left - 1].at >= word.start - reach) look_at(places[--left]);
     while (right < places.size() && places[right].at <= word.start + reach) look_at(places[right++]);
   }
-  for (int32_t id = 0; !enough() && id < as_int(known.size()); id++) {
+  auto look_far = [&](int32_t id) {
     // Most names go here, before anything else of theirs is read.
-    if (known[static_cast<size_t>(id)] != 0 || !wanted.may_match(table_.outlines[static_cast<size_t>(id)])) continue;
+    if (known[static_cast<size_t>(id)] != 0 || !wanted.may_match(table_.outlines[static_cast<size_t>(id)])) return;
     const Name &name = table_.names[static_cast<size_t>(id)];
-    if (name.count == 0 || name.count == std::count(typed_here.begin(), typed_here.end(), id)) continue;
+    if (name.count == 0 || name.count == std::count(typed_here.begin(), typed_here.end(), id)) return;
     look(id, INT32_MAX);
-  }
+  };
+  // The word typed in full stands above all others, so it is there even when there are enough names.
+  auto exact = table_.ids.find(behind_sign ? u"#" + std::u16string(typed) : std::u16string(typed));
+  if (exact != table_.ids.end()) look_far(exact->second);
+  for (int32_t id = 0; !enough() && id < as_int(known.size()); id++) look_far(id);
   all = all && !enough();
   std::vector<Seen> starts;
   std::vector<Seen> loose;
@@ -339,19 +343,21 @@ Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint
       (words ? starts : loose).push_back(name);
     }
   }
-  // The nearest first, on either side of the word. Returns how many it looked at.
+  // The nearest first, on either side of the word. Returns how many it looked at. Each group counts its own matches, or
+  // one full of far names would keep the near ones of the other out.
   auto look_inside = [&](std::vector<Seen> &names, size_t most) {
     auto nearer = [](const Seen &a, const Seen &b) { return std::tie(a.near, a.name) < std::tie(b.near, b.name); };
     size_t count = std::min(names.size(), most);
     std::partial_sort(names.begin(), names.begin() + static_cast<ptrdiff_t>(count), names.end(), nearer);
     auto label_of = [&](size_t i) { return table_.names[static_cast<size_t>(names[i].name)].label; };
     size_t at = 0;
-    for (; at < count && !full(completion::Rank::kWordStarts); at++) {
+    size_t matched = 0;
+    for (; at < count && matched < kMost; at++) {
       // The labels lie all over the memory, and waiting for each would take longer than the match.
       if (at + kAhead < count) __builtin_prefetch(label_of(at + kAhead).data());
       completion::Rank rank = completion::match(typed, bare(label_of(at)));
       if (rank == completion::Rank::kNone) continue;
-      found[static_cast<size_t>(rank)]++;
+      if (rank == completion::Rank::kWordStarts) matched++;
       put(names[at], rank);
     }
     if (at < names.size()) all = false;
@@ -398,6 +404,12 @@ Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_
   out.whole = keep_nearest(out.names, counts);
   out.labels = std::move(text);
   return out;
+}
+
+bool Names::has(std::u16string_view label) const {
+  std::lock_guard lock(mutex_);
+  auto known = table_.ids.find(label);
+  return known != table_.ids.end() && table_.names[static_cast<size_t>(known->second)].count > 0;
 }
 
 std::string Names::list() const {

@@ -59,6 +59,8 @@ class Names {
   // The names that typed matches, without what touches the word. behind_sign: only those that begin with #, else none
   // of them. Nothing for another attach than this.
   Matches matching(std::u16string_view typed, bool behind_sign, uint64_t epoch, const WordAt &word_at) const;
+  // The text uses this very name, # included.
+  bool has(std::u16string_view label) const;
   // Every label with a tab and its count, a line each, by first use.
   std::string list() const;
 

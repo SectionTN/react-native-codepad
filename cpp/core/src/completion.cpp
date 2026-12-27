@@ -488,12 +488,14 @@ bool Completion::renew(const cp_snapshot *snapshot, bool narrow) {
   } else {
     if (completion::narrows(named_, word_.typed())) {
       if (all_named_) return false;
-      // What was left out is further away than the names at hand, so it only counts when few of these are left.
+      // What was left out is further away than the names at hand, so it only counts when few of these are left or when
+      // it is the typed word itself.
       auto starts = [&](const Row &row) {
         return items_[static_cast<size_t>(row.item)].source == Source::kName &&
                completion::match_start(word_.typed(), items_[static_cast<size_t>(row.item)].filter) <= Rank::kPrefix;
       };
-      if (narrow && std::count_if(rows_.begin(), rows_.end(), starts) >= kFewNames) return false;
+      bool few = !narrow || std::count_if(rows_.begin(), rows_.end(), starts) < kFewNames;
+      if (!few && !lacks_typed_name()) return false;
     }
     add_names();
   }
@@ -533,6 +535,21 @@ void Completion::replace_own() {
   }
 }
 
+bool Completion::behind_private_sign() const {
+  return language_at_ != nullptr && words_of(*language_at_).private_names && word_.start > 0 &&
+         editor_.doc.unit_at(static_cast<uint32_t>(word_.start) - 1) == u'#';
+}
+
+bool Completion::lacks_typed_name() const {
+  std::u16string_view typed = word_.typed();
+  auto shows = [&](const Row &row) { return items_[static_cast<size_t>(row.item)].filter == typed; };
+  if (std::any_of(rows_.begin(), rows_.end(), shows)) return false;
+  // Without a table, only reading the text again can tell.
+  if (language_at_ == nullptr) return true;
+  std::u16string name(typed);
+  return engine_has_name(*editor_.engine(), behind_private_sign() ? u"#" + name : name);
+}
+
 void Completion::add_names() {
   std::vector<Item> words = std::exchange(own_, {});
   std::erase_if(words, [](const Item &item) { return item.source == Source::kName; });
@@ -542,8 +559,10 @@ void Completion::add_names() {
     if (word.behind > 0) covered.insert(word.filter.substr(0, word.filter.size() - static_cast<size_t>(word.behind)));
   }
   OffsetRange word{word_.start, word_.end()};
-  bool behind_sign = language_at_ != nullptr && words_of(*language_at_).private_names && word.start > 0 &&
-                     editor_.doc.unit_at(static_cast<uint32_t>(word.start) - 1) == u'#';
+  bool behind_sign = behind_private_sign();
+  // Words that begin with a sign, such as #include, are only there when it stands before the typed word, and come first.
+  bool words_first = !words.empty() && !in_word(words.front().label.front(), signs_);
+  if (words_first) own_ = words;
   Names::Matches found =
       language_at_ != nullptr ? engine_names(*editor_.engine(), editor_.doc, word, word_.typed(), behind_sign)
                               : words_near(editor_.doc, word, word_.typed());
@@ -555,11 +574,11 @@ void Completion::add_names() {
     // Another language of the text can have a sign that ends the word here, such as the hyphen of a tag.
     bool fits = std::all_of(text.begin(), text.end(), [&](char16_t u) { return in_word(u, signs_); });
     if (!fits || covered.contains(text)) continue;
-    Item &item = add(Source::kName, name.label, name.near, 1, name.letters);
+    Item &item = add(Source::kName, name.label, name.near, words_first ? 5 : 1, name.letters);
     item.lead = behind_sign ? 1 : 0;
     item.insert = item.filter = item.sort = text;
   }
-  own_.insert(own_.end(), words.begin(), words.end());
+  if (!words_first) own_.insert(own_.end(), words.begin(), words.end());
 }
 
 void Completion::add_words(const Place *place) {
