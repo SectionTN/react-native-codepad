@@ -77,8 +77,8 @@ class TestEngine(private val core: EditorCore, grammar: String) : AutoCloseable 
       check(System.nanoTime() < deadline) { "the text never parsed" }
       turn()
     }
-    // The indents query compiles in the turn after the snapshot.
-    turn()
+    // The pass that sent the snapshot may still run. The indents query and the names come in the turns it queues.
+    repeat(2) { turn() }
   }
 
   private fun turn() {

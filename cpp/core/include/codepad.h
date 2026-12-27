@@ -521,6 +521,9 @@ CP_API void cp_test_set_chunk_limits(uint32_t max, uint32_t min);
 CP_API void cp_test_hold_write(cp_editor *editor, int32_t hold);
 // Snapshots the engine made that are not freed yet.
 CP_API int32_t cp_test_live_snapshots(const cp_engine *engine);
+// The names the worker found, in order of first use, a line each with a tab and how often it stands in the text.
+// Written NUL terminated when it fits. Returns its full length.
+CP_API uint32_t cp_test_names(cp_engine *engine, char *out, uint32_t cap);
 #endif
 
 #ifdef __cplusplus

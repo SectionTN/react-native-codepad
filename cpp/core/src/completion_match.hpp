@@ -25,8 +25,12 @@ enum class Rank : uint8_t {
 
 // A bit per folded letter. A label that lacks a bit of the typed word cannot match it.
 uint64_t letters_of(std::u16string_view text);
+// The same bits for the letters that start a word. No typed word matches a label where its first letter starts none.
+uint64_t starts_of(std::u16string_view label);
 
 Rank match(std::u16string_view typed, std::u16string_view label);
+// The same answer when label starts with typed in any case, else kNone. Much cheaper.
+Rank match_start(std::u16string_view typed, std::u16string_view label);
 // True when every label that matches typed matches before too, so the labels found for before are enough to look at.
 bool narrows(std::u16string_view before, std::u16string_view typed);
 // The unit offsets of the matched letters in label, in order. Empty for kNone and for an empty typed word.

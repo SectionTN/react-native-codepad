@@ -36,6 +36,24 @@ final class CompletionPlaceTests: XCTestCase {
     XCTAssertFalse(core.completions.sync(new, []).open)
   }
 
+  // The worker still holds the names of the document before, at offsets of another text.
+  func testNamesAreThoseOfTheDocumentAttachedLast() throws {
+    let old = EditorCore("wallet;\n")
+    old.completions.configure(CompletionConfig(enabled: true))
+    engine.attach(old)
+    _ = old.completions.sync(try XCTUnwrap(snapshots.takeParsed()), [])
+    let core = EditorCore("wagon;\n")
+    core.completions.configure(CompletionConfig(enabled: true))
+    engine.attach(core)
+    core.setSelection(anchor: core.document.length, head: core.document.length)
+    core.typeText("wa")
+    let new = try XCTUnwrap(snapshots.takeRevision(core.document.revision))
+    // The snapshot comes from inside the pass, and the names are read in the turn the pass queues at its end.
+    for _ in 0..<2 { engine.queue.sync {} }
+    let state = core.completions.sync(new, .typed)
+    XCTAssertEqual(core.completions.rows(0, state.count).map(\.label), ["wagon"])
+  }
+
   // Its comment would be code, and its words those of the language before.
   func testASnapshotOfTheLanguageBeforeIsNotRead() throws {
     let core = EditorCore("#  r")

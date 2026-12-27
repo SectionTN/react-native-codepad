@@ -3,6 +3,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -31,6 +32,7 @@ struct Item {
   Source source = Source::kProvider;
   uint8_t kind = 0;
   // 0 the provider's, 1 a name, 2 a word the grammar may take here, 3 one it has no token for, 4 one it refuses here.
+  // 5 a name behind a sign that starts words of its own.
   uint8_t order = 0;
   // How far its nearest use is from the caret.
   int32_t near = INT32_MAX;
@@ -156,13 +158,24 @@ class Completion {
   // False while the snapshot lacks the word, and when it is no word in the language found there.
   bool read_place(const cp_snapshot *snapshot);
   std::optional<Place> place_in(const cp_snapshot &snapshot) const;
-  void add_words(const Place &place);
+  // Fills own_, in order, with what the editor suggests itself. place is null when no snapshot has the word.
+  void read_own(const Place *place);
+  void add_words(const Place *place);
+  // Puts the names in own_, in place of those there. The words in it stay.
+  void add_names();
+  // A # before the word starts a private name, and only such a name can stand there.
+  bool behind_private_sign() const;
+  // The names at hand were cut short and the typed word itself may be one that was left out.
+  bool lacks_typed_name() const;
+  // Reads the names again when the ones at hand may lack one for the typed letters that belongs near the top.
+  // narrow: no other rows than the ones there can match. True when it did.
+  bool renew(const cp_snapshot *snapshot, bool narrow);
   // One suggestion of the editor's own. The label lives as long as the word.
   completion::Item &add(completion::Source source, std::u16string_view label, int32_t near, uint8_t order,
                         uint64_t letters);
   // More is still to come.
   bool loading() const { return request_ != 0 || asks_ || (by_hand_ && !placed_); }
-  void follow(const Word &word, bool typed, bool triggered);
+  void follow(const Word &word, bool typed, bool triggered, const cp_snapshot *snapshot);
   void ask(int32_t reason);
   // The answer at hand does not cover the typed letters.
   bool outdated() const;
@@ -170,6 +183,10 @@ class Completion {
   bool filter(bool narrow);
   // Puts sent, in order, in place of the provider's items. Rows on screen keep their place, new ones come below.
   void join(std::vector<completion::Item> sent);
+  // Puts own_ in place of the editor's own items. The rows have to be found again.
+  void replace_own();
+  // An id no other item of this word has.
+  int32_t take_id();
   // Opens or closes the list to fit its rows. empty_too: one opened by hand may say that nothing was found.
   void settle(bool may_open, bool empty_too);
   // Ends the word: nothing is kept.
@@ -217,12 +234,21 @@ class Completion {
   bool opens_ = false;
   // The provider is to be asked once the word is placed.
   bool asks_ = false;
+  // Nothing of the editor's own shows: it is off, or a character opened the list and the word is still too short.
   bool provider_only_ = false;
   // Opened by hand or by a character, so min_length does not count.
   bool any_length_ = false;
   std::vector<completion::Item> items_;
   // The editor's own suggestions, the ones the provider has too included.
   std::vector<completion::Item> own_;
+  // What the labels of the names in own_ point into.
+  std::shared_ptr<const void> labels_;
+  // Names that a letter took out of items_, with texts of their own. Their ids count until the word ends.
+  std::vector<completion::Item> dropped_;
+  std::deque<std::u16string> dropped_labels_;
+  // The typed letters those names were read for, and whether they were all there are.
+  std::u16string named_;
+  bool all_named_ = true;
   std::unique_ptr<completion::Answer> answer_;
   Asked answered_;
   bool incomplete_ = false;

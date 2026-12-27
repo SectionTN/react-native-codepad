@@ -40,6 +40,8 @@ struct Words {
   std::vector<bool> names;
   // By symbol id, the nodes that hold prose, such as the text between two tags.
   std::vector<bool> text;
+  // Some of those names begin with #, such as a private field.
+  bool private_names = false;
   // What a word can hold besides letters, digits and underscore.
   std::u16string signs;
   // Ids of a token that has several, each with the one a word carries.

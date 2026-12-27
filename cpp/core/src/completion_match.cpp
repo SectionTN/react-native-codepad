@@ -1,5 +1,6 @@
 #include "completion_match.hpp"
 
+#include <bit>
 #include <numeric>
 
 #include "codepad.h"
@@ -12,6 +13,13 @@ namespace {
 constexpr size_t kMinLetters = 3;
 // A longer label matches by its start only, since the other matches cost its length times the typed one.
 constexpr size_t kMaxLabel = 256;
+
+uint64_t bit_of(char16_t unit) {
+  char16_t u = unicode::fold(unit);
+  // By 37, each digit, underscore, dollar and hyphen gets a bit of its own. Other scripts share these bits.
+  uint32_t bit = u >= 'a' && u <= 'z' ? u - 'a' : 26 + u % 37;
+  return uint64_t{1} << bit;
+}
 
 bool same(char16_t a, char16_t b) { return unicode::fold(a) == unicode::fold(b); }
 // An accent or another mark that belongs to the letter before it.
@@ -84,18 +92,54 @@ bool word_starts(std::u16string_view typed, std::u16string_view label, std::vect
   return true;
 }
 
+constexpr size_t kBits = 64;
+
+// What in_order and word_starts find in a label of up to 64 units, with a bit for each. A letter asks it of hundreds.
+Rank rank_inside(std::u16string_view typed, std::u16string_view label) {
+  char16_t folded[kBits];
+  for (size_t j = 0; j < label.size(); j++) folded[j] = unicode::fold(label[j]);
+  // Where each typed letter is.
+  uint64_t places[kBits];
+  uint64_t behind = ~uint64_t{0};
+  for (size_t i = 0; i < typed.size(); i++) {
+    char16_t letter = unicode::fold(typed[i]);
+    uint64_t bits = 0;
+    for (size_t j = 0; j < label.size(); j++) bits |= uint64_t{folded[j] == letter} << j;
+    places[i] = bits;
+    // Each letter at its next place behind the one before, the first one at a word start.
+    uint64_t next = bits & behind;
+    while (i == 0 && next != 0 && !starts_word(label, static_cast<size_t>(std::countr_zero(next)))) next &= next - 1;
+    if (next == 0) return Rank::kNone;
+    behind = ~(next ^ (next - 1));
+  }
+  // From the last letter back: where it can sit with every later one placed, in a run or before a later word start.
+  uint64_t fits = 0;
+  uint64_t before = ~uint64_t{0};
+  for (size_t i = typed.size(); i-- > 0;) {
+    fits = places[i] & (fits >> 1 | before);
+    uint64_t starts = fits;
+    while (starts != 0 && !starts_word(label, static_cast<size_t>(std::bit_width(starts)) - 1)) {
+      starts ^= std::bit_floor(starts);
+    }
+    if (i == 0 && starts != 0) return Rank::kWordStarts;
+    if (fits == 0) break;
+    before = starts == 0 ? 0 : std::bit_floor(starts) - 1;
+  }
+  return typed.size() < kMinLetters ? Rank::kNone : Rank::kLetters;
+}
+
 Rank rank_of(std::u16string_view typed, std::u16string_view label, std::vector<int32_t> *at) {
-  if (typed.empty()) return Rank::kPrefix;
   if (typed.size() > label.size()) return Rank::kNone;
-  if (starts_with_any_case(label, typed)) {
+  Rank start = match_start(typed, label);
+  if (start != Rank::kNone) {
     if (at != nullptr) {
       at->resize(typed.size());
       std::iota(at->begin(), at->end(), 0);
     }
-    if (!label.starts_with(typed)) return Rank::kPrefixAnyCase;
-    return typed.size() == label.size() ? Rank::kExact : Rank::kPrefix;
+    return start;
   }
   if (label.size() > kMaxLabel) return Rank::kNone;
+  if (at == nullptr && label.size() <= kBits) return rank_inside(typed, label);
   // Every match below has its letters in order, and most labels stop here.
   if (!in_order(typed, label, nullptr)) return Rank::kNone;
   if (word_starts(typed, label, at)) return Rank::kWordStarts;
@@ -108,16 +152,26 @@ Rank rank_of(std::u16string_view typed, std::u16string_view label, std::vector<i
 
 uint64_t letters_of(std::u16string_view text) {
   uint64_t letters = 0;
-  for (char16_t unit : text) {
-    char16_t u = unicode::fold(unit);
-    // By 37, each digit, underscore, dollar and hyphen gets a bit of its own. Other scripts share these bits.
-    uint32_t bit = u >= 'a' && u <= 'z' ? u - 'a' : 26 + u % 37;
-    letters |= uint64_t{1} << bit;
+  for (char16_t unit : text) letters |= bit_of(unit);
+  return letters;
+}
+
+uint64_t starts_of(std::u16string_view label) {
+  uint64_t letters = 0;
+  for (size_t i = 0; i < label.size(); i++) {
+    if (starts_word(label, i)) letters |= bit_of(label[i]);
   }
   return letters;
 }
 
 Rank match(std::u16string_view typed, std::u16string_view label) { return rank_of(typed, label, nullptr); }
+
+Rank match_start(std::u16string_view typed, std::u16string_view label) {
+  if (typed.empty()) return Rank::kPrefix;
+  if (typed.size() > label.size() || !starts_with_any_case(label, typed)) return Rank::kNone;
+  if (!label.starts_with(typed)) return Rank::kPrefixAnyCase;
+  return typed.size() == label.size() ? Rank::kExact : Rank::kPrefix;
+}
 
 bool narrows(std::u16string_view before, std::u16string_view typed) {
   // Letters in order begin to count at kMinLetters, and find labels that fewer letters did not.
