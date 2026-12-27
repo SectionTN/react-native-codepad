@@ -174,9 +174,11 @@ export class CompletionController {
 
   // Before the core closes. An app that shows the list next to the editor hears that it is gone.
   close(): void {
-    if (!this.enabled) return;
-    this.core.completions.hide();
-    this.sync();
+    if (this.enabled) {
+      this.core.completions.hide();
+      this.sync();
+    }
+    // Also after it was turned off, when no frame came since to say so.
     this.report();
     this.enabled = false;
     this.forget();

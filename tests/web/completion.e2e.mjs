@@ -746,6 +746,205 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    // Counts the scroll listeners on the window from here on.
+    const countScrollListeners = (page) =>
+      page.evaluate(() => {
+        window.scrollListeners = 0;
+        for (const [name, by] of [
+          ['addEventListener', 1],
+          ['removeEventListener', -1],
+        ]) {
+          const call = window[name].bind(window);
+          window[name] = (type, ...rest) => {
+            if (type === 'scroll') window.scrollListeners += by;
+            return call(type, ...rest);
+          };
+        }
+      });
+    const scrollListeners = (page) => page.evaluate(() => window.scrollListeners);
+
+    for (const [where, parents] of [
+      ['a parent', 1],
+      ['a parent of the parent', 2],
+      ['the window', 0],
+    ]) {
+      test(`a scroll of ${where} closes the list once it hides the word, and only then`, async () => {
+        const { page } = await open('counter ');
+        await page.evaluate((parents) => {
+          const host = document.getElementById('a');
+          const space = () => {
+            const el = document.createElement('div');
+            el.style.height = '900px';
+            return el;
+          };
+          let inner = host;
+          window.moves = null;
+          for (let i = 0; i < Math.max(parents, 1); i++) {
+            const box = document.createElement('div');
+            if (parents > 0) box.style.cssText = `height:${260 + i * 100}px;overflow:auto;`;
+            inner.replaceWith(box);
+            box.append(inner, space());
+            inner = box;
+          }
+          // The outermost one is what scrolls.
+          window.moves = parents > 0 ? inner : document.scrollingElement;
+          // Away from the edge of the window, which would hide the word too.
+          if (parents > 0) inner.style.marginTop = '150px';
+          window.view.focus();
+        }, parents);
+        const scroll = async (by) => {
+          await page.evaluate((by) => {
+            window.moves.scrollTop += by;
+          }, by);
+          await settled(page);
+        };
+        await countScrollListeners(page);
+        await page.keyboard.type('co');
+        await opened(page);
+        assert.equal(await scrollListeners(page), 1);
+        const before = await eventCount(page);
+        // The word is on the first line, 20 px high.
+        await scroll(10);
+        assert.equal(await eventCount(page), before);
+        assert.notEqual(await listOf(page), null);
+        await scroll(60);
+        await closed(page);
+        await settled(page);
+        assert.equal(await scrollListeners(page), 0);
+        await scroll(-70);
+        assert.equal(await listOf(page), null);
+        await page.keyboard.type(' co');
+        await opened(page);
+        assert.equal(await scrollListeners(page), 1);
+        await page.evaluate(() => window.view.destroy());
+        assert.equal(await scrollListeners(page), 0);
+        await page.close();
+      });
+    }
+
+    test('a sideways scroll of a parent closes the list too, and one behind a dialog does not', async () => {
+      for (const dialog of [false, true]) {
+        const { page } = await open(`counter \n${'x\n'.repeat(40)}`, { at: 8 });
+        await page.evaluate((dialog) => {
+          const host = document.getElementById('a');
+          const box = document.createElement('div');
+          box.style.cssText = 'width:400px;height:320px;overflow:auto;margin-left:300px;';
+          const wide = document.createElement('div');
+          wide.style.width = '2000px';
+          host.replaceWith(box);
+          box.append(wide);
+          wide.append(host);
+          if (dialog) host.style.cssText = 'position:fixed;left:720px;top:0;';
+          window.moves = box;
+          window.view.focus();
+        }, dialog);
+        await page.keyboard.type('co');
+        await opened(page);
+        await page.evaluate(() => {
+          window.moves.scrollLeft += 200;
+        });
+        await settled(page);
+        assert.equal((await listOf(page)) === null, !dialog);
+        // The scroll of the editor in the dialog still counts.
+        await scrollBy(page, 0, 300);
+        await closed(page);
+        await page.close();
+      }
+    });
+
+    test('a page that scrolls back smoothly to the typed word keeps the list that opened on the way', async () => {
+      for (const delay of [25, 120]) {
+        const { page } = await open('counter ');
+        await page.evaluate(() => {
+          document.documentElement.style.scrollBehavior = 'smooth';
+          document.getElementById('c').style.height = '3000px';
+          window.scrollTo({ top: 1200, behavior: 'instant' });
+        });
+        await settled(page);
+        // The second list starts as unseen as the first one.
+        for (const word of ['co', ' co']) {
+          await page.keyboard.type(word, { delay });
+          // Until the page stands still.
+          await page.evaluate(async () => {
+            for (let still = 0, last = -1; still < 15; still++) {
+              if (window.scrollY !== last) still = 0;
+              last = window.scrollY;
+              await window.codepad.frames(1);
+            }
+          });
+          const caret = await page.evaluate(
+            () => document.querySelector('#a [data-caret]').getBoundingClientRect().top,
+          );
+          assert.ok(caret >= 0 && caret < 700, `the caret is at ${caret}`);
+          assert.notEqual(await listOf(page), null, `${delay} ms a letter`);
+          // Seen once, it closes like any other.
+          await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }));
+          await closed(page);
+        }
+        await page.close();
+      }
+    });
+
+    // What surrounds the editor, the page scroll that keeps the word in view, and where the word is then.
+    for (const [name, css, inner] of [
+      [
+        'a static parent that hides its overflow does not clip an absolute editor',
+        'height:10px;overflow:hidden;',
+        'position:absolute;top:100px;left:0;',
+      ],
+      ['a parent without a box clips nothing', 'display:contents;overflow:hidden;', ''],
+      [
+        'a parent drawn larger clips where it is drawn',
+        'height:200px;width:600px;overflow:auto;transform:scale(1.6);transform-origin:0 0;',
+        '',
+      ],
+      [
+        'a zoomed parent clips where it is drawn',
+        'height:200px;width:600px;overflow:auto;zoom:1.5;',
+        '',
+      ],
+    ]) {
+      test(`${name}, so a scroll leaves the list open`, async () => {
+        const lines = `counter\n${'x\n'.repeat(8)}`;
+        const { page } = await open(lines);
+        await page.evaluate(
+          ([css, inner]) => {
+            const host = document.getElementById('a');
+            const box = document.createElement('div');
+            box.style.cssText = css;
+            host.replaceWith(box);
+            host.style.cssText = `height:190px;${inner}`;
+            box.append(host);
+            document.getElementById('c').style.height = '2000px';
+            window.view.focus();
+          },
+          [css, inner],
+        );
+        // The word is on the tenth row, near the bottom of what the parent shows.
+        await page.keyboard.type('co');
+        await opened(page);
+        await page.evaluate(() => {
+          document.scrollingElement.scrollTop += 12;
+        });
+        await settled(page);
+        assert.notEqual(await listOf(page), null);
+        await page.evaluate(() => {
+          document.scrollingElement.scrollTop += 900;
+        });
+        await closed(page);
+        await page.close();
+      });
+    }
+
+    test('no scroll listener is on the page without an open list', async () => {
+      const { page } = await open('counter ');
+      await countScrollListeners(page);
+      await page.keyboard.type('c x');
+      await settled(page);
+      assert.equal(await scrollListeners(page), 0);
+      await page.close();
+    });
+
     test('read only, another language and new text close the list, and a late accept changes nothing', async () => {
       const { page } = await open('counter ');
       const closers = [

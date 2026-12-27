@@ -459,6 +459,30 @@ suite('CompletionController', () => {
     t.core.close();
   });
 
+  it('closed before the frame after it was turned off, it still tells the app once that the list is gone', () => {
+    const t = open({}, 'console ');
+    t.type('co');
+    expect(t.event()?.open).toBe(true);
+    t.events.length = 0;
+    t.list.configure(completionOptions(false, true));
+    expect(t.events).toEqual([]);
+    t.list.close();
+    t.core.close();
+    expect(t.events).toMatchObject([{ open: false, rows: [] }]);
+    t.list.close();
+    t.list.report();
+    expect(t.events).toHaveLength(1);
+    // One that was told already hears nothing more.
+    const told = open({}, 'console ');
+    told.type('co');
+    told.event();
+    told.list.configure(completionOptions(false, true));
+    expect(told.event()?.open).toBe(false);
+    told.events.length = 0;
+    told.list.close();
+    expect(told.events).toEqual([]);
+  });
+
   it('closed, it stops the timer, ends the request and tells the app that the list is gone', () => {
     const t = open({ provider: () => null }, 'console ');
     t.type('co');

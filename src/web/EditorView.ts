@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { CompletionController } from './CompletionController';
 import { chunksOf } from './chunks';
+import { clippedBy, drawnScale } from './clip';
 import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
 import type { CoreModule } from './core/module';
@@ -264,8 +265,16 @@ export class EditorView {
   };
   // An edit whose listeners still run, which can edit again.
   private applying = false;
-  // The scroll the last report saw while the list was open.
+  // The scroll at the last frame, and whether something around the editor scrolled since.
   private listScroll = { x: 0, y: 0 };
+  private listMoved = false;
+  // Whether the word of the open list was in view since it opened. A smooth scroll can still be on its way there.
+  private listSeen = false;
+  private listWatched = false;
+  private readonly onListScroll = () => {
+    this.listMoved = true;
+    requestPump();
+  };
   // A pointer drag writes the textarea once at its end, or before the next key when one comes first.
   private pointerSelecting = false;
   private textareaStale = false;
@@ -1986,15 +1995,49 @@ export class EditorView {
     return { x: edge.x - box.left, y: edge.top - box.top, width: 1, height: this.rowHeight };
   }
 
-  // Whether any of the caret's row shows, with the page's own scroll counted in page mode.
+  // Closes the list once a scroll of the editor, of the page or of anything between them hides the caret again.
+  private followList(): void {
+    const { scrollX: x, scrollY: y } = this.layout;
+    const moved = this.listMoved || x !== this.listScroll.x || y !== this.listScroll.y;
+    this.listMoved = false;
+    this.listScroll = { x, y };
+    if (this.completions.open && (moved || !this.listSeen)) {
+      if (this.caretInView()) this.listSeen = true;
+      else if (this.listSeen) this.completions.hide();
+    }
+    const { open } = this.completions;
+    if (!open) this.listSeen = false;
+    this.watchList(open);
+  }
+
+  // The page is listened to only while a list is open.
+  private watchList(on: boolean): void {
+    if (on === this.listWatched) return;
+    this.listWatched = on;
+    const change = on ? 'addEventListener' : 'removeEventListener';
+    window[change]('scroll', this.onListScroll, {
+      capture: true,
+      passive: true,
+    } as AddEventListenerOptions);
+  }
+
+  // Whether any of the caret's row shows, through everything around the editor that clips it.
   private caretInView(): boolean {
     const root = this.root.getBoundingClientRect();
     const caret = this.caretRect(this.core.selection.head, root);
     if (!caret) return false;
-    const view = this.visibleBox();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const beside = this.o.lineNumbers ? this.gutter.getBoundingClientRect().right : 0;
+    const view = clippedBy(this.scroller, {
+      left: Math.max(beside, 0),
+      top: 0,
+      right: clientWidth,
+      bottom: clientHeight,
+    });
     const x = root.left + caret.x;
     const y = root.top + caret.y;
-    return x >= view.left && x <= view.right && y + caret.height > view.top && y < view.bottom;
+    const below = y + caret.height * drawnScale(this.root, root);
+    return x >= view.left && x <= view.right && below > view.top && y < view.bottom;
   }
 
   visibleLines(): { first: number; last: number } {
@@ -2006,6 +2049,7 @@ export class EditorView {
   draw(): void {
     if (this.destroyed) return;
     this.drawFrame();
+    this.followList();
     this.completions.report();
   }
 
@@ -2117,6 +2161,7 @@ export class EditorView {
     clearTimeout(this.insertionTimer);
     this.search.close();
     this.listenForList(false);
+    this.watchList(false);
     this.completions.close();
     this.core.close();
     // The engine finishes closing in the pump, which may have no other editor to run for.
@@ -2583,10 +2628,6 @@ export class EditorView {
       this.drawn = true;
       this.safely(() => this.o.onFirstDraw?.());
       if (this.o.autoFocus) this.focus();
-    }
-    if (layout.scrollX !== this.listScroll.x || layout.scrollY !== this.listScroll.y) {
-      this.listScroll = { x: layout.scrollX, y: layout.scrollY };
-      if (this.completions.open && !this.caretInView()) this.completions.hide();
     }
     const x = layout.scrollX;
     const y = this.o.scrollEnabled ? layout.scrollY : 0;
