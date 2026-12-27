@@ -5,6 +5,7 @@
 #include <climits>
 #include <cstdlib>
 #include <iterator>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -21,8 +22,15 @@ constexpr int32_t kMaxName = 100;
 constexpr int32_t kManyUnused = 1000;
 // The names of one rank a list has at most. The next letter reads them again when there are more.
 constexpr size_t kMost = 100;
-// Looking for the typed letters inside a label costs the most, so only this many of the nearest names get it.
-constexpr int32_t kMostInside = 500;
+// Looking for the typed letters inside a label costs the most, so only this many of the nearest names get it: of those
+// whose words start with the letters, and of those that only have them.
+constexpr size_t kMostStarts = 500;
+// These get what the first ones left of that, and never less than this.
+constexpr size_t kFewestLoose = 200;
+// How many labels ahead the next one is fetched.
+constexpr size_t kAhead = 8;
+// In the letters of an outline, a name that begins with #. No letter has this bit.
+constexpr uint64_t kPrivate = uint64_t{1} << 63;
 // How far from the word names are looked for first, twice as far each time after that.
 constexpr int32_t kReach = 4096;
 // Names further away than this, some thousand lines, are equally far. Looking at every use would cost each key.
@@ -56,6 +64,21 @@ std::pair<uint64_t, uint64_t> head_of(std::u16string_view text) {
   return {head, bits};
 }
 
+// A private name without its sign.
+std::u16string_view bare(std::u16string_view label) {
+  if (label.starts_with(u'#')) label.remove_prefix(1);
+  return label;
+}
+
+// The capitals behind the first unit of text.
+std::u16string capitals_of(std::u16string_view text) {
+  std::u16string out;
+  for (char16_t unit : text.substr(std::min<size_t>(text.size(), 1))) {
+    if (unicode::is_uppercase(unit)) out += unit;
+  }
+  return out;
+}
+
 // The rest of what makes a name is that every unit can be part of a word.
 bool has_name_size(std::u16string_view label) {
   int32_t size = as_int(label.size());
@@ -79,24 +102,28 @@ bool keep_nearest(std::vector<Names::Found> &names, Counts &counts) {
 
 struct Names::Typed {
   std::u16string_view text;
+  // Only names that begin with #, or only the others.
+  uint64_t sign;
   uint64_t letters = completion::letters_of(text);
   uint64_t first = completion::letters_of(text.substr(0, 1));
+  // The letters meant as the starts of words: the capitals when some are typed, else all.
+  uint64_t starts = first | completion::letters_of(capitals_of(text).empty() ? text : capitals_of(text));
   std::pair<uint64_t, uint64_t> head = head_of(text);
-  // How many labels it was looked for behind their start.
-  int32_t inside = 0;
 
-  completion::Rank match(std::u16string_view label, const Outline &outline) {
-    if ((letters & ~outline.letters) != 0 || (first & ~outline.starts) != 0) return completion::Rank::kNone;
-    if ((outline.head & head.second) == head.first) {
-      completion::Rank start = completion::match_start(text, label);
-      if (start != completion::Rank::kNone) return start;
-    }
-    return ++inside > kMostInside ? completion::Rank::kNone : completion::match(text, label);
+  bool may_match(const Outline &outline) const {
+    return (letters & ~outline.letters) == 0 && (first & ~outline.starts) == 0 && (outline.letters & kPrivate) == sign;
+  }
+  // The rank of a label that starts with the word.
+  completion::Rank start_of(std::u16string_view label, const Outline &outline) const {
+    bool same = (outline.head & head.second) == head.first;
+    return same ? completion::match_start(text, bare(label)) : completion::Rank::kNone;
   }
 };
 
 Names::Outline Names::outline_of(std::u16string_view label) {
-  return {completion::letters_of(label), completion::starts_of(label), head_of(label).first};
+  std::u16string_view word = bare(label);
+  uint64_t sign = word.size() < label.size() ? kPrivate : 0;
+  return {completion::letters_of(word) | sign, completion::starts_of(word), head_of(word).first};
 }
 
 int32_t Names::Table::use(std::u16string_view label) {
@@ -201,7 +228,13 @@ void Names::put(int32_t from, int32_t to, std::vector<Use> found) {
 void Names::walked(bool whole) {
   if (whole && table_.unused > kManyUnused && table_.unused > as_int(table_.names.size()) / 2) compact();
   std::lock_guard lock(mutex_);
-  if (whole && !whole_) table_.places.shrink_to_fit();
+  // Not to the last unit, or the next name would take twice the room again.
+  if (whole && table_.places.capacity() > table_.places.size() * 3 / 2) {
+    std::vector<Place> places;
+    places.reserve(table_.places.size() + table_.places.size() / 16);
+    places.assign(table_.places.begin(), table_.places.end());
+    table_.places.swap(places);
+  }
   whole_ = whole;
 }
 
@@ -220,37 +253,53 @@ void Names::compact() {
   std::swap(table_, next);
 }
 
-Names::Matches Names::matching(std::u16string_view typed, uint64_t epoch,
-                               const std::function<OffsetRange(int32_t revision)> &word_at) const {
+Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint64_t epoch,
+                               const WordAt &word_at) const {
   Matches out;
-  Typed wanted{typed};
-  std::lock_guard lock(mutex_);
   out.whole = false;
-  if (epoch_ != epoch) return out;
+  Typed wanted{typed, behind_sign ? kPrivate : 0};
+  // A name that may match, with the rank of its start, kNone when the letters are still to be looked for inside.
+  struct Seen {
+    int32_t name;
+    int32_t near;
+    completion::Rank rank;
+  };
+  std::vector<Seen> seen;
+  std::lock_guard lock(mutex_);
+  std::optional<OffsetRange> found_word = epoch_ == epoch ? word_at(revision_) : std::nullopt;
+  if (!found_word) return out;
+  OffsetRange word = *found_word;
   out.labels = table_.labels;
-  OffsetRange word = word_at(revision_);
-  // By name: 0 until it is looked at, -1 when it does not match, else one more than its place in out.
+  // By name: 0 until it is looked at, 1 when it does not match, else two more than its place in seen.
   std::vector<int32_t> known(table_.names.size());
   Counts found{};
   auto full = [&](completion::Rank rank) { return found[static_cast<size_t>(rank)] >= kMost; };
-  auto look = [&](const Place &place) {
-    int32_t near = std::abs(place.at - word.start);
-    int32_t &index = known[static_cast<size_t>(place.name)];
-    if (index < 0) return;
-    if (index > 0) {
-      Found &again = out.names[static_cast<size_t>(index - 1)];
+  // No name that matches was left out.
+  bool all = true;
+  auto look = [&](int32_t name, int32_t near) {
+    int32_t &index = known[static_cast<size_t>(name)];
+    if (index == 1) return;
+    if (index > 1) {
+      Seen &again = seen[static_cast<size_t>(index - 2)];
       again.near = std::min(again.near, near);
       return;
     }
-    const Outline &outline = table_.outlines[static_cast<size_t>(place.name)];
-    std::u16string_view label = table_.names[static_cast<size_t>(place.name)].label;
-    completion::Rank rank = wanted.match(label, outline);
-    index = -1;
-    if (rank == completion::Rank::kNone) return;
-    found[static_cast<size_t>(rank)]++;
-    out.names.push_back({label, outline.letters, rank, near});
-    index = as_int(out.names.size());
+    index = 1;
+    const Outline &outline = table_.outlines[static_cast<size_t>(name)];
+    if (!wanted.may_match(outline)) return;
+    completion::Rank rank = wanted.start_of(table_.names[static_cast<size_t>(name)].label, outline);
+    if (rank != completion::Rank::kNone) {
+      // Far names are all equally far, so one more behind a full rank would only cost its place in the sort.
+      if (near == INT32_MAX && full(rank)) {
+        all = false;
+        return;
+      }
+      found[static_cast<size_t>(rank)]++;
+    }
+    seen.push_back({name, near, rank});
+    index = as_int(seen.size()) + 1;
   };
+  auto look_at = [&](const Place &place) { look(place.name, std::abs(place.at - word.start)); };
   const std::vector<Place> &places = table_.places;
   size_t left = table_.first_near(word.start);
   size_t right = left;
@@ -259,36 +308,59 @@ Names::Matches Names::matching(std::u16string_view typed, uint64_t epoch,
     if (table_.end(places[right]) >= word.start) {
       typed_here.push_back(places[right].name);
     } else {
-      look(places[right]);
+      look_at(places[right]);
     }
   }
   // Names that start like the word come first, so none further away is missed once there are enough of them.
   auto enough = [&] { return full(completion::Rank::kPrefix); };
   for (int32_t reach = kReach; reach <= kFar && !enough(); reach *= 2) {
-    while (left > 0 && places[left - 1].at >= word.start - reach) look(places[--left]);
-    while (right < places.size() && places[right].at <= word.start + reach) look(places[right++]);
+    while (left > 0 && places[left - 1].at >= word.start - reach) look_at(places[--left]);
+    while (right < places.size() && places[right].at <= word.start + reach) look_at(places[right++]);
   }
-  bool all = !enough();
-  found = {};
-  out.whole = keep_nearest(out.names, found) && whole_ && all;
-  if (!all) return out;
-  auto near = static_cast<ptrdiff_t>(out.names.size());
-  for (size_t id = 0; id < known.size(); id++) {
-    const Name &name = table_.names[id];
-    if (known[id] != 0 || name.count == 0) continue;
-    completion::Rank rank = wanted.match(name.label, table_.outlines[id]);
-    if (rank == completion::Rank::kNone) continue;
-    if (name.count == std::count(typed_here.begin(), typed_here.end(), as_int(id))) continue;
-    if (full(rank)) {
-      all = false;
-      continue;
+  for (int32_t id = 0; !enough() && id < as_int(known.size()); id++) {
+    // Most names go here, before anything else of theirs is read.
+    if (known[static_cast<size_t>(id)] != 0 || !wanted.may_match(table_.outlines[static_cast<size_t>(id)])) continue;
+    const Name &name = table_.names[static_cast<size_t>(id)];
+    if (name.count == 0 || name.count == std::count(typed_here.begin(), typed_here.end(), id)) continue;
+    look(id, INT32_MAX);
+  }
+  all = all && !enough();
+  std::vector<Seen> starts;
+  std::vector<Seen> loose;
+  auto put = [&](const Seen &name, completion::Rank rank) {
+    size_t id = static_cast<size_t>(name.name);
+    out.names.push_back({table_.names[id].label, table_.outlines[id].letters, rank, name.near});
+  };
+  for (const Seen &name : seen) {
+    bool words = (wanted.starts & ~table_.outlines[static_cast<size_t>(name.name)].starts) == 0;
+    if (name.rank != completion::Rank::kNone) {
+      put(name, name.rank);
+    } else {
+      (words ? starts : loose).push_back(name);
     }
-    found[static_cast<size_t>(rank)]++;
-    out.names.push_back({name.label, table_.outlines[id].letters, rank, INT32_MAX});
   }
-  out.whole = out.whole && all && wanted.inside <= kMostInside;
-  std::sort(out.names.begin() + near, out.names.end(),
-            [](const Found &a, const Found &b) { return a.label < b.label; });
+  // The nearest first, on either side of the word. Returns how many it looked at.
+  auto look_inside = [&](std::vector<Seen> &names, size_t most) {
+    auto nearer = [](const Seen &a, const Seen &b) { return std::tie(a.near, a.name) < std::tie(b.near, b.name); };
+    size_t count = std::min(names.size(), most);
+    std::partial_sort(names.begin(), names.begin() + static_cast<ptrdiff_t>(count), names.end(), nearer);
+    auto label_of = [&](size_t i) { return table_.names[static_cast<size_t>(names[i].name)].label; };
+    size_t at = 0;
+    for (; at < count && !full(completion::Rank::kWordStarts); at++) {
+      // The labels lie all over the memory, and waiting for each would take longer than the match.
+      if (at + kAhead < count) __builtin_prefetch(label_of(at + kAhead).data());
+      completion::Rank rank = completion::match(typed, bare(label_of(at)));
+      if (rank == completion::Rank::kNone) continue;
+      found[static_cast<size_t>(rank)]++;
+      put(names[at], rank);
+    }
+    if (at < names.size()) all = false;
+    return at;
+  };
+  size_t looked = look_inside(starts, kMostStarts);
+  look_inside(loose, std::max(kMostStarts - looked, kFewestLoose));
+  Counts kept{};
+  out.whole = keep_nearest(out.names, kept) && all && whole_;
   return out;
 }
 
@@ -349,6 +421,7 @@ std::string Names::list() const {
 }
 
 bool is_name(std::u16string_view label, const Words &words) {
+  if (words.private_names) label = bare(label);
   return has_name_size(label) &&
          std::all_of(label.begin(), label.end(), [&](char16_t unit) { return words.holds(unit); });
 }

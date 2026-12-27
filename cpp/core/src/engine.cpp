@@ -838,6 +838,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
     if (reads_names) {
       unread.insert(unread.end(), regions.begin(), regions.end());
       unread = coalesce(unread);
+      // Before the snapshot goes out, so a list placed by it reads the names again at the next letter.
+      names.walked(unread.empty());
     }
     auto *snapshot = new cp_snapshot();
     snapshot->revision = revision;
@@ -981,8 +983,8 @@ struct Engine : std::enable_shared_from_this<Engine> {
   }
 
   // Main thread. Where word of doc stands in the text of an older revision. The ends of an edit it holds stand for what
-  // the edit put in, so all it replaced is part of the word.
-  OffsetRange range_at(const Document &doc, int32_t revision, OffsetRange word) {
+  // the edit put in, so all it replaced is part of the word. None when an edit between the two is not kept any more.
+  std::optional<OffsetRange> range_at(const Document &doc, int32_t revision, OffsetRange word) {
     std::lock_guard lock(main_mutex);
     int32_t at = doc.revision();
     for (auto l = main_log.rbegin(); l != main_log.rend() && at != revision && l->revision == at; ++l, at--) {
@@ -990,6 +992,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
       word.start = word.start >= l->new_end ? word.start + back : std::min(word.start, l->start);
       word.end = word.end >= l->new_end ? word.end + back : word.end > l->start ? l->old_end : word.end;
     }
+    if (at != revision) return std::nullopt;
     return word;
   }
 
@@ -1214,8 +1217,9 @@ void engine_read_words(Engine &engine, bool names) {
   });
 }
 
-Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed) {
-  return engine.names.matching(typed, engine.epoch.load(),
+Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed,
+                            bool behind_sign) {
+  return engine.names.matching(typed, behind_sign, engine.epoch.load(),
                                [&](int32_t revision) { return engine.range_at(doc, revision, word); });
 }
 

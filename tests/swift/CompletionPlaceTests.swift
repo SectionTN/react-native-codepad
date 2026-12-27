@@ -48,7 +48,8 @@ final class CompletionPlaceTests: XCTestCase {
     core.setSelection(anchor: core.document.length, head: core.document.length)
     core.typeText("wa")
     let new = try XCTUnwrap(snapshots.takeRevision(core.document.revision))
-    engine.queue.sync {}
+    // The snapshot comes from inside the pass, and the names are read in the turn the pass queues at its end.
+    for _ in 0..<2 { engine.queue.sync {} }
     let state = core.completions.sync(new, .typed)
     XCTAssertEqual(core.completions.rows(0, state.count).map(\.label), ["wagon"])
   }

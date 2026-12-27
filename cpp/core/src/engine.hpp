@@ -51,7 +51,9 @@ const cp_language *engine_language(Engine &engine);
 // names: it keeps the names of the text too, from now on.
 void engine_read_words(Engine &engine, bool names);
 // Main thread. The names of the text that typed matches, near the word at [start, end) of doc, which is left out.
-Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed);
+// behind_sign: a # stands before the word, and only names that begin with one can.
+Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed,
+                            bool behind_sign);
 // Main thread. The snapshot has every edit of doc up to the unit at offset.
 bool engine_has(Engine &engine, const Document &doc, const cp_snapshot &snapshot, int32_t offset);
 // Main thread. True when typing into columns [from, to) of line may close or continue a block in one of the languages

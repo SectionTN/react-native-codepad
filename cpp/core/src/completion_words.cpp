@@ -122,6 +122,7 @@ Words parse_words(std::string_view text, const TSLanguage *language) {
     } else {
       out.names[i] = listed ? std::find(names.begin(), names.end(), name) != names.end()
                             : name.ends_with("name") || name.find("identifier") != std::string_view::npos;
+      if (out.names[i] && name.starts_with("private")) out.private_names = true;
       out.text[i] = std::find(text_types.begin(), text_types.end(), name) != text_types.end();
       if (name.starts_with(kKeyword)) tokens.emplace(name.substr(kKeyword.size()), symbol);
     }

@@ -471,15 +471,14 @@ std::optional<Place> Completion::place_in(const cp_snapshot &snapshot) const {
 
 void Completion::read_own(const Place *place) {
   if (inside_ != Inside::kCode) return;
-  add_names();
-  auto names = static_cast<ptrdiff_t>(own_.size());
   if (language_at_ != nullptr) add_words(place);
-  std::sort(own_.begin() + names, own_.end(), comes_first);
+  std::sort(own_.begin(), own_.end(), comes_first);
+  add_names();
 }
 
 bool Completion::renew(const cp_snapshot *snapshot, bool narrow) {
   if (!placed_ || config_.built_in == 0 || inside_ != Inside::kCode) return false;
-  // The items at hand are read while the new ones join, so what they point into lives on until the end.
+  // The items at hand are read while the new ones take their place, so what they point into lives on until the end.
   std::shared_ptr<const void> old = labels_;
   if (provider_only_) {
     if (!long_enough(word_)) return false;
@@ -496,10 +495,7 @@ bool Completion::renew(const cp_snapshot *snapshot, bool narrow) {
       };
       if (narrow && std::count_if(rows_.begin(), rows_.end(), starts) >= kFewNames) return false;
     }
-    std::vector<Item> before = std::exchange(own_, {});
     add_names();
-    std::copy_if(before.begin(), before.end(), std::back_inserter(own_),
-                 [](const Item &item) { return item.source == Source::kWord; });
   }
   replace_own();
   filter(false);
@@ -510,9 +506,11 @@ void Completion::replace_own() {
   // The provider's items come first and stay as they are, since a long answer would cost every letter its length.
   auto first = std::find_if(items_.begin(), items_.end(),
                             [](const Item &item) { return item.source != Source::kProvider; });
-  std::unordered_map<std::u16string_view, int32_t> ids;
-  for (auto item = first; item != items_.end(); ++item) ids.emplace(item->label, item->id);
+  std::vector<Item> before(first, items_.end());
   items_.erase(first, items_.end());
+  std::unordered_map<std::u16string_view, int32_t> ids;
+  for (const Item &item : before) ids.emplace(item.label, item.id);
+  for (const Item &item : dropped_) ids.emplace(item.label, item.id);
   // Between two sources a label shows once, the one that comes first.
   std::unordered_set<std::u16string_view> labels;
   for (const Item &item : own_) labels.insert(item.label);
@@ -522,22 +520,46 @@ void Completion::replace_own() {
     auto known = ids.find(item.label);
     items_.push_back(item);
     items_.back().id = known != ids.end() ? known->second : take_id();
+    if (known != ids.end()) ids.erase(known);
+  }
+  // A finger can be on a row that this letter takes away.
+  for (const Item &item : before) {
+    if (item.source != Source::kName || !ids.contains(item.label)) continue;
+    bool known = std::any_of(dropped_.begin(), dropped_.end(), [&](const Item &old) { return old.id == item.id; });
+    if (known) continue;
+    Item &kept = dropped_.emplace_back(item);
+    kept.label = dropped_labels_.emplace_back(item.label);
+    kept.insert = kept.filter = kept.sort = kept.label.substr(static_cast<size_t>(item.lead));
   }
 }
 
 void Completion::add_names() {
+  std::vector<Item> words = std::exchange(own_, {});
+  std::erase_if(words, [](const Item &item) { return item.source == Source::kName; });
+  // println! says more than the name println, which the file has from using it.
+  std::unordered_set<std::u16string_view> covered;
+  for (const Item &word : words) {
+    if (word.behind > 0) covered.insert(word.filter.substr(0, word.filter.size() - static_cast<size_t>(word.behind)));
+  }
   OffsetRange word{word_.start, word_.end()};
-  Names::Matches found = language_at_ != nullptr
-                             ? engine_names(*editor_.engine(), editor_.doc, word, word_.typed())
-                             : words_near(editor_.doc, word, word_.typed());
+  bool behind_sign = language_at_ != nullptr && words_of(*language_at_).private_names && word.start > 0 &&
+                     editor_.doc.unit_at(static_cast<uint32_t>(word.start) - 1) == u'#';
+  Names::Matches found =
+      language_at_ != nullptr ? engine_names(*editor_.engine(), editor_.doc, word, word_.typed(), behind_sign)
+                              : words_near(editor_.doc, word, word_.typed());
   labels_ = std::move(found.labels);
   named_ = word_.typed();
   all_named_ = found.whole;
   for (const Names::Found &name : found.names) {
+    std::u16string_view text = name.label.substr(behind_sign ? 1 : 0);
     // Another language of the text can have a sign that ends the word here, such as the hyphen of a tag.
-    bool fits = std::all_of(name.label.begin(), name.label.end(), [&](char16_t u) { return in_word(u, signs_); });
-    if (fits) add(Source::kName, name.label, name.near, 1, name.letters);
+    bool fits = std::all_of(text.begin(), text.end(), [&](char16_t u) { return in_word(u, signs_); });
+    if (!fits || covered.contains(text)) continue;
+    Item &item = add(Source::kName, name.label, name.near, 1, name.letters);
+    item.lead = behind_sign ? 1 : 0;
+    item.insert = item.filter = item.sort = text;
   }
+  own_.insert(own_.end(), words.begin(), words.end());
 }
 
 void Completion::add_words(const Place *place) {
@@ -754,6 +776,8 @@ void Completion::close() {
   rows_ = std::vector<Row>();
   items_ = std::vector<Item>();
   own_ = std::vector<Item>();
+  dropped_ = std::vector<Item>();
+  dropped_labels_.clear();
   labels_.reset();
   answer_.reset();
 }
@@ -790,8 +814,11 @@ std::vector<int32_t> Completion::matched(int32_t index) const {
 
 const Item *Completion::find(int32_t id) const {
   if (id == -1) return rows_.empty() ? nullptr : &row(std::max(selected_, 0));
-  auto it = std::find_if(items_.begin(), items_.end(), [&](const Item &item) { return item.id == id; });
-  return it == items_.end() ? nullptr : &*it;
+  for (const std::vector<Item> *items : {&items_, &dropped_}) {
+    auto it = std::find_if(items->begin(), items->end(), [&](const Item &item) { return item.id == id; });
+    if (it != items->end()) return &*it;
+  }
+  return nullptr;
 }
 
 Completion::Asked Completion::asked_now(const Word &word) const {

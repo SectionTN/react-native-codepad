@@ -1,5 +1,6 @@
 #include "completion_match.hpp"
 
+#include <bit>
 #include <numeric>
 
 #include "codepad.h"
@@ -91,6 +92,42 @@ bool word_starts(std::u16string_view typed, std::u16string_view label, std::vect
   return true;
 }
 
+constexpr size_t kBits = 64;
+
+// What in_order and word_starts find in a label of up to 64 units, with a bit for each. A letter asks it of hundreds.
+Rank rank_inside(std::u16string_view typed, std::u16string_view label) {
+  char16_t folded[kBits];
+  for (size_t j = 0; j < label.size(); j++) folded[j] = unicode::fold(label[j]);
+  // Where each typed letter is.
+  uint64_t places[kBits];
+  uint64_t behind = ~uint64_t{0};
+  for (size_t i = 0; i < typed.size(); i++) {
+    char16_t letter = unicode::fold(typed[i]);
+    uint64_t bits = 0;
+    for (size_t j = 0; j < label.size(); j++) bits |= uint64_t{folded[j] == letter} << j;
+    places[i] = bits;
+    // Each letter at its next place behind the one before, the first one at a word start.
+    uint64_t next = bits & behind;
+    while (i == 0 && next != 0 && !starts_word(label, static_cast<size_t>(std::countr_zero(next)))) next &= next - 1;
+    if (next == 0) return Rank::kNone;
+    behind = ~(next ^ (next - 1));
+  }
+  // From the last letter back: where it can sit with every later one placed, in a run or before a later word start.
+  uint64_t fits = 0;
+  uint64_t before = ~uint64_t{0};
+  for (size_t i = typed.size(); i-- > 0;) {
+    fits = places[i] & (fits >> 1 | before);
+    uint64_t starts = fits;
+    while (starts != 0 && !starts_word(label, static_cast<size_t>(std::bit_width(starts)) - 1)) {
+      starts ^= std::bit_floor(starts);
+    }
+    if (i == 0 && starts != 0) return Rank::kWordStarts;
+    if (fits == 0) break;
+    before = starts == 0 ? 0 : std::bit_floor(starts) - 1;
+  }
+  return typed.size() < kMinLetters ? Rank::kNone : Rank::kLetters;
+}
+
 Rank rank_of(std::u16string_view typed, std::u16string_view label, std::vector<int32_t> *at) {
   if (typed.size() > label.size()) return Rank::kNone;
   Rank start = match_start(typed, label);
@@ -102,6 +139,7 @@ Rank rank_of(std::u16string_view typed, std::u16string_view label, std::vector<i
     return start;
   }
   if (label.size() > kMaxLabel) return Rank::kNone;
+  if (at == nullptr && label.size() <= kBits) return rank_inside(typed, label);
   // Every match below has its letters in order, and most labels stop here.
   if (!in_order(typed, label, nullptr)) return Rank::kNone;
   if (word_starts(typed, label, at)) return Rank::kWordStarts;

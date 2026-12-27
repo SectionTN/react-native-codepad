@@ -3,6 +3,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -159,6 +160,7 @@ class Completion {
   // Fills own_, in order, with what the editor suggests itself. place is null when no snapshot has the word.
   void read_own(const Place *place);
   void add_words(const Place *place);
+  // Puts the names in front of the words in own_, in place of those there.
   void add_names();
   // Reads the names again when the ones at hand may lack one for the typed letters that belongs near the top.
   // narrow: no other rows than the ones there can match. True when it did.
@@ -236,6 +238,9 @@ class Completion {
   std::vector<completion::Item> own_;
   // What the labels of the names in own_ point into.
   std::shared_ptr<const void> labels_;
+  // Names that a letter took out of items_, with texts of their own. Their ids count until the word ends.
+  std::vector<completion::Item> dropped_;
+  std::deque<std::u16string> dropped_labels_;
   // The typed letters those names were read for, and whether they were all there are.
   std::u16string named_;
   bool all_named_ = true;

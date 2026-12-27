@@ -147,6 +147,117 @@ final class NamesTests: XCTestCase {
     XCTAssertEqual(core.completions.rows(0, next.count).map(\.label), ["walnut"])
   }
 
+  /// The names in the list after typed, which the worker has parsed but not read the names of, and after next.
+  private func typedBeforeTheWalk(
+    _ core: EditorCore, _ engine: TestEngine, _ change: () -> Void, _ typed: String, _ next: String
+  ) -> [String] {
+    engine.betweenParseAndWalk {
+      change()
+      core.typeText(typed)
+    } _: {
+      _ = core.completions.sync(engine.latest, .typed)
+    }
+    _ = engine.names()
+    core.typeText(next)
+    let state = core.completions.sync(engine.latest, .typed)
+    return core.completions.rows(0, state.count).filter { $0.source == .name }.map(\.label)
+  }
+
+  // A list that opens before the paste is read would miss its names for as long as the word goes on.
+  func testNamesOfAPasteComeWithTheNextLetter() {
+    let (core, engine) = suggesting("alpha;\n", "javascript")
+    defer { engine.close() }
+    _ = engine.names()
+    let paste = { _ = core.replace(7, 7, "function wonderfulThing() {}\n") }
+    core.setSelection(anchor: 7, head: 7)
+    let shown = typedBeforeTheWalk(core, engine, paste, "wond", "e")
+    XCTAssertEqual(shown, ["wonderfulThing"])
+  }
+
+  // A formatter sets the whole text, and every name goes until the worker has read it.
+  func testNamesOfAReplacedTextComeWithTheNextLetter() {
+    let text = "wonderful1; wonderful2;\n" + Self.long(300)
+    let (core, engine) = suggesting(text, "javascript")
+    defer { engine.close() }
+    _ = engine.names()
+    let format = {
+      core.replace(0, core.document.length, text + "\n")
+      core.setSelection(anchor: core.document.length, head: core.document.length)
+    }
+    let shown = typedBeforeTheWalk(core, engine, format, "wond", "e")
+    XCTAssertEqual(shown, ["wonderful2", "wonderful1"])
+  }
+
+  // The edits kept for the way back are 256, and half of the way gives the offsets of no text at all.
+  func testNoNameIsMeasuredPastTheEditsThatAreKept() {
+    let (core, engine) = suggesting("wallet;\nwan\nwagon;", "javascript")
+    defer { engine.close() }
+    _ = engine.names()
+    core.setSelection(anchor: 11, head: 11)
+    XCTAssertTrue(core.completions.show(engine.latest, []).open)
+    func names(_ state: CompletionState) -> [String] {
+      core.completions.rows(0, state.count).filter { $0.source == .name }.map(\.label)
+    }
+    engine.whileHeld {
+      for _ in 0..<300 { core.replace(0, 0, ";") }
+      core.backspace()
+      XCTAssertEqual(names(core.completions.sync(engine.latest, [])), [])
+    }
+    _ = engine.names()
+    core.typeText("g")
+    XCTAssertEqual(names(core.completions.sync(engine.latest, .typed)), ["wagon"])
+  }
+
+  private func shown(_ before: String, _ after: String, _ typed: String) -> [String] {
+    let (core, engine) = suggesting(before + "\n\n" + after, "javascript")
+    defer { engine.close() }
+    core.setSelection(anchor: before.utf16.count + 1, head: before.utf16.count + 1)
+    core.typeText(typed)
+    _ = engine.names()
+    let state = core.completions.sync(engine.latest, .typed)
+    return core.completions.rows(0, state.count).filter { $0.source == .name }.map(\.label)
+  }
+
+  // Names on one side of the caret would use up the search before the nearest one on the other side is looked at.
+  func testTheNearestNameIsFoundOnEitherSide() {
+    let many = (0..<600).map { "a_b\($0)c;" }.joined()
+    XCTAssertEqual(shown(many, "a_bnear;", "ab").first, "a_bnear")
+    XCTAssertEqual(shown("a_bnear;", String(repeating: "\n", count: 20) + many, "ab").first, "a_bnear")
+  }
+
+  // Names that only have the letters somewhere would use up the search of those whose words begin with them.
+  func testANameTypedByItsWordStartsIsFoundBehindManyLooseOnes() {
+    let loose = (0..<700).map { "gexaxd\($0);" }.joined()
+    let far = "getAllDecorators;" + String(repeating: "\n", count: 9_000)
+    for typed in ["gad", "geAD"] {
+      XCTAssertEqual(shown(far + loose, "", typed).first, "getAllDecorators", typed)
+    }
+  }
+
+  // A hundred names without the sign stand nearer, and they would take all the room of the one that has it.
+  func testAPrivateFieldIsFoundBehindManyOtherNames() {
+    let others = (0..<150).map { "count\($0);" }.joined()
+    XCTAssertEqual(shown("class A { #counter = 1 }\n" + others, "", "#co"), ["#counter"])
+  }
+
+  // A row that goes with one letter and comes back with the next is the same row, which a finger can still be on.
+  func testANameThatComesBackKeepsItsId() throws {
+    let (core, engine) = suggesting("fob; fooBar;\n", "javascript")
+    defer { engine.close() }
+    core.setSelection(anchor: 13, head: 13)
+    core.typeText("fo")
+    _ = engine.names()
+    func id(_ flags: CompletionFlags) -> Int? {
+      let state = core.completions.sync(engine.latest, flags)
+      return core.completions.rows(0, state.count).first { $0.label == "fob" }?.id
+    }
+    let before = try XCTUnwrap(id(.typed))
+    core.typeText("o")
+    XCTAssertNil(id(.typed))
+    core.backspace()
+    XCTAssertEqual(id([]), before)
+  }
+
   // Names that are gone from the text stay in the table for a while, and looking at them must not use up the search.
   func testNamesWithNoUseLeftDoNotHideTheOthers() {
     let gone = (0..<700).map { "wx\($0)an;" }.joined()

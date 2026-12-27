@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -53,10 +54,11 @@ class Names {
   // The end of a turn of the walk. whole: nothing is left to read.
   void walked(bool whole);
 
-  // The names that typed matches. word_at gives the word at the caret in the text of a revision, and what touches it
-  // is left out. Nothing for another attach than this.
-  Matches matching(std::u16string_view typed, uint64_t epoch,
-                   const std::function<OffsetRange(int32_t revision)> &word_at) const;
+  // The word at the caret in the text of a revision, none when the way back to it is not known.
+  using WordAt = std::function<std::optional<OffsetRange>(int32_t revision)>;
+  // The names that typed matches, without what touches the word. behind_sign: only those that begin with #, else none
+  // of them. Nothing for another attach than this.
+  Matches matching(std::u16string_view typed, bool behind_sign, uint64_t epoch, const WordAt &word_at) const;
   // Every label with a tab and its count, a line each, by first use.
   std::string list() const;
 
@@ -116,7 +118,7 @@ void read_names(const TSTree *tree, const Words &words, const Text &text, int32_
 // What Names::matching gives, for a text with no language: the words of the lines around the word at the caret.
 Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_view typed);
 
-// True when label can be a name: 2 to 100 units, each part of a word, and no digit first.
+// True when label can be a name: 2 to 100 units, each part of a word, and no digit first. A private one has a # before.
 bool is_name(std::u16string_view label, const Words &words);
 
 }  // namespace codepad

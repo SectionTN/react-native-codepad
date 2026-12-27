@@ -209,8 +209,8 @@ final class TestEngine: @unchecked Sendable {
       engine.queue.sync {}
       deliver()
     }
-    // The indents query compiles in the turn after the snapshot.
-    engine.queue.sync {}
+    // The pass that sent the snapshot may still run. The indents query and the names come in the turns it queues.
+    for _ in 0..<2 { engine.queue.sync {} }
     deliver()
   }
 
@@ -236,6 +236,23 @@ final class TestEngine: @unchecked Sendable {
     engine.queue.async { gate.wait() }
     block()
     gate.signal()
+  }
+
+  /// Makes edits the worker parses at once, then runs look before it reads the names of the result.
+  func betweenParseAndWalk(_ edits: () -> Void, _ look: () -> Void) {
+    let parsed = DispatchSemaphore(value: 0)
+    let looked = DispatchSemaphore(value: 0)
+    whileHeld {
+      edits()
+      engine.queue.async {
+        parsed.signal()
+        looked.wait()
+      }
+    }
+    parsed.wait()
+    deliver()
+    look()
+    looked.signal()
   }
 
   /// Delivers what the worker posted, without waiting for more.
