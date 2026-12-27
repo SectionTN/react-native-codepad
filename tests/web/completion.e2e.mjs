@@ -441,6 +441,51 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('on an iPad no row is highlighted and Enter makes a new line, until the arrows pick one', async () => {
+      const { page } = await open('counter ', { platform: 'iPad' });
+      await page.keyboard.type('co');
+      assert.equal((await opened(page)).selected, -1);
+      await page.keyboard.press('Enter');
+      assert.equal(await textOf(page), 'counter co\n');
+      await page.keyboard.type('cou');
+      assert.equal((await opened(page)).items[0], 'counter');
+      await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(() => window.app.events.at(-1)?.selected === 0);
+      await page.keyboard.press('Enter');
+      await closed(page);
+      assert.equal(await textOf(page), 'counter co\ncounter');
+      await page.close();
+    });
+
+    test('a word the system corrects opens nothing, and an open list follows it', async () => {
+      const { page } = await open('counter ');
+      const correct = (length, text) =>
+        page.evaluate(
+          ([length, text]) => {
+            const ta = document.querySelector('#a textarea');
+            const type = { inputType: 'insertReplacementText', bubbles: true };
+            ta.setSelectionRange(ta.selectionStart - length, ta.selectionStart);
+            ta.dispatchEvent(new InputEvent('beforeinput', type));
+            ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+            ta.dispatchEvent(new InputEvent('input', type));
+          },
+          [length, text],
+        );
+      await page.keyboard.type('xy');
+      await correct(2, 'co');
+      await settled(page);
+      assert.equal(await textOf(page), 'counter co');
+      assert.deepEqual(await page.evaluate(() => window.app.events), []);
+      await page.keyboard.type('n');
+      await opened(page);
+      await correct(3, 'cons');
+      await settled(page);
+      assert.equal(await textOf(page), 'counter cons');
+      const list = await listOf(page);
+      assert.deepEqual([list?.items[0], list?.range], ['const', { start: 8, end: 12 }]);
+      await page.close();
+    });
+
     test('a word in front of others is asked for by its typed part, and an accept replaces all of it', async () => {
       const { page } = await open('Orders', {
         at: 0,
@@ -935,6 +980,31 @@ for (const engine of [chromium, webkit]) {
         await page.close();
       });
     }
+
+    test('a list asked for in the frame the last one closed and the page moved stays open', async () => {
+      const { page } = await open('counter ');
+      await page.evaluate(() => {
+        const box = document.createElement('div');
+        const host = document.getElementById('a');
+        box.style.cssText = 'height:260px;margin-top:150px;overflow:auto;';
+        host.replaceWith(box);
+        const space = document.createElement('div');
+        space.style.height = '900px';
+        box.append(host, space);
+        window.moves = box;
+        window.view.focus();
+      });
+      await page.keyboard.type('co');
+      await opened(page);
+      await page.evaluate(() => {
+        window.view.hideCompletions();
+        window.moves.scrollTop += 100;
+        window.view.showCompletions();
+      });
+      await settled(page);
+      assert.notEqual(await listOf(page), null);
+      await page.close();
+    });
 
     test('no scroll listener is on the page without an open list', async () => {
       const { page } = await open('counter ');

@@ -86,7 +86,9 @@ return (
 
 `rect` is where the word starts, in the editor's own coordinates, the same as `getCursorRect()`. The list in the example uses it as is because the editor fills their shared parent. The event comes again when the word moves on the screen, for example when the user scrolls. `items` is then the same array as before, so a memoized list doesn't render its rows again.
 
-`items` holds at most 100 suggestions, and `total` says how many there are. The keys move the highlight inside these 100. An item from your provider is the same object it returned, so you can keep your own fields on it.
+`items` holds at most 100 suggestions, and `total` says how many there are. The keys move the highlight inside these 100.
+
+An item from your provider is the same object it returned. Put what you need later in its `data` field, such as an id or a link to the documentation, and read it back from the item.
 
 Set `keyboardShouldPersistTaps` on every `ScrollView` around your list. Without it, the first tap closes the keyboard and the list with it.
 

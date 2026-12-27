@@ -72,7 +72,7 @@ These methods open, close and use the list of the [`completions`](/reference/pro
 
 | Method | Returns | Notes |
 | --- | --- | --- |
-| `showCompletions()` | `Promise<void>` | Scrolls the caret into view and opens the list there, on an empty word too. It focuses the editor first when it isn't focused. |
+| `showCompletions()` | `Promise<void>` | Scrolls the caret into view and opens the list there, on an empty word too. It focuses the editor first when it isn't focused. On iOS that opens the keyboard, on Android it doesn't, and on the web the browser decides. |
 | `hideCompletions()` | `Promise<void>` | Closes the list until the next word. |
 | `selectCompletion(index)` | `Promise<void>` | Highlights an item, which Enter and Tab then put in. `-1` removes the highlight. |
 | `acceptCompletion(index?)` | `Promise<boolean>` | Puts an item in, together with its extra edits, as one undo step. Without an index it takes the highlighted item, or the first one. It resolves with `false` when the list is closed or the index isn't one of its items. |

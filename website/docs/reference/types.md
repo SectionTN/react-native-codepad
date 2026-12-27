@@ -30,7 +30,7 @@ sidebar_position: 4
 | `CompletionRequest` | See [completion request](#completion-request). | The word your provider gets, and what stands around it. |
 | `Completion` | See [completion](#completion). | One suggestion. |
 | `CompletionKind` | `'function' \| 'method' \| 'variable' \| 'constant' \| 'property' \| 'class' \| 'type' \| 'module' \| 'keyword' \| 'snippet' \| 'text'` | What a suggestion stands for, so your list can show an icon. |
-| `CompletionsEvent` | `{ items: Completion[]; total: number; selected: number; range: Range; rect: Rect; loading: boolean }` | The open list. `items` holds the first 100 of `total` suggestions. `selected` is the index of the highlighted item, or `-1`. `range` is the word that accepting an item replaces, and `rect` is where that word starts, in the editor's own coordinates. `loading` is `true` while your provider works. |
+| `CompletionsEvent` | `{ items: Completion[]; total: number; selected: number; range: Range; rect: Rect; loading: boolean }` | The open list. `items` holds the first 100 of `total` suggestions. `selected` is the index of the highlighted suggestion among all `total` of them, or `-1`. While your app draws the list, the keys keep it inside `items`. `range` is the word that accepting an item replaces, and `rect` is where that word starts, in the editor's own coordinates. `loading` is `true` while your provider works. |
 | `TokenStyle` | `string \| { color: string; bold?: boolean; italic?: boolean }` | A color string is the short form of `{ color }`. |
 | `Theme` | See [theme tokens](/reference/theme-tokens/). | |
 | `CodeEditorProps` | See [props](/reference/props/). | It extends React Native `ViewProps`. |
@@ -48,12 +48,13 @@ The `Codepad` object has one method, `availableLanguages(): string[]`, which ret
 | --- | --- | --- |
 | `label` | `string` | The text the list shows. It's the only required field. |
 | `insertText` | `string` | The text put in when the item is accepted. It's the label by default. |
-| `kind` | `CompletionKind` | What the item stands for. It's `text` by default, and the editor's own words use `keyword` or `text`. |
+| `kind` | `CompletionKind` | What the item stands for. It's `text` by default. The editor sets it on its own words too, and a later version can tell more kinds apart. |
 | `detail` | `string` | A short note to show next to the label, such as a type or a module. Items that share a label show separately when their details differ. |
 | `filterText` | `string` | The text the typed letters are compared with. It's the label by default. |
 | `sortText` | `string` | The text that orders items which match equally well. It's the label by default. |
 | `range` | `Range` | The text the item replaces. It's the typed word by default. The range must contain the caret of the request, or the typed word is replaced. |
 | `extraEdits` | `{ range: Range; text: string }[]` | Other changes made in the same undo step, such as an import line. A change that overlaps the word or another change is left out. |
+| `data` | `unknown` | Your own data. The editor never reads it, and `onCompletionsChange` gives it back on the same item. |
 
 Give ranges as offsets in the text the request was made for. The editor moves them through what you typed since then.
 

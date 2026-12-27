@@ -160,6 +160,8 @@ export interface Completion {
   range?: Range;
   /** Other edits made in the same undo step, such as an import. */
   extraEdits?: { range: Range; text: string }[];
+  /** Your own data. The editor never reads it, and onCompletionsChange gives it back on the same item. */
+  data?: unknown;
 }
 
 export interface CompletionRequest {
@@ -210,7 +212,7 @@ export interface CompletionsEvent {
   items: Completion[];
   /** How many there are. */
   total: number;
-  /** The highlighted item, -1 for none. */
+  /** The highlighted one of all total suggestions, -1 for none. The keys keep it inside items while your app draws the list. */
   selected: number;
   /** The word that accepting replaces. */
   range: Range;
@@ -326,7 +328,7 @@ export interface CodeEditorRef {
   deleteBackward(): Promise<void>;
   /** Delete; a no-op when readOnly. */
   deleteForward(): Promise<void>;
-  /** Scrolls to the caret and opens the list there, on an empty word too. Needs the completions prop. */
+  /** Focuses the editor, scrolls to the caret and opens the list there, on an empty word too. Needs the completions prop. */
   showCompletions(): Promise<void>;
   /** Closes the list until the next word. */
   hideCompletions(): Promise<void>;

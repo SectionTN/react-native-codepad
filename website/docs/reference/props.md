@@ -70,7 +70,7 @@ These keys work on the open list:
 
 - Up, Down, Page Up and Page Down move the highlight.
 - Tab puts the highlighted item in, or the first item when none is highlighted.
-- Enter on a hardware keyboard puts the highlighted item in, or makes a new line when you already typed that word in full. Enter on the on-screen keyboard always makes a new line. A browser on an iPhone doesn't tell which keyboard is in use, so Enter makes a new line there with both.
+- Enter on a hardware keyboard puts the highlighted item in, or makes a new line when you already typed that word in full. Enter on the on-screen keyboard always makes a new line. A browser on an iPhone or an iPad doesn't tell which keyboard is in use. There, Enter puts an item in only after you moved the highlight with the arrow keys.
 - Escape closes the list until the next word.
 
 Ctrl+Space opens the list at the caret. On a Mac, Option+Escape does the same.

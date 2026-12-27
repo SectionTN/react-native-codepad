@@ -471,6 +471,27 @@ describe('completionsEvent', () => {
     expect(completionsEvent({ ...list, open: false }, requests)).toBeNull();
   });
 
+  it("gives the app's own data back on the same item", () => {
+    const data = { id: 7, docs: 'https://example.com' };
+    const { requests, answers } = requestsOf(() => [{ label: 'count', data }]);
+    requests.ask(ask(1));
+    const event = completionsEvent(
+      {
+        open: true,
+        rows: [{ index: 0, label: 'count', kind: 'text' }],
+        total: 1,
+        selected: 0,
+        start: 4,
+        end: 6,
+        loading: false,
+        rect: { x: 0, y: 0, width: 1, height: 20 },
+      },
+      requests,
+    );
+    expect(event?.items[0]?.data).toBe(data);
+    expect(answers[0]?.[1].text).toBe('count');
+  });
+
   it('keeps its items for rows that did not change, so a memoized list renders them once', () => {
     const replies: Completion[][] = [[{ label: 'count' }], [{ label: 'count' }]];
     const { requests } = requestsOf(() => replies.shift());

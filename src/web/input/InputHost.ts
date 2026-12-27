@@ -21,13 +21,14 @@ const SUGGESTION_ATTRIBUTES: [string, string, string][] = [
   ['spellcheck', 'true', 'false'],
 ];
 
-// Input that no key made. One without a type comes from a script or an extension.
+// Input that no key made, a correction by the system included. One without a type comes from a script or an extension.
 const NOT_TYPED = new Set([
   '',
   'insertFromPaste',
   'insertFromPasteAsQuotation',
   'insertFromDrop',
   'insertFromYank',
+  'insertReplacementText',
   'deleteByCut',
   'deleteByDrag',
 ]);

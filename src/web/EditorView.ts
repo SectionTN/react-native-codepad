@@ -1039,6 +1039,8 @@ export class EditorView {
     if (!this.focused) this.focus();
     // A list at a caret out of view has no place an app could use, and the next scroll would close it.
     this.revealSelection();
+    // Another list than the one that may have closed since the last frame.
+    if (!this.completions.open) this.listSeen = false;
     this.completions.show();
   }
 

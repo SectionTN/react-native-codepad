@@ -60,6 +60,8 @@ export class CompletionController {
   // Whether the last key names a physical one, which a key on a screen does not outside iOS.
   private physical = false;
   private keyHeld = false;
+  // Whether the arrows of a keyboard with keys moved the highlight last, and not the app.
+  private steered = false;
 
   constructor(
     private readonly core: EditorCore,
@@ -101,11 +103,15 @@ export class CompletionController {
   }
 
   key(key: CompletionKey): CompletionKeyResult {
-    const result = this.core.completions.key(key, this.flags());
+    // Physical arrows prove a keyboard with keys, so Enter takes the row they went to where a browser cannot tell.
+    const flags =
+      key === 'enter' && this.steered ? this.flags() & ~CompletionFlags.OnScreen : this.flags();
+    const result = this.core.completions.key(key, flags);
     this.sync();
     // An app draws the rows it was sent, so the highlight wraps at the last of those.
     if (this.open && (this.state?.selected ?? 0) >= SENT_ROWS)
       this.highlight(key === 'down' ? 0 : SENT_ROWS - 1);
+    if (result === 'handled') this.steered = this.physical;
     return result;
   }
 
@@ -123,6 +129,7 @@ export class CompletionController {
   // index is a row of the last event, -1 for no highlight.
   select(index: number): void {
     if (!this.open) return;
+    this.steered = false;
     const id = this.sent[index];
     const now = this.core.completions.rows(0, SENT_ROWS).findIndex((row) => row.id === id);
     if (now >= 0 || index === -1) this.highlight(now);

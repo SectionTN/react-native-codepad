@@ -365,42 +365,74 @@ suite('CompletionController', () => {
     });
 
     // Runs use as if the page were on a device that calls itself platform.
-    const on = <T>(
-      platform: string,
-      maxTouchPoints: number,
-      width: number,
-      height: number,
-      use: () => T,
-    ): T => {
+    const on = <T>(platform: string, maxTouchPoints: number, use: () => T): T => {
       const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
       Object.defineProperty(globalThis, 'navigator', {
         value: { platform, maxTouchPoints },
         configurable: true,
       });
-      Object.assign(globalThis, { screen: { width, height } });
       try {
         return use();
       } finally {
         if (before) Object.defineProperty(globalThis, 'navigator', before);
         else Reflect.deleteProperty(globalThis, 'navigator');
-        Reflect.deleteProperty(globalThis, 'screen');
       }
     };
 
-    it('takes an iPhone as a keyboard on the screen, though its page has its full height and its keys look physical', () => {
-      const phone = (platform: string, touches: number, width: number, height: number) =>
-        on(platform, touches, width, height, () => {
+    const APPLE: [string, number][] = [
+      ['iPhone', 5],
+      ['iPad', 5],
+      // What both call themselves for desktop pages.
+      ['MacIntel', 5],
+    ];
+
+    it('takes an iPhone and an iPad as a keyboard on the screen, though nothing covers the page and their keys look physical', () => {
+      const typed = (platform: string, touches: number) =>
+        on(platform, touches, () => {
           const t = open({}, 'console ');
           t.type('co');
           return [t.event()?.selected, t.list.key('enter')];
         });
-      expect(phone('iPhone', 5, 393, 852)).toEqual([-1, 'pass']);
-      // One that folds open is as wide as a small iPad.
-      expect(phone('iPhone', 5, 760, 860)).toEqual([-1, 'pass']);
-      // An iPhone that asks for the desktop page calls itself a Mac.
-      expect(phone('MacIntel', 5, 393, 852)[0]).toBe(-1);
-      expect(phone('MacIntel', 5, 834, 1194)[0]).toBe(0);
-      expect(phone('MacIntel', 0, 1512, 982)[0]).toBe(0);
+      for (const [platform, touches] of APPLE)
+        expect(typed(platform, touches)).toEqual([-1, 'pass']);
+      expect(typed('MacIntel', 0)[0]).toBe(0);
+    });
+
+    it('takes the row the arrows went to with Enter there too, since only a keyboard with keys has arrows', () => {
+      for (const [platform, touches] of APPLE)
+        on(platform, touches, () => {
+          const t = open({}, 'console content ');
+          t.core.setClock(1000);
+          t.type('co');
+          // Past the moment in which the core lets no key accept.
+          t.core.setClock(2000);
+          // A row the app highlights, as under a finger, says nothing about the keyboard.
+          t.event();
+          t.list.select(1);
+          expect(t.list.key('enter')).toBe('pass');
+          t.press('ArrowDown', 'ArrowDown');
+          expect(t.list.key('down')).toBe('handled');
+          t.press('Enter', 'Enter');
+          expect(t.list.key('enter')).toBe('accept');
+          t.list.select(0);
+          expect(t.list.key('enter')).toBe('pass');
+          t.press('ArrowDown', 'ArrowDown');
+          t.list.key('down');
+          t.type('n');
+          expect(t.event()?.selected).toBe(-1);
+          t.core.setClock(3000);
+          t.event();
+          t.list.select(0);
+          expect(t.list.key('enter')).toBe('pass');
+        });
+      // Keys on a screen name no physical key, the arrows of such a keyboard neither.
+      const android = open({}, 'console content ');
+      android.core.setClock(1000);
+      android.type('co', '');
+      android.core.setClock(2000);
+      android.press('ArrowDown', '');
+      expect(android.list.key('down')).toBe('handled');
+      expect(android.list.key('enter')).toBe('pass');
     });
 
     it('opens for a word a screen keyboard composes, and for no other composed text', () => {
@@ -417,13 +449,9 @@ suite('CompletionController', () => {
       expect(compose('con', 'KeyN')).toBe(false);
       expect(compose("co'n", '')).toBe(false);
       // An iPhone and an iPad mark only text that is not finished, such as pinyin, whatever their keys say.
-      for (const [platform, width, height] of [
-        ['iPhone', 393, 852],
-        ['iPad', 834, 1194],
-        ['MacIntel', 834, 1194],
-      ] as const)
-        expect(on(platform, 5, width, height, () => compose('con', ''))).toBe(false);
-      expect(on('Linux armv8l', 5, 412, 915, () => compose('con', ''))).toBe(true);
+      for (const [platform, touches] of APPLE)
+        expect(on(platform, touches, () => compose('con', ''))).toBe(false);
+      expect(on('Linux armv8l', 5, () => compose('con', ''))).toBe(true);
     });
   });
 

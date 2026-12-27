@@ -35,10 +35,8 @@ export function visibleBottomIn(el: HTMLElement): number {
   return bottom - el.getBoundingClientRect().top;
 }
 
-// Taller than the bar of shortcuts an iPad shows with a hardware keyboard, lower than a phone's keyboard on its side.
+// Less than any keyboard on a screen covers.
 const LOWEST_KEYBOARD = 120;
-// Narrower than any iPad.
-const PHONE_WIDTH = 600;
 
 // An iPhone or an iPad. Both call themselves a Mac for desktop pages, but no Mac takes several touches.
 export function isAppleTouch(): boolean {
@@ -47,16 +45,9 @@ export function isAppleTouch(): boolean {
   return /iPhone|iPad|iPod/.test(platform) || (/Mac/.test(platform) && maxTouchPoints > 1);
 }
 
-// The size tells the phone from the iPad only where both call themselves a Mac.
-function isPhone(): boolean {
-  if (!isAppleTouch()) return false;
-  if (/iPhone|iPod/.test(navigator.platform)) return true;
-  return Math.min(screen.width, screen.height) < PHONE_WIDTH;
-}
-
-// Whether a keyboard on the screen is up, where its keys do not say so: always on an iPhone, else when it covers the page.
+// Whether a keyboard on the screen is up, where its keys do not say so: always on those two, else when it covers the page.
 export function screenKeyboardUp(): boolean {
-  if (isPhone()) return true;
+  if (isAppleTouch()) return true;
   const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
   if (!vv) return false;
   return document.documentElement.clientHeight - vv.height * vv.scale > LOWEST_KEYBOARD;
