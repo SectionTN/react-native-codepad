@@ -708,5 +708,7 @@ while
 xor
 yield
 names	heredoc_end	heredoc_start	name	operation
+after	->
+after	::	__construct	class
 """#
 }

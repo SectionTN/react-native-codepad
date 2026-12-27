@@ -173,5 +173,7 @@ to
 where
 names	attribute_name	class_name	feature_name	function_name	id_name	identifier	keyframes_name	namespace_name	plain_value	property_name	tag_name
 signs	-
+after	.
+after	#
 """#
 }

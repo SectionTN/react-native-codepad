@@ -473,11 +473,14 @@ void Completion::add_words(const Place &place) {
   const Words &words = words_of(language);
   std::u16string before = editor_.doc.text(static_cast<uint32_t>(std::max(word_.start - words.reach, 0)),
                                            static_cast<uint32_t>(word_.start));
+  // The grammars take nearly anything behind a member access, so the language lists what makes sense there.
+  const Words::After *access = words.access(before);
   std::vector<std::pair<const Words::Word *, int32_t>> found;
   bool sign = false;
   for (const Words::Word &word : words.words) {
     std::optional<int32_t> lead = words.lead(word, before);
     if (!lead) continue;
+    if (access != nullptr && !access->takes(word)) continue;
     sign = sign || word.front > 0;
     found.emplace_back(&word, *lead);
   }

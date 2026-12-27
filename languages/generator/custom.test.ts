@@ -429,6 +429,27 @@ test('the signs of an author leave the generated words alone', () => {
   assert.equal(completions('signs\t$\n', dashed), `${words}signs\t$\n`);
 });
 
+test('no word follows the dot of a custom language unless its author lists some', () => {
+  const dotted = (dir: string) => {
+    const g = json(dir, 'src/grammar.json');
+    g.rules.member = { type: 'SEQ', members: [{ type: 'STRING', value: '.' }, g.rules.key] };
+    g.rules[Object.keys(g.rules)[0]!] = {
+      type: 'CHOICE',
+      members: [g.rules[Object.keys(g.rules)[0]!], { type: 'SYMBOL', name: 'member' }],
+    };
+    writeFileSync(path.join(dir, 'src/grammar.json'), JSON.stringify(g));
+  };
+  const rest = 'begin\nend\nfalse\ntrue\nnames\tkey\nsigns\t-\n';
+  assert.equal(completions(undefined, dotted), `${rest}after\t.\n`);
+  assert.equal(completions('Ende\n', dotted), 'Ende\nnames\tkey\nsigns\t-\nafter\t.\n');
+  assert.equal(
+    completions('after\t.\tend\nafter\t->\n', dotted),
+    `${rest}after\t.\tend\nafter\t->\n`,
+  );
+  assert.equal(completions('after\t\n', dotted), rest);
+  assert.throws(() => completions('after\t.\tendif\n', dotted), /after \. lists endif, /);
+});
+
 // With key read by the scanner, only the author can say that a word holds a dash.
 test('the signs of an author bring the built-ins that need them', () => {
   const scanned = (dir: string) => {
@@ -464,6 +485,8 @@ test('stops on a line of queries/completions.txt it cannot read, with its number
     'signs\t-\t$',
     'signs\t- ',
     'signs\tab',
+    'after\t.\t',
+    'after\t \tend',
   ];
   for (const line of lines) {
     const dir = fixtureCopy();

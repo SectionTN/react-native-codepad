@@ -604,5 +604,7 @@ where
 while
 with
 names	label	simple_identifier	type_identifier
+after	.
+after	::	class
 """#
 }

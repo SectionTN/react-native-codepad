@@ -512,6 +512,8 @@ while
 with
 yield
 names	identifier	type_identifier
-signs	${'$'}"""
+signs	${'$'}
+after	.	class	new	super	this
+after	::	new"""
   }
 }

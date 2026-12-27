@@ -138,11 +138,13 @@ type OwnCompletions = {
   names: string[] | null;
   signs: string | null;
   text: string[] | null;
+  // A token and the words that can follow it.
+  after: string[][] | null;
 };
 
-// An author's own file: a word per line, "names" or "text" and node types, "signs" and characters, split by tabs.
+// An author's own file: a word per line, or a setting with its values behind it, split by tabs.
 function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCompletions {
-  const own: OwnCompletions = { words: null, names: null, signs: null, text: null };
+  const own: OwnCompletions = { words: null, names: null, signs: null, text: null, after: null };
   for (const [at, line] of text
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
@@ -164,9 +166,11 @@ function ownCompletions(text: string, types: ReadonlySet<string> | null): OwnCom
       (none || (rest.length === 1 && /^[^\s\p{ID_Continue}]+$/u.test(rest[0]!)))
     )
       own.signs = (own.signs ?? '') + rest[0];
+    else if (first === 'after' && (none || rest.every((part) => /^\S+$/u.test(part))))
+      own.after = [...(own.after ?? []), ...(none ? [] : [rest])];
     else {
       fail(
-        `${where} is neither a word, "names" or "text" and node types, nor "signs" and characters, split by tabs.`,
+        `${where} is neither a word, "names" or "text" and node types, "signs" and characters, nor "after", a token and words, split by tabs.`,
       );
     }
   }
@@ -179,7 +183,7 @@ function completionsOf(
   grammar: GrammarJson | null,
   own: OwnCompletions,
 ): string[] {
-  const lines = completionLines(highlights, grammar);
+  const lines = completionLines(highlights, grammar, { words: own.words ?? [] });
   // The signs an author gives can make a built-in a word, and never take one away.
   const more = own.signs ? completionLines(highlights, grammar, { signs: own.signs }) : [];
   const found = (name: string) => lines.filter((line) => line.startsWith(`${name}\t`));
@@ -188,11 +192,19 @@ function completionsOf(
     : [...new Set([...lines, ...more])].filter((line) => !line.includes('\t')).sort();
   const names = own.names?.length ? [['names', ...own.names].join('\t')] : [];
   const signs = own.signs ? [`signs\t${own.signs}`] : [];
+  for (const [token, ...allowed] of own.after ?? []) {
+    const unknown = allowed.find((word) => !words.includes(word));
+    if (unknown)
+      fail(
+        `queries/${COMPLETIONS}: after ${token} lists ${unknown}, which is no word of the language.`,
+      );
+  }
   return [
     ...words,
     ...(own.names ? names : found('names')),
     ...(own.signs == null ? found('signs') : signs),
     ...(own.text?.length ? [['text', ...own.text].join('\t')] : []),
+    ...(own.after?.map((line) => ['after', ...line].join('\t')) ?? found('after')),
   ];
 }
 

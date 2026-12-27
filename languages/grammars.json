@@ -8,14 +8,16 @@
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["InternalError"],
       "notWordsReason": "Only Firefox has it.",
-      "text": ["jsx_text"]
+      "text": ["jsx_text"],
+      "after": { ".": [], "#": [], "import.": ["meta"], "new.": ["target"] }
     }] },
     { "id": "typescript", "repo": "tree-sitter/tree-sitter-typescript", "rev": "75b3874edb2dc714fb1fd77a32013d0f8699989f", "grammars": [{
       "name": "typescript", "src": "typescript/src",
       "words": ["BigInt", "Infinity", "JSON", "NaN", "bigint", "clearInterval", "clearTimeout", "constructor", "setInterval", "setTimeout"],
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["InternalError"],
-      "notWordsReason": "Only Firefox has it."
+      "notWordsReason": "Only Firefox has it.",
+      "after": { ".": [], "#": [], "import.": ["meta"], "new.": ["target"] }
     }], "extraPaths": ["common/scanner.h"] },
     { "id": "tsx", "repo": "tree-sitter/tree-sitter-typescript", "rev": "75b3874edb2dc714fb1fd77a32013d0f8699989f", "grammars": [{
       "name": "tsx", "src": "tsx/src",
@@ -23,7 +25,8 @@
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["InternalError"],
       "notWordsReason": "Only Firefox has it.",
-      "text": ["jsx_text"]
+      "text": ["jsx_text"],
+      "after": { ".": [], "#": [], "import.": ["meta"], "new.": ["target"] }
     }], "extraPaths": ["common/scanner.h"] },
     { "id": "json", "repo": "tree-sitter/tree-sitter-json", "rev": "254c42a6476413b776221e03982ac8ae159eeb72", "grammars": [{ "name": "json", "src": "src" }] },
     { "id": "html", "repo": "tree-sitter/tree-sitter-html", "rev": "73a3947324f6efddf9e17c0ea58d454843590cc0", "grammars": [{
@@ -39,7 +42,8 @@
     { "id": "css", "repo": "tree-sitter/tree-sitter-css", "rev": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f", "grammars": [{
       "name": "css", "src": "src",
       "words": ["@container", "@font-face", "@layer"],
-      "wordsReason": "The grammar reads them as any at-rule."
+      "wordsReason": "The grammar reads them as any at-rule.",
+      "after": { ".": [], "#": [] }
     }] },
     { "id": "markdown", "repo": "tree-sitter-grammars/tree-sitter-markdown", "rev": "a0a00f817d02412bd92c54d316f164d827b57b5c", "grammars": [{ "name": "markdown", "src": "tree-sitter-markdown/src", "notNames": ["language"], "notNamesReason": "The word after a code fence is not one to suggest in prose.", "text": ["inline", "pipe_table_cell"] }, { "name": "markdown_inline", "src": "tree-sitter-markdown-inline/src" }] },
     { "id": "python", "repo": "tree-sitter/tree-sitter-python", "rev": "293fdc02038ee2bf0e2e206711b69c90ac0d413f", "grammars": [{
@@ -52,35 +56,40 @@
     { "id": "java", "repo": "tree-sitter/tree-sitter-java", "rev": "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11", "grammars": [{
       "name": "java", "src": "src",
       "words": ["@Override", "Integer", "Math", "Object", "String", "System"],
-      "wordsReason": "The grammar reads them as names, with the @ apart."
+      "wordsReason": "The grammar reads them as names, with the @ apart.",
+      "after": { ".": ["class", "new", "super", "this"], "::": ["new"] }
     }] },
     { "id": "kotlin", "repo": "fwcd/tree-sitter-kotlin", "rev": "1852ea17b7f60fb3f9d84e0b1555d56b46b39fb1", "grammars": [{
       "name": "kotlin", "src": "src",
       "words": ["Any", "Nothing", "Unit"],
       "wordsReason": "The grammar reads them as names.",
       "notWords": ["EmptyList", "EmptyMap", "EmptySet", "delegate", "file", "param", "property", "receiver", "setparam"],
-      "notWordsReason": "Most stand only before the colon of an annotation target, and the Empty types are internal to the library."
+      "notWordsReason": "Most stand only before the colon of an annotation target, and the Empty types are internal to the library.",
+      "after": { ".": [], "::": ["class"] }
     }] },
     { "id": "swift", "repo": "alex-pinkus/tree-sitter-swift", "rev": "82bb3a533e0801fd2bbaa11dc49676e10bf41948", "grammars": [{
       "name": "swift", "src": "src", "notTriggers": ["init"],
       "words": ["#available", "#colorLiteral", "#column", "#dsohandle", "#error", "#externalMacro", "#file", "#fileID", "#fileLiteral", "#filePath", "#function", "#imageLiteral", "#keyPath", "#line", "#selector", "#sourceLocation", "#unavailable", "#warning", "@MainActor", "@available", "@discardableResult", "@main", "@objc", "Any", "Array", "Bool", "Dictionary", "Double", "Int", "Self", "String", "defer", "print"],
       "wordsReason": "The grammar reads # or @ and the word as two tokens, and the others as names.",
       "notWords": ["_modify", "arch", "available", "canImport", "colorLiteral", "column", "compiler", "dsohandle", "externalMacro", "file", "fileID", "fileLiteral", "filePath", "function", "getter:", "imageLiteral", "keyPath", "line", "os", "selector", "setter:", "swift", "targetEnvironment", "unavailable"],
-      "notWordsReason": "They stand only after #, inside #if or #selector, or in the standard library."
+      "notWordsReason": "They stand only after #, inside #if or #selector, or in the standard library.",
+      "after": { ".": ["Protocol", "Type", "init", "self"] }
     }] },
     { "id": "c", "repo": "tree-sitter/tree-sitter-c", "rev": "b780e47fc780ddc8da13afa35a3f4ed5c157823d", "grammars": [{
       "name": "c", "src": "src",
       "words": ["#error", "#pragma", "#undef", "_Bool", "_Static_assert", "_Thread_local", "static_assert", "typeof"],
       "wordsReason": "The grammar reads these directives by one pattern, and the others as names.",
       "notWords": ["__ASSEMBLER__", "__INCLUDE_LEVEL__", "__OBJC__", "__STDC_HOSTED__", "__clang__", "__clang_literal_encoding__", "__clang_major__", "__clang_minor__", "__clang_patchlevel__", "__clang_version__", "__clang_wide_literal_encoding__"],
-      "notWordsReason": "They are for the headers of compilers and libraries."
+      "notWordsReason": "They are for the headers of compilers and libraries.",
+      "after": { ".": [], "->": [] }
     }] },
     { "id": "rust", "repo": "tree-sitter/tree-sitter-rust", "rev": "77a3747266f4d621d0757825e6b11edcbf991ca5", "grammars": [{
       "name": "rust", "src": "src",
       "words": ["Option", "Result", "Self", "String", "Vec", "assert!", "assert_eq!", "eprintln!", "format!", "panic!", "print!", "println!", "todo!", "vec!"],
       "wordsReason": "The grammar reads them as names, with the ! of a macro apart.",
       "notWords": ["block", "expr", "expr_2021", "ident", "item", "lifetime", "literal", "meta", "pat", "pat_param", "path", "stmt", "tt", "ty", "vis"],
-      "notWordsReason": "They stand only after a colon in macro_rules!."
+      "notWordsReason": "They stand only after a colon in macro_rules!.",
+      "after": { ".": ["await"], "::": ["super"] }
     }] },
     { "id": "go", "repo": "tree-sitter/tree-sitter-go", "rev": "2346a3ab1bb3857b48b29d779a1ef9799a248cd7", "grammars": [{ "name": "go", "src": "src" }] },
     { "id": "yaml", "repo": "tree-sitter-grammars/tree-sitter-yaml", "rev": "a1c4812a73ec5e089de8e441fdea3a921e8d5079", "grammars": [{ "name": "yaml", "src": "src", "words": ["false", "null", "true"], "wordsReason": "The scanner reads them.", "signs": "-", "signsReason": "The scanner reads keys such as runs-on." }] },
@@ -90,13 +99,15 @@
       "wordsReason": "The grammar reads $this as a variable and the others as names.",
       "notWords": ["binary", "boolean", "integer", "real"],
       "notWordsReason": "They stand only in old casts such as (integer).",
-      "text": ["text"]
+      "text": ["text"],
+      "after": { "->": [], "::": ["__construct", "class"] }
     }, {
       "name": "php_only", "src": "php_only/src",
       "words": ["$this", "__CLASS__", "__DIR__", "__construct", "die", "empty", "eval", "isset"],
       "wordsReason": "The grammar reads $this as a variable and the others as names.",
       "notWords": ["binary", "boolean", "integer", "real"],
-      "notWordsReason": "They stand only in old casts such as (integer)."
+      "notWordsReason": "They stand only in old casts such as (integer).",
+      "after": { "->": [], "::": ["__construct", "class"] }
     }], "extraPaths": ["common/scanner.h"] },
     { "id": "sql", "repo": "DerekStride/tree-sitter-sql", "rev": "39fdb006403747241244326e8af3b3e96b85381c", "grammars": [{
       "name": "sql", "src": "src",

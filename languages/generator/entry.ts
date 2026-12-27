@@ -20,6 +20,8 @@ export type GrammarEntry = {
   signs?: string;
   /** Why the patterns do not tell. */
   signsReason?: string;
+  /** The words that can follow a member access, by its token, as class behind the dot of Java. None by default. */
+  after?: Record<string, string[]>;
   /** Node types that hold prose, such as the text between two tags, where no word of the language belongs. */
   text?: string[];
 };

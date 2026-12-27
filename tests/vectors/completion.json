@@ -748,6 +748,87 @@
     { "name": "a trigger character in front of a space of an interpolation asks in code", "text": "f(\"\\(a b: .c)\")", "ops": [
       { "op": "completions", "provider": true, "signs": "," }, { "op": "language", "grammar": "swift" }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "typed", "text": "," }, { "op": "settle" }, { "op": "sync", "expect": { "asked": { "word": "", "start": 7, "end": 7, "reason": "character", "inside": "code" } } }] },
     { "name": "between the spaces of an interpolation is code", "text": "x = f\"{  }\"", "ops": [
-      { "op": "completions", "provider": true }, { "op": "language", "grammar": "python" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "settle" }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } }] }
+      { "op": "completions", "provider": true }, { "op": "language", "grammar": "python" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "settle" }, { "op": "show", "expect": { "asked": { "word": "", "start": 8, "end": 8, "reason": "manual", "inside": "code" } } }] },
+    { "name": "a member access offers no word of the language that cannot stand there", "text": "", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" }, { "op": "typed", "text": "foo." }, { "op": "settle" }, { "op": "typed", "text": "re", "expect": { "list": null } }, { "op": "settle" }, { "op": "sync", "expect": { "list": null, "moved": false } },
+      { "op": "typed", "text": "t", "expect": { "list": null } }, { "op": "setText", "text": "" }, { "op": "typed", "text": "foo.con" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }, { "op": "setText", "text": "" }, { "op": "typed", "text": "foo?.con" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a spread is no member access", "text": "a = []", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" }, { "op": "setSelection", "anchor": 5, "head": 5 }, { "op": "typed", "text": "...cons" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["console", "constructor", "const"] } }] },
+    { "name": "a keyword that stands behind a dot is offered there", "text": "fn f() {\n  a\n}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "rust" }, { "op": "setSelection", "anchor": 12, "head": 12 }, { "op": "typed", "text": ".aw" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["await"] } }] },
+    { "name": "what only a macro takes behind a dot is not offered", "text": "fn f() {\n  a\n}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "rust" }, { "op": "setSelection", "anchor": 12, "head": 12 }, { "op": "typed", "text": ".ret" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a keyword the parser took for a name behind a dot is offered there", "text": "class A {\n  Object a = Foo;\n}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "java" }, { "op": "setSelection", "anchor": 26, "head": 26 }, { "op": "typed", "text": ".cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["class"] } }] },
+    { "name": "self is offered behind a dot", "text": "let a = Foo", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "swift" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".sel" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["self"] } }] },
+    { "name": "a keyword that is a mere name behind a dot is not offered", "text": "val a = foo", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "kotlin" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".pr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a word that follows one keyword and a dot is offered behind that keyword", "text": "a = import", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" }, { "op": "setSelection", "anchor": 10, "head": 10 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["meta"] } },
+      { "op": "setText", "text": "a = foo" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "an arrow in front of a type is no member access", "text": "def f()", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "python" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": "->flo" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["float", "FloatingPointError", "FileExistsError", "FileNotFoundError"] } }] },
+    { "name": "a dot that joins two strings is no member access", "text": "<?php\n$a = 'b'", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "php" }, { "op": "setSelection", "anchor": 14, "head": 14 }, { "op": "typed", "text": ".__DI" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["__DIR__"] } }] },
+    { "name": "a cast is no member access", "text": "select a", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "sql" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": "::float8" }, { "op": "backspace" }, { "op": "settle" }, { "op": "sync" }, { "op": "show", "expect": { "list": ["float", "float4", "float8"] } }] },
+    { "name": "a refused word stays below an unfinished line", "text": "a = \nb();", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "insertText", "text": "\n" }, { "op": "typed", "text": "ret" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["return"] } }] },
+    { "name": "a sign no word starts with leaves the plain words", "text": "", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "python" }, { "op": "typed", "text": "@prop" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["property", "ProcessLookupError"] } }] },
+    { "name": "a Kotlin dot takes no word and a double colon takes class", "text": "val a = Modifier", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "kotlin" },
+      { "op": "setSelection", "anchor": 16, "head": 16 }, { "op": "typed", "text": ".cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "val a = b?" }, { "op": "settle" }, { "op": "setSelection", "anchor": 10, "head": 10 }, { "op": "typed", "text": ".cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "val a = Foo" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": "::cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["class"] } }] },
+    { "name": "a Swift dot takes the few words that are members", "text": "let a = b", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "swift" },
+      { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": ".tr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "let a = Text(\"a\")" }, { "op": "settle" }, { "op": "setSelection", "anchor": 17, "head": 17 }, { "op": "typed", "text": ".tr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "f(alignment: )" }, { "op": "settle" }, { "op": "setSelection", "anchor": 13, "head": 13 }, { "op": "typed", "text": ".tr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "let a = b" }, { "op": "settle" }, { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": ".sw" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "let a = b" }, { "op": "settle" }, { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": ".fa" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "let a = b" }, { "op": "settle" }, { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": ".ni" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "let a = b?" }, { "op": "settle" }, { "op": "setSelection", "anchor": 10, "head": 10 }, { "op": "typed", "text": ".aw" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "class A: B {\n  init() {\n    super\n  }\n}" }, { "op": "settle" }, { "op": "setSelection", "anchor": 33, "head": 33 }, { "op": "typed", "text": ".in" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["init"] } },
+      { "op": "setText", "text": "let a = Foo" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".in" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["init"] } },
+      { "op": "setText", "text": "let a: A = " }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".in" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["init"] } },
+      { "op": "setText", "text": "let a = Foo" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".Ty" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["Type"] } }] },
+    { "name": "a PHP double colon takes class and the constructor", "text": "$a = Foo;", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "php_only" },
+      { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": "::cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["class"] } },
+      { "op": "setText", "text": "parent;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "typed", "text": "::__con" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["__construct"] } },
+      { "op": "setText", "text": "$a = $b;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": "->cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "$a = $b?;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": "->cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a Rust double colon takes super", "text": "use super;", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "rust" },
+      { "op": "setSelection", "anchor": 9, "head": 9 }, { "op": "typed", "text": "::su" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["super"] } },
+      { "op": "setText", "text": "use a;" }, { "op": "settle" }, { "op": "setSelection", "anchor": 5, "head": 5 }, { "op": "typed", "text": "::cr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a Java dot and double colon take their own words", "text": "class A {\n  Object a = Foo;\n}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "java" },
+      { "op": "setSelection", "anchor": 26, "head": 26 }, { "op": "typed", "text": "::ne" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["new"] } },
+      { "op": "setText", "text": "class A {\n  Object a = Foo;\n}" }, { "op": "settle" }, { "op": "setSelection", "anchor": 26, "head": 26 }, { "op": "typed", "text": "::cl" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "class A {\n  Object a = b;\n}" }, { "op": "settle" }, { "op": "setSelection", "anchor": 24, "head": 24 }, { "op": "typed", "text": ".re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a member of import or new is offered behind the whole word only", "text": "a = new", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" },
+      { "op": "setSelection", "anchor": 7, "head": 7 }, { "op": "typed", "text": ".ta" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["target"] } },
+      { "op": "setText", "text": "a = ximport" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "foo(\nbar" }, { "op": "settle" }, { "op": "setSelection", "anchor": 8, "head": 8 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "import" }, { "op": "settle" }, { "op": "setSelection", "anchor": 6, "head": 6 }, { "op": "typed", "text": ".me" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["meta"] } }] },
+    { "name": "the name of a private field is no word", "text": "class A {\n  \n}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "javascript" },
+      { "op": "setSelection", "anchor": 12, "head": 12 }, { "op": "typed", "text": "#con" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "this" }, { "op": "settle" }, { "op": "setSelection", "anchor": 4, "head": 4 }, { "op": "typed", "text": ".#con" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] },
+    { "name": "a class, an id or a color of CSS is no word", "text": " {}", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "css" },
+      { "op": "setSelection", "anchor": 0, "head": 0 }, { "op": "typed", "text": ".fr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": " {}" }, { "op": "settle" }, { "op": "setSelection", "anchor": 0, "head": 0 }, { "op": "typed", "text": "#fr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "a { color:  }" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": "#fr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "@keyframes a {  }" }, { "op": "settle" }, { "op": "setSelection", "anchor": 15, "head": 15 }, { "op": "typed", "text": "fr" }, { "op": "settle" }, { "op": "sync", "expect": { "list": ["from"] } }] },
+    { "name": "an arrow in front of a member of C takes no word", "text": "int f() { a; }", "ops": [
+      { "op": "completions", "builtIn": true }, { "op": "language", "grammar": "c" },
+      { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": "->re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } },
+      { "op": "setText", "text": "int f() { a; }" }, { "op": "settle" }, { "op": "setSelection", "anchor": 11, "head": 11 }, { "op": "typed", "text": ".re" }, { "op": "settle" }, { "op": "sync", "expect": { "list": null } }] }
   ]
 }

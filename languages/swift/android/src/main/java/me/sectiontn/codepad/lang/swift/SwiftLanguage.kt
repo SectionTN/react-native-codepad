@@ -631,6 +631,7 @@ where
 while
 willSet
 yield
-names	simple_identifier	statement_label	type_identifier"""
+names	simple_identifier	statement_label	type_identifier
+after	.	Protocol	Type	init	self"""
   }
 }
