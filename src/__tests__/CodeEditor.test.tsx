@@ -48,6 +48,21 @@ const host = (api: Rendered) => {
   return api.root.props as HostProps;
 };
 
+const listen = () => {};
+const COMPLETION_REQUEST = {
+  id: 9,
+  word: 'co',
+  start: 4,
+  end: 6,
+  line: 0,
+  column: 6,
+  textBefore: 'let co',
+  language: 'javascript',
+  inside: 'code',
+  reason: 'typing',
+  revision: 2,
+} as const;
+
 describe('CodeEditor', () => {
   it('wraps every callback once and reads the latest handler', async () => {
     const rows: [keyof HostProps, (h: jest.Mock) => CodeEditorProps, unknown][] = [
@@ -451,6 +466,203 @@ describe('CodeEditor', () => {
     props.hybridRef.f({ getGapRect: (line: number) => (line === 2 ? rect : undefined) });
     expect(ref.current?.getGapRect(1)).toBeNull();
     expect(ref.current?.getGapRect(2)).toEqual(rect);
+  });
+
+  it('sends completions again only when an option changed, whatever the provider is', async () => {
+    const api = await render(
+      <CodeEditor completions={{ provider: () => [] }} onCompletionsChange={listen} />,
+    );
+    const sent = host(api).completions;
+    expect(sent).toEqual({
+      enabled: true,
+      builtIn: true,
+      provider: true,
+      triggerCharacters: '',
+      minLength: 2,
+    });
+    const latest = jest.fn(() => []);
+    await api.rerender(
+      <CodeEditor
+        completions={{ provider: latest, triggerCharacters: [] }}
+        onCompletionsChange={listen}
+      />,
+    );
+    expect(host(api).completions).toBe(sent);
+    host(api).onCompletionRequest.f(COMPLETION_REQUEST);
+    expect(latest).toHaveBeenCalledTimes(1);
+    await api.rerender(
+      <CodeEditor completions={{ provider: latest, minLength: 1 }} onCompletionsChange={listen} />,
+    );
+    expect(host(api).completions).toMatchObject({ minLength: 1 });
+  });
+
+  it('turns completions off with an object, never with a null', async () => {
+    const api = await render(<CodeEditor completions onCompletionsChange={listen} />);
+    expect(host(api).completions).toMatchObject({ enabled: true });
+    for (const completions of [false, undefined]) {
+      await api.rerender(<CodeEditor completions={completions} onCompletionsChange={listen} />);
+      expect(host(api).completions).toMatchObject({ enabled: false });
+    }
+  });
+
+  it('keeps completions off on native while nobody listens, since nobody would see the list', async () => {
+    const api = await render(<CodeEditor completions />);
+    expect(host(api).completions).toMatchObject({ enabled: false });
+    await api.rerender(<CodeEditor completions onCompletionsChange={listen} />);
+    expect(host(api).completions).toMatchObject({ enabled: true });
+    await api.rerender(<CodeEditor completions />);
+    expect(host(api).completions).toMatchObject({ enabled: false });
+  });
+
+  it.each([[null], [false], ['log']])('counts %p for a listener as none', async (wrong) => {
+    const listener = wrong as unknown as undefined;
+    const api = await render(<CodeEditor completions onCompletionsChange={listener} />);
+    expect(host(api).completions).toMatchObject({ enabled: false });
+    expect(host(api).onCompletionsChange).toBeUndefined();
+    // Native may still send the end of a list that was open for a listener before it.
+    await api.rerender(<CodeEditor completions onCompletionsChange={listen} />);
+    await api.rerender(<CodeEditor completions onCompletionsChange={listener} />);
+    const closed = {
+      open: false,
+      rows: [],
+      total: 0,
+      selected: -1,
+      start: 0,
+      end: 0,
+      loading: false,
+    };
+    const rect = { x: 0, y: 0, width: 0, height: 0 };
+    expect(() => host(api).onCompletionsChange.f({ ...closed, rect })).not.toThrow();
+  });
+
+  it('takes the answer of the provider to native as 32-bit ints', async () => {
+    const api = await render(<CodeEditor completions={{ provider: () => [{ label: 'count' }] }} />);
+    const answerCompletions = jest.fn();
+    host(api).hybridRef.f({ answerCompletions });
+    host(api).onCompletionRequest.f(COMPLETION_REQUEST);
+    const [id, items, text, incomplete] = answerCompletions.mock.calls[0] as [
+      number,
+      ArrayBuffer,
+      string,
+      boolean,
+    ];
+    expect([id, text, incomplete]).toEqual([9, 'count', false]);
+    expect([...new Int32Array(items)]).toEqual([5, -1, -1, -1, -1, 10, 0, -1, -1, 0]);
+  });
+
+  it('aborts the provider when it unmounts and sends no answer after it', async () => {
+    let finish = (_items: []) => {};
+    const provider = jest.fn(
+      (_request: { signal: AbortSignal }) =>
+        new Promise<[]>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const api = await render(<CodeEditor completions={{ provider }} />);
+    const answerCompletions = jest.fn();
+    host(api).hybridRef.f({ answerCompletions });
+    host(api).onCompletionRequest.f(COMPLETION_REQUEST);
+    await api.unmount();
+    expect(provider.mock.calls[0]?.[0].signal.aborted).toBe(true);
+    finish([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answerCompletions).not.toHaveBeenCalled();
+  });
+
+  it('hands the list to onCompletionsChange with the objects of the provider, and null once closed', async () => {
+    const count = { label: 'count', detail: 'app' };
+    const api = await render(<CodeEditor completions={{ provider: () => [count] }} />);
+    expect(host(api).onCompletionsChange).toBeUndefined();
+    const handler = jest.fn();
+    await api.rerender(
+      <CodeEditor completions={{ provider: () => [count] }} onCompletionsChange={handler} />,
+    );
+    const wired = host(api).onCompletionsChange;
+    host(api).onCompletionRequest.f(COMPLETION_REQUEST);
+    const list = {
+      open: true,
+      rows: [{ index: 0, label: 'count', kind: 'text' as const }],
+      total: 1,
+      selected: 0,
+      start: 4,
+      end: 6,
+      loading: false,
+      rect: { x: 50, y: 20, width: 1, height: 20 },
+    };
+    wired.f(list);
+    wired.f({ ...list, open: false, rows: [] });
+    expect(handler.mock.calls).toEqual([
+      [
+        {
+          items: [count],
+          total: 1,
+          selected: 0,
+          range: { start: 4, end: 6 },
+          rect: list.rect,
+          loading: false,
+        },
+      ],
+      [null],
+    ]);
+    await api.rerender(<CodeEditor />);
+    expect(host(api).onCompletionsChange).toBe(wired);
+  });
+
+  it('tells the app that an open list is gone when it unmounts, and says nothing for a closed one', async () => {
+    const handler = jest.fn();
+    const rect = { x: 0, y: 0, width: 1, height: 20 };
+    const list = {
+      open: true,
+      rows: [],
+      total: 0,
+      selected: -1,
+      start: 0,
+      end: 0,
+      loading: true,
+      rect,
+    };
+    for (const open of [true, false]) {
+      const api = await render(<CodeEditor completions onCompletionsChange={handler} />);
+      host(api).onCompletionsChange.f(list);
+      if (!open) host(api).onCompletionsChange.f({ ...list, open });
+      handler.mockClear();
+      await api.unmount();
+      expect(handler.mock.calls).toEqual(open ? [[null]] : []);
+    }
+  });
+
+  it('maps the completion methods onto the native object', async () => {
+    const ref = createRef<CodeEditorRef>();
+    const props = host(await render(<CodeEditor ref={ref} />));
+    await ref.current?.showCompletions();
+    expect(await ref.current?.acceptCompletion()).toBe(false);
+    const native = {
+      showCompletions: jest.fn(() => Promise.resolve()),
+      hideCompletions: jest.fn(() => Promise.resolve()),
+      selectCompletion: jest.fn(() => Promise.resolve()),
+      acceptCompletion: jest.fn(() => Promise.resolve(true)),
+    };
+    props.hybridRef.f(native);
+    await ref.current?.showCompletions();
+    await ref.current?.hideCompletions();
+    await ref.current?.selectCompletion(3);
+    expect(native.showCompletions).toHaveBeenCalledTimes(1);
+    expect(native.hideCompletions).toHaveBeenCalledTimes(1);
+    expect(native.selectCompletion).toHaveBeenCalledWith(3);
+    expect(await ref.current?.acceptCompletion(2)).toBe(true);
+    expect(native.acceptCompletion).toHaveBeenLastCalledWith(2);
+    await ref.current?.acceptCompletion();
+    expect(native.acceptCompletion).toHaveBeenLastCalledWith(-1);
+    await ref.current?.selectCompletion(-1);
+    const accepts = native.acceptCompletion.mock.calls.length;
+    const selects = native.selectCompletion.mock.calls.length;
+    // indexOf gives -1 for an item that is gone, and onPress={accept} gives an event.
+    for (const index of [Number.NaN, 1.5, -1, 1e300, 100, null, {}] as number[])
+      expect(await ref.current?.acceptCompletion(index)).toBe(false);
+    for (const index of [Number.NaN, 1.5, -2, 1e300, 100, {}] as number[])
+      await ref.current?.selectCompletion(index);
+    expect(native.acceptCompletion).toHaveBeenCalledTimes(accepts);
+    expect(native.selectCompletion).toHaveBeenCalledTimes(selects);
   });
 });
 

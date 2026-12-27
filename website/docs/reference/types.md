@@ -24,6 +24,13 @@ sidebar_position: 4
 | `SearchHit` | `{ index: number; total: number }` | `index` is the position of the selected match, counted from 0, out of `total` matches. |
 | `Decoration` | `{ kind: 'underline'; range: Range; color: string; style?: 'solid' \| 'wavy'; thickness?: number; offset?: number } \| { kind: 'gap'; line: number; rows: number } \| { kind: 'lineBackground'; line: number; color: string }` | One item of the `decorations` prop. An underline is solid, 1 dp thick and 2 dp below the baseline by default. A gap is `rows` rows tall under its line. |
 | `GapLayoutEvent` | `{ gaps: { line: number; rect: Rect }[] }` | Every gap with its rectangle, sorted by line. |
+| `CompletionOptions` | See [completion options](/reference/props/#options). | The value of the `completions` prop when it isn't a boolean. |
+| `CompletionProvider` | `(request: CompletionRequest) => CompletionAnswer \| Promise<CompletionAnswer>` | Returns your own suggestions for a word. |
+| `CompletionAnswer` | `Completion[] \| { items: Completion[]; incomplete?: boolean } \| null \| undefined` | `incomplete` asks the provider again at the next letter. |
+| `CompletionRequest` | See [completion request](#completion-request). | The word your provider gets, and what stands around it. |
+| `Completion` | See [completion](#completion). | One suggestion. |
+| `CompletionKind` | `'function' \| 'method' \| 'variable' \| 'constant' \| 'property' \| 'class' \| 'type' \| 'module' \| 'keyword' \| 'snippet' \| 'text'` | What a suggestion stands for, so your list can show an icon. |
+| `CompletionsEvent` | `{ items: Completion[]; total: number; selected: number; range: Range; rect: Rect; loading: boolean }` | The open list. `items` holds the first 100 of `total` suggestions. `selected` is the index of the highlighted item, or `-1`. `range` is the word that accepting an item replaces, and `rect` is where that word starts, in the editor's own coordinates. `loading` is `true` while your provider works. |
 | `TokenStyle` | `string \| { color: string; bold?: boolean; italic?: boolean }` | A color string is the short form of `{ color }`. |
 | `Theme` | See [theme tokens](/reference/theme-tokens/). | |
 | `CodeEditorProps` | See [props](/reference/props/). | It extends React Native `ViewProps`. |
@@ -34,3 +41,32 @@ Colors take `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`. A the
 The `Codepad` object has one method, `availableLanguages(): string[]`, which returns the language ids installed in the app.
 
 `configureWeb({ assetsUrl }: { assetsUrl?: string }): void` sets the address the web editor loads its files from, `/codepad/` by default. It does nothing on Android and iOS. The [web guide](/guides/web/) explains when to call it.
+
+## Completion
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `label` | `string` | The text the list shows. It's the only required field. |
+| `insertText` | `string` | The text put in when the item is accepted. It's the label by default. |
+| `kind` | `CompletionKind` | What the item stands for. It's `text` by default, and the editor's own words use `keyword` or `text`. |
+| `detail` | `string` | A short note to show next to the label, such as a type or a module. Items that share a label show separately when their details differ. |
+| `filterText` | `string` | The text the typed letters are compared with. It's the label by default. |
+| `sortText` | `string` | The text that orders items which match equally well. It's the label by default. |
+| `range` | `Range` | The text the item replaces. It's the typed word by default. The range must contain the caret of the request, or the typed word is replaced. |
+| `extraEdits` | `{ range: Range; text: string }[]` | Other changes made in the same undo step, such as an import line. A change that overlaps the word or another change is left out. |
+
+Give ranges as offsets in the text the request was made for. The editor moves them through what you typed since then.
+
+## Completion request
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `word` | `string` | The letters of the word in front of the caret, which are the ones to compare your items with. It's empty right after a trigger character. |
+| `range` | `Range` | Where the whole word is, with the letters behind the caret. Accepting an item replaces all of it. |
+| `position` | `Position` | The line and column of the caret. |
+| `textBefore` | `string` | The caret's line up to the caret. |
+| `language` | `string` | The language at the caret, such as `css` inside a `<style>` tag of an HTML file. It's empty when the editor shows plain text. |
+| `inside` | `'code' \| 'string' \| 'comment' \| 'text'` | What the caret stands in. `text` is the text between two tags or in a Markdown paragraph. |
+| `reason` | `'typing' \| 'character' \| 'manual'` | What made the editor ask. `typing` is a word that's long enough, `character` is a trigger character, and `manual` is `showCompletions()` or its keys. |
+| `revision` | `number` | The revision of the text, as `getRevision()` returns it. |
+| `signal` | `AbortSignal` | It's aborted when nobody waits for the answer anymore. |

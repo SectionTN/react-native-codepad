@@ -118,6 +118,12 @@ namespace margelo::nitro::codepad {
     void setDecorationsRevision(std::optional<double> decorationsRevision) override;
     std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>> getOnGapLayout() override;
     void setOnGapLayout(const std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>& onGapLayout) override;
+    std::optional<NativeCompletionOptions> getCompletions() override;
+    void setCompletions(const std::optional<NativeCompletionOptions>& completions) override;
+    std::optional<std::function<void(const NativeCompletionRequest& /* r */)>> getOnCompletionRequest() override;
+    void setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) override;
+    std::optional<std::function<void(const NativeCompletions& /* e */)>> getOnCompletionsChange() override;
+    void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) override;
 
   public:
     // Methods
@@ -162,6 +168,11 @@ namespace margelo::nitro::codepad {
     std::shared_ptr<Promise<void>> typeText(const std::string& text) override;
     std::shared_ptr<Promise<void>> deleteBackward() override;
     std::shared_ptr<Promise<void>> deleteForward() override;
+    void answerCompletions(double id, const std::shared_ptr<ArrayBuffer>& items, const std::string& text, bool incomplete) override;
+    std::shared_ptr<Promise<void>> showCompletions() override;
+    std::shared_ptr<Promise<void>> hideCompletions() override;
+    std::shared_ptr<Promise<void>> selectCompletion(double index) override;
+    std::shared_ptr<Promise<bool>> acceptCompletion(double index) override;
 
   private:
     jni::global_ref<JHybridCodeEditorViewSpec::JavaPart> _javaPart;

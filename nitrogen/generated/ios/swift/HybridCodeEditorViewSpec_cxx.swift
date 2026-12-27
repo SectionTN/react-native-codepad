@@ -999,6 +999,87 @@ open class HybridCodeEditorViewSpec_cxx {
       }()
     }
   }
+  
+  public final var completions: bridge.std__optional_NativeCompletionOptions_ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_NativeCompletionOptions_ in
+        if let __unwrappedValue = self.__implementation.completions {
+          return bridge.create_std__optional_NativeCompletionOptions_(__unwrappedValue)
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.completions = newValue.value
+    }
+  }
+  
+  public final var onCompletionRequest: bridge.std__optional_std__function_void_const_NativeCompletionRequest_____r______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_const_NativeCompletionRequest_____r______ in
+        if let __unwrappedValue = self.__implementation.onCompletionRequest {
+          return bridge.create_std__optional_std__function_void_const_NativeCompletionRequest_____r______({ () -> bridge.Func_void_NativeCompletionRequest in
+            let __closureWrapper = Func_void_NativeCompletionRequest(__unwrappedValue)
+            return bridge.create_Func_void_NativeCompletionRequest(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onCompletionRequest = { () -> ((_ r: NativeCompletionRequest) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_const_NativeCompletionRequest_____r______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_const_NativeCompletionRequest_____r______(newValue)
+          return { () -> (NativeCompletionRequest) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_NativeCompletionRequest(__unwrapped)
+            return { (__r: NativeCompletionRequest) -> Void in
+              __wrappedFunction.call(__r)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
+  
+  public final var onCompletionsChange: bridge.std__optional_std__function_void_const_NativeCompletions_____e______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_const_NativeCompletions_____e______ in
+        if let __unwrappedValue = self.__implementation.onCompletionsChange {
+          return bridge.create_std__optional_std__function_void_const_NativeCompletions_____e______({ () -> bridge.Func_void_NativeCompletions in
+            let __closureWrapper = Func_void_NativeCompletions(__unwrappedValue)
+            return bridge.create_Func_void_NativeCompletions(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onCompletionsChange = { () -> ((_ e: NativeCompletions) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_const_NativeCompletions_____e______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_const_NativeCompletions_____e______(newValue)
+          return { () -> (NativeCompletions) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_NativeCompletions(__unwrapped)
+            return { (__e: NativeCompletions) -> Void in
+              __wrappedFunction.call(__e)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
 
   // Methods
   @inline(__always)
@@ -1684,6 +1765,93 @@ open class HybridCodeEditorViewSpec_cxx {
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()
       return bridge.create_Result_std__shared_ptr_Promise_void___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func answerCompletions(id: Double, items: ArrayBuffer, text: std.string, incomplete: Bool) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.answerCompletions(id: id, items: items, text: String(text), incomplete: incomplete)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func showCompletions() -> bridge.Result_std__shared_ptr_Promise_void___ {
+    do {
+      let __result = try self.__implementation.showCompletions()
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_void__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_void__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_void__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve() })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func hideCompletions() -> bridge.Result_std__shared_ptr_Promise_void___ {
+    do {
+      let __result = try self.__implementation.hideCompletions()
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_void__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_void__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_void__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve() })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func selectCompletion(index: Double) -> bridge.Result_std__shared_ptr_Promise_void___ {
+    do {
+      let __result = try self.__implementation.selectCompletion(index: index)
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_void__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_void__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_void__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve() })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_void___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func acceptCompletion(index: Double) -> bridge.Result_std__shared_ptr_Promise_bool___ {
+    do {
+      let __result = try self.__implementation.acceptCompletion(index: index)
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_bool__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_bool__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_bool__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve(__result) })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__exceptionPtr)
     }
   }
   

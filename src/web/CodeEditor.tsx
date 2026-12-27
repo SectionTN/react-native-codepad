@@ -11,6 +11,14 @@ import {
   useState,
 } from 'react';
 import { type HostInstance, TextInput, View } from 'react-native';
+import {
+  CompletionRequests,
+  completionOptions,
+  completionsEvent,
+  isRow,
+  listenerOf,
+  providerOf,
+} from '../completions';
 import { githubLight } from '../themes/githubLight';
 import type { CodeEditorProps, CodeEditorRef, ContentInsets } from '../types';
 import { EditorView, type ViewOptions } from './EditorView';
@@ -54,6 +62,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     decorations,
     decorationsRevision,
     onGapLayout,
+    completions,
+    onCompletionsChange,
     ...viewProps
   },
   ref,
@@ -74,6 +84,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     onFocus,
     onBlur,
     onGapLayout,
+    onCompletionsChange,
+    provider: providerOf(completions),
   });
   // Written on commit before any layout effect runs, so a render React drops never calls its handlers.
   useInsertionEffect(() => {
@@ -87,9 +99,30 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       onFocus,
       onBlur,
       onGapLayout,
+      onCompletionsChange,
+      provider: providerOf(completions),
     };
   });
   const initial = useRef(initialValue);
+
+  // The view reads the rows of the list only for a listener.
+  const listens = listenerOf(onCompletionsChange) !== undefined;
+  const { enabled, builtIn, provider, triggerCharacters, minLength } = completionOptions(
+    completions,
+    listens,
+  );
+  const completionConfig = useMemo(
+    () => ({ enabled, builtIn, provider, triggerCharacters, minLength }),
+    [enabled, builtIn, provider, triggerCharacters, minLength],
+  );
+  const requests = useMemo(
+    () =>
+      new CompletionRequests(
+        () => handlers.current.provider,
+        (id, answer) => viewRef.current?.answerCompletions(id, answer),
+      ),
+    [],
+  );
 
   // The callbacks read the latest handlers and the view through refs, so the object only follows the props.
   const options = useMemo<Partial<ViewOptions>>(
@@ -139,6 +172,11 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       },
       onSelection: (anchor, head, revision) =>
         handlers.current.onSelectionChange?.({ anchor, head, revision }),
+      completions: completionConfig,
+      onCompletionRequest: (request) => requests.ask(request),
+      onCompletions: listens
+        ? (list) => handlers.current.onCompletionsChange?.(completionsEvent(list, requests))
+        : undefined,
     }),
     [
       theme,
@@ -162,6 +200,9 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       autoFocus,
       avoidKeyboard,
       keyboardOffset,
+      completionConfig,
+      requests,
+      listens,
     ],
   );
   const latest = useRef({ options, language, decorations, decorationsRevision });
@@ -217,10 +258,11 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       gone.current = true;
       viewRef.current = null;
       created?.destroy();
+      requests.close();
       // A StrictMode remount runs the effect again before this fires and keeps the waiting writes.
       setTimeout(() => gone.current && drop(), 0);
     };
-  }, [sendDecorations]);
+  }, [sendDecorations, requests]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: sendDecorations reads the props through latest.
   useEffect(() => {
@@ -316,6 +358,16 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       typeText: (text) => run((v) => v.typeText(text)),
       deleteBackward: () => run((v) => v.deleteBackward()),
       deleteForward: () => run((v) => v.deleteForward()),
+      showCompletions: () => run((v) => v.showCompletions()),
+      hideCompletions: () => run((v) => v.hideCompletions()),
+      selectCompletion: (index) =>
+        run((v) => {
+          if (isRow(index) || index === -1) v.selectCompletion(index);
+        }),
+      acceptCompletion: (index) =>
+        index === undefined || isRow(index)
+          ? ask((v) => Promise.resolve(v.acceptCompletion(index ?? -1)), false)
+          : Promise.resolve(false),
     };
   }, []);
 

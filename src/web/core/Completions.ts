@@ -1,3 +1,5 @@
+import { COMPLETION_KINDS } from '../../completions';
+import type { CompletionKind } from '../../types';
 import type { Span } from '../input/units';
 import type { EditorCore, Position } from './EditorCore';
 import { type CoreModule, clampInt, type Heap, heapOf } from './module';
@@ -47,19 +49,6 @@ export type CompletionKey = 'up' | 'down' | 'pageUp' | 'pageDown' | 'tab' | 'ent
 // pass: the key does what it does without a list. accept: end the keyboard's word, then accept.
 export type CompletionKeyResult = 'pass' | 'handled' | 'accept';
 export type CompletionSource = 'provider' | 'name' | 'word';
-export type CompletionKind =
-  | 'function'
-  | 'method'
-  | 'variable'
-  | 'constant'
-  | 'property'
-  | 'class'
-  | 'type'
-  | 'module'
-  | 'keyword'
-  | 'snippet'
-  | 'text';
-
 export type CompletionRow = {
   id: number;
   source: CompletionSource;
@@ -74,6 +63,7 @@ export type CompletionRow = {
 
 export type CompletionRequest = {
   id: number;
+  // The part of the word in front of the caret, while range is the whole word.
   word: string;
   range: Span;
   position: Position;
@@ -87,19 +77,6 @@ export type CompletionRequest = {
 const KEYS: CompletionKey[] = ['up', 'down', 'pageUp', 'pageDown', 'tab', 'enter', 'escape'];
 const KEY_RESULTS: CompletionKeyResult[] = ['pass', 'handled', 'accept'];
 const SOURCES: CompletionSource[] = ['provider', 'name', 'word'];
-const KINDS: CompletionKind[] = [
-  'function',
-  'method',
-  'variable',
-  'constant',
-  'property',
-  'class',
-  'type',
-  'module',
-  'keyword',
-  'snippet',
-  'text',
-];
 const INSIDE: CompletionRequest['inside'][] = ['code', 'string', 'comment', 'text'];
 const REASONS: CompletionRequest['reason'][] = ['typing', 'character', 'manual'];
 
@@ -193,7 +170,7 @@ export class Completions {
       rows.push({
         id: ints[at] as number,
         source: SOURCES[ints[at + 1] as number] as CompletionSource,
-        kind: KINDS[ints[at + 2] as number] as CompletionKind,
+        kind: COMPLETION_KINDS[ints[at + 2] as number] as CompletionKind,
         index: ints[at + 3] as number,
         label: take(ints[at + 4] as number),
         detail: take(ints[at + 5] as number),
@@ -211,12 +188,14 @@ export class Completions {
     if (wanted === 0) return null;
     const raw = this.heap.readInts(out, REQUEST_INTS);
     const range = { start: raw[0] as number, end: raw[1] as number };
+    const position = { line: raw[2] as number, column: raw[3] as number };
+    const caret = this.core.positionToOffset(position.line, position.column);
     const language = raw[7] as number;
     return {
       id,
-      word: this.core.text(range.start, range.end),
+      word: this.core.text(range.start, caret),
       range,
-      position: { line: raw[2] as number, column: raw[3] as number },
+      position,
       inside: INSIDE[raw[4] as number] as CompletionRequest['inside'],
       reason: REASONS[raw[5] as number] as CompletionRequest['reason'],
       revision: raw[6] as number,
@@ -225,7 +204,7 @@ export class Completions {
   }
 
   // As cp_completion_answer takes them. False when nobody waits for id, they are malformed or the editor is closed.
-  answer(id: number, items: number[], text: string, incomplete: boolean): boolean {
+  answer(id: number, items: ArrayLike<number>, text: string, incomplete: boolean): boolean {
     if (!this.core.isOpen) return false;
     const ptr = this.heap.ints32(items.length);
     const units = this.heap.units(text);

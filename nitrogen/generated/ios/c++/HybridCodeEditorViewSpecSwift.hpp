@@ -40,6 +40,20 @@ namespace margelo::nitro::codepad { enum class NativeUnderlineStyle; }
 namespace margelo::nitro::codepad { struct NativeGap; }
 // Forward declaration of `NativeRect` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeRect; }
+// Forward declaration of `NativeCompletionOptions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionRequest` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
+// Forward declaration of `NativeCompletionInside` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
+// Forward declaration of `NativeCompletionReason` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionReason; }
+// Forward declaration of `NativeCompletions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletions; }
+// Forward declaration of `NativeCompletionRow` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRow; }
+// Forward declaration of `NativeCompletionKind` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeVisibleLines` to properly resolve imports.
@@ -52,6 +66,8 @@ namespace margelo::nitro::codepad { struct NativeSearchQuery; }
 namespace margelo::nitro::codepad { struct NativeSearchHit; }
 // Forward declaration of `NativeCaretDirection` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
+// Forward declaration of `ArrayBufferHolder` to properly resolve imports.
+namespace NitroModules { class ArrayBufferHolder; }
 
 #include <string>
 #include <optional>
@@ -72,6 +88,13 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeUnderlineStyle.hpp"
 #include "NativeGap.hpp"
 #include "NativeRect.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "NativeCompletionInside.hpp"
+#include "NativeCompletionReason.hpp"
+#include "NativeCompletions.hpp"
+#include "NativeCompletionRow.hpp"
+#include "NativeCompletionKind.hpp"
 #include "NativePosition.hpp"
 #include "NativeVisibleLines.hpp"
 #include <NitroModules/Promise.hpp>
@@ -79,6 +102,8 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeSearchQuery.hpp"
 #include "NativeSearchHit.hpp"
 #include "NativeCaretDirection.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/ArrayBufferHolder.hpp>
 
 #include "Codepad-Swift-Cxx-Umbrella.hpp"
 
@@ -363,6 +388,27 @@ namespace margelo::nitro::codepad {
     }
     inline void setOnGapLayout(const std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>& onGapLayout) noexcept override {
       _swiftPart.setOnGapLayout(onGapLayout);
+    }
+    inline std::optional<NativeCompletionOptions> getCompletions() noexcept override {
+      auto __result = _swiftPart.getCompletions();
+      return __result;
+    }
+    inline void setCompletions(const std::optional<NativeCompletionOptions>& completions) noexcept override {
+      _swiftPart.setCompletions(completions);
+    }
+    inline std::optional<std::function<void(const NativeCompletionRequest& /* r */)>> getOnCompletionRequest() noexcept override {
+      auto __result = _swiftPart.getOnCompletionRequest();
+      return __result;
+    }
+    inline void setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) noexcept override {
+      _swiftPart.setOnCompletionRequest(onCompletionRequest);
+    }
+    inline std::optional<std::function<void(const NativeCompletions& /* e */)>> getOnCompletionsChange() noexcept override {
+      auto __result = _swiftPart.getOnCompletionsChange();
+      return __result;
+    }
+    inline void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) noexcept override {
+      _swiftPart.setOnCompletionsChange(onCompletionsChange);
     }
 
   public:
@@ -689,6 +735,44 @@ namespace margelo::nitro::codepad {
     }
     inline std::shared_ptr<Promise<void>> deleteForward() override {
       auto __result = _swiftPart.deleteForward();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline void answerCompletions(double id, const std::shared_ptr<ArrayBuffer>& items, const std::string& text, bool incomplete) override {
+      auto __result = _swiftPart.answerCompletions(std::forward<decltype(id)>(id), ArrayBufferHolder(items), text, std::forward<decltype(incomplete)>(incomplete));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline std::shared_ptr<Promise<void>> showCompletions() override {
+      auto __result = _swiftPart.showCompletions();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<void>> hideCompletions() override {
+      auto __result = _swiftPart.hideCompletions();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<void>> selectCompletion(double index) override {
+      auto __result = _swiftPart.selectCompletion(std::forward<decltype(index)>(index));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<bool>> acceptCompletion(double index) override {
+      auto __result = _swiftPart.acceptCompletion(std::forward<decltype(index)>(index));
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

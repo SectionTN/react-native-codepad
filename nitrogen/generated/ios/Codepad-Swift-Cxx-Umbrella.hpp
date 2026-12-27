@@ -18,6 +18,20 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 namespace margelo::nitro::codepad { struct NativeChangeEvent; }
 // Forward declaration of `NativeChangeOrigin` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeChangeOrigin; }
+// Forward declaration of `NativeCompletionInside` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
+// Forward declaration of `NativeCompletionKind` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeCompletionOptions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionReason` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionReason; }
+// Forward declaration of `NativeCompletionRequest` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
+// Forward declaration of `NativeCompletionRow` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRow; }
+// Forward declaration of `NativeCompletions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletions; }
 // Forward declaration of `NativeContentSize` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeContentSize; }
 // Forward declaration of `NativeDecorationKind` to properly resolve imports.
@@ -59,6 +73,13 @@ namespace margelo::nitro::codepad { struct NativeVisibleLines; }
 #include "NativeCaretDirection.hpp"
 #include "NativeChangeEvent.hpp"
 #include "NativeChangeOrigin.hpp"
+#include "NativeCompletionInside.hpp"
+#include "NativeCompletionKind.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "NativeCompletionReason.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "NativeCompletionRow.hpp"
+#include "NativeCompletions.hpp"
 #include "NativeContentSize.hpp"
 #include "NativeDecoration.hpp"
 #include "NativeDecorationKind.hpp"
@@ -76,6 +97,7 @@ namespace margelo::nitro::codepad { struct NativeVisibleLines; }
 #include "NativeTokenStyle.hpp"
 #include "NativeUnderlineStyle.hpp"
 #include "NativeVisibleLines.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>
 #include <exception>

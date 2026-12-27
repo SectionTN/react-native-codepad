@@ -82,6 +82,12 @@ namespace margelo::nitro::codepad {
       prototype.registerHybridSetter("decorationsRevision", &HybridCodeEditorViewSpec::setDecorationsRevision);
       prototype.registerHybridGetter("onGapLayout", &HybridCodeEditorViewSpec::getOnGapLayout);
       prototype.registerHybridSetter("onGapLayout", &HybridCodeEditorViewSpec::setOnGapLayout);
+      prototype.registerHybridGetter("completions", &HybridCodeEditorViewSpec::getCompletions);
+      prototype.registerHybridSetter("completions", &HybridCodeEditorViewSpec::setCompletions);
+      prototype.registerHybridGetter("onCompletionRequest", &HybridCodeEditorViewSpec::getOnCompletionRequest);
+      prototype.registerHybridSetter("onCompletionRequest", &HybridCodeEditorViewSpec::setOnCompletionRequest);
+      prototype.registerHybridGetter("onCompletionsChange", &HybridCodeEditorViewSpec::getOnCompletionsChange);
+      prototype.registerHybridSetter("onCompletionsChange", &HybridCodeEditorViewSpec::setOnCompletionsChange);
       prototype.registerHybridMethod("getText", &HybridCodeEditorViewSpec::getText);
       prototype.registerHybridMethod("getLength", &HybridCodeEditorViewSpec::getLength);
       prototype.registerHybridMethod("getLineCount", &HybridCodeEditorViewSpec::getLineCount);
@@ -123,6 +129,11 @@ namespace margelo::nitro::codepad {
       prototype.registerHybridMethod("typeText", &HybridCodeEditorViewSpec::typeText);
       prototype.registerHybridMethod("deleteBackward", &HybridCodeEditorViewSpec::deleteBackward);
       prototype.registerHybridMethod("deleteForward", &HybridCodeEditorViewSpec::deleteForward);
+      prototype.registerHybridMethod("answerCompletions", &HybridCodeEditorViewSpec::answerCompletions);
+      prototype.registerHybridMethod("showCompletions", &HybridCodeEditorViewSpec::showCompletions);
+      prototype.registerHybridMethod("hideCompletions", &HybridCodeEditorViewSpec::hideCompletions);
+      prototype.registerHybridMethod("selectCompletion", &HybridCodeEditorViewSpec::selectCompletion);
+      prototype.registerHybridMethod("acceptCompletion", &HybridCodeEditorViewSpec::acceptCompletion);
     });
   }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { type KeyLike, keyCommand } from '../input/keys';
+import { completionKey, type KeyLike, keyCommand } from '../input/keys';
 
 const key = (name: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   key: name,
@@ -105,4 +105,35 @@ test('a shortcut on a layout that prints ASCII there keeps that key, not the phy
 
 test('a shortcut on a layout without Latin letters falls back to the physical key', () => {
   expect(keyCommand(key('я', { ctrlKey: true, code: 'KeyZ' }), false)).toEqual({ kind: 'undo' });
+});
+
+test('the suggestion list takes plain keys only, so a shortcut keeps its meaning', () => {
+  const names = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Tab', 'Enter', 'Escape', 'a'];
+  expect(names.map((name) => completionKey(key(name)))).toEqual([
+    'up',
+    'down',
+    'pageUp',
+    'pageDown',
+    'tab',
+    'enter',
+    'escape',
+    null,
+  ]);
+  for (const held of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey'] as const)
+    expect(completionKey(key('Enter', { [held]: true }))).toBeNull();
+});
+
+test('the suggestion list leaves the keys of a composition to the keyboard', () => {
+  expect(completionKey(key('Enter', { isComposing: true }))).toBeNull();
+  expect(completionKey(key('Enter', { keyCode: 229 }))).toBeNull();
+});
+
+test('Ctrl+Space asks for suggestions everywhere, Alt+Escape on a Mac', () => {
+  const suggest = { kind: 'suggest' };
+  const space = key(' ', { ctrlKey: true });
+  expect([keyCommand(space, true), keyCommand(space, false)]).toEqual([suggest, suggest]);
+  const altEscape = key('Escape', { altKey: true });
+  expect([keyCommand(altEscape, true), keyCommand(altEscape, false)]).toEqual([suggest, null]);
+  expect(keyCommand(key(' ', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+  expect(keyCommand(key(' '), true)).toBeNull();
 });

@@ -130,6 +130,96 @@ export interface SearchHit {
   total: number;
 }
 
+export type CompletionKind =
+  | 'function'
+  | 'method'
+  | 'variable'
+  | 'constant'
+  | 'property'
+  | 'class'
+  | 'type'
+  | 'module'
+  | 'keyword'
+  | 'snippet'
+  | 'text';
+
+/** One suggestion. Ranges are offsets in the text of the request, and follow the edits made since. */
+export interface Completion {
+  label: string;
+  /** What accepting puts in place of the word, the label by default. */
+  insertText?: string;
+  /** text by default. */
+  kind?: CompletionKind;
+  /** A short note next to the label, such as the module it comes from. */
+  detail?: string;
+  /** What the typed letters are compared with, the label by default. */
+  filterText?: string;
+  /** Orders items that match equally well, the label by default. */
+  sortText?: string;
+  /** Replaced when accepted, the typed word by default. Has to hold the caret of the request. */
+  range?: Range;
+  /** Other edits made in the same undo step, such as an import. */
+  extraEdits?: { range: Range; text: string }[];
+}
+
+export interface CompletionRequest {
+  /** The letters of the word in front of the caret, empty right after a trigger character. */
+  word: string;
+  /** The whole word, letters behind the caret included. Accepting an item replaces it. */
+  range: Range;
+  position: Position;
+  /** The caret's line up to the caret. */
+  textBefore: string;
+  /** The language at the caret: css inside a style tag of an html file. Empty without one. */
+  language: string;
+  /** text is what stands between two tags or in a paragraph. */
+  inside: 'code' | 'string' | 'comment' | 'text';
+  reason: 'typing' | 'character' | 'manual';
+  revision: number;
+  /** Aborted when the answer is no longer needed. */
+  signal: AbortSignal;
+}
+
+/** incomplete: ask again at the next letter instead of filtering these items. */
+export type CompletionAnswer =
+  | Completion[]
+  | { items: Completion[]; incomplete?: boolean }
+  | null
+  | undefined;
+
+export type CompletionProvider = (
+  request: CompletionRequest,
+) => CompletionAnswer | Promise<CompletionAnswer>;
+
+export interface CompletionOptions {
+  /** Your own suggestions, on top of the built-in ones. */
+  provider?: CompletionProvider;
+  /** Names in the file and the language's words. True by default. */
+  builtIn?: boolean;
+  /** Single characters that ask the provider right away, such as '.'. None by default. */
+  triggerCharacters?: string[];
+  /** Letters typed before the list opens, 2 by default. */
+  minLength?: number;
+  /** none: the editor draws no list, your app draws it from onCompletionsChange. */
+  display?: 'none';
+}
+
+/** The open list. */
+export interface CompletionsEvent {
+  /** The first 100 suggestions. An item of the provider is the object it returned. */
+  items: Completion[];
+  /** How many there are. */
+  total: number;
+  /** The highlighted item, -1 for none. */
+  selected: number;
+  /** The word that accepting replaces. */
+  range: Range;
+  /** Where that word starts, in the same coordinates as getCursorRect. Sent again when only this moved. */
+  rect: Rect;
+  /** True while the provider still works. */
+  loading: boolean;
+}
+
 export interface CodeEditorProps extends ViewProps {
   initialValue?: string;
   language?: string;
@@ -177,6 +267,10 @@ export interface CodeEditorProps extends ViewProps {
   decorationsRevision?: number;
   /** Fires after a draw in which a gap appeared, moved or went away, scrolling included. */
   onGapLayout?: (e: GapLayoutEvent) => void;
+  /** Suggestions for the word being typed: true for the built-in ones, or options with a provider. Off by default, and without onCompletionsChange. */
+  completions?: boolean | CompletionOptions;
+  /** The list each time it changes, at most once per frame, and null once it closes. */
+  onCompletionsChange?: (e: CompletionsEvent | null) => void;
 }
 
 export interface CodeEditorRef {
@@ -232,4 +326,12 @@ export interface CodeEditorRef {
   deleteBackward(): Promise<void>;
   /** Delete; a no-op when readOnly. */
   deleteForward(): Promise<void>;
+  /** Scrolls to the caret and opens the list there, on an empty word too. Needs the completions prop. */
+  showCompletions(): Promise<void>;
+  /** Closes the list until the next word. */
+  hideCompletions(): Promise<void>;
+  /** Highlights an item of the last onCompletionsChange, -1 for none. */
+  selectCompletion(index: number): Promise<void>;
+  /** Puts an item of the last onCompletionsChange in, the highlighted one without an index. False when the list is closed. */
+  acceptCompletion(index?: number): Promise<boolean>;
 }

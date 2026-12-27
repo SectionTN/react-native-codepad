@@ -1,10 +1,27 @@
-import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import type { HostInstance } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
+import {
+  CompletionRequests,
+  completionOptions,
+  completionsEvent,
+  isRow,
+  listenerOf,
+  providerOf,
+} from './completions';
 import type {
   CodeEditorViewMethods,
   CodeEditorViewProps,
   NativeChangeEvent,
+  NativeCompletionRequest,
+  NativeCompletions,
   NativeContentSize,
   NativeDecoration,
   NativeGap,
@@ -20,6 +37,7 @@ import { githubLight } from './themes/githubLight';
 import type {
   CodeEditorProps,
   CodeEditorRef,
+  CompletionProvider,
   ContentInsets,
   Decoration,
   SearchHit,
@@ -121,6 +139,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     decorations,
     decorationsRevision = -1,
     onGapLayout,
+    completions,
+    onCompletionsChange,
     ...viewProps
   },
   ref,
@@ -221,6 +241,54 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     [],
   );
 
+  const listener = listenerOf(onCompletionsChange);
+  const { enabled, builtIn, provider, triggerCharacters, minLength } = completionOptions(
+    completions,
+    listener !== undefined,
+  );
+  const nativeCompletions = useMemo(
+    () => ({ enabled, builtIn, provider, triggerCharacters, minLength }),
+    [enabled, builtIn, provider, triggerCharacters, minLength],
+  );
+  const providerRef = useRef<CompletionProvider | undefined>(undefined);
+  providerRef.current = providerOf(completions);
+  const requests = useMemo(
+    () =>
+      new CompletionRequests(
+        () => providerRef.current,
+        (id, { items, text, incomplete }) =>
+          native.current?.answerCompletions(id, items.buffer as ArrayBuffer, text, incomplete),
+      ),
+    [],
+  );
+  const onCompletionRequestCallback = useMemo(
+    () => callback((request: NativeCompletionRequest) => requests.ask(request)),
+    [requests],
+  );
+  const onCompletionsChangeRef = useRef(listener);
+  onCompletionsChangeRef.current = listener;
+  // Native reads the rows only for a listener. Once wired it stays, like onChangeText.
+  const completionsListened = useRef(false);
+  if (listener) completionsListened.current = true;
+  const listOpen = useRef(false);
+  const onCompletionsChangeCallback = useMemo(
+    () =>
+      callback((list: NativeCompletions) => {
+        listOpen.current = list.open;
+        onCompletionsChangeRef.current?.(completionsEvent(list, requests));
+      }),
+    [requests],
+  );
+  useEffect(
+    () => () => {
+      requests.close();
+      // The native view is gone, so the app would keep the list it draws next to the editor.
+      if (listOpen.current) onCompletionsChangeRef.current?.(null);
+      listOpen.current = false;
+    },
+    [requests],
+  );
+
   // Until the native view reports in, reads see an empty document, so calling the ref before onReady is safe.
   useImperativeHandle(ref, () => ({
     getText: () => native.current?.getText() ?? '',
@@ -280,6 +348,15 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     typeText: (text) => native.current?.typeText(text) ?? Promise.resolve(),
     deleteBackward: () => native.current?.deleteBackward() ?? Promise.resolve(),
     deleteForward: () => native.current?.deleteForward() ?? Promise.resolve(),
+    showCompletions: () => native.current?.showCompletions() ?? Promise.resolve(),
+    hideCompletions: () => native.current?.hideCompletions() ?? Promise.resolve(),
+    selectCompletion: async (index) => {
+      if (isRow(index) || index === -1) await native.current?.selectCompletion(index);
+    },
+    acceptCompletion: async (index) => {
+      if (index !== undefined && !isRow(index)) return false;
+      return (await native.current?.acceptCompletion(index ?? -1)) ?? false;
+    },
   }));
 
   return (
@@ -320,6 +397,9 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       // A removed prop clears for the current text, since a revision older than the edit log is ignored.
       decorationsRevision={decorations ? decorationsRevision : -1}
       onGapLayout={gapsListened.current ? onGapLayoutCallback : undefined}
+      completions={nativeCompletions}
+      onCompletionRequest={onCompletionRequestCallback}
+      onCompletionsChange={completionsListened.current ? onCompletionsChangeCallback : undefined}
       hybridRef={hybridRef}
       ref={host}
     />

@@ -16,6 +16,20 @@ namespace margelo::nitro::codepad { class HybridCodepadSpec; }
 namespace margelo::nitro::codepad { struct NativeChangeEvent; }
 // Forward declaration of `NativeChangeOrigin` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeChangeOrigin; }
+// Forward declaration of `NativeCompletionInside` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionInside; }
+// Forward declaration of `NativeCompletionKind` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeCompletionOptions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
+// Forward declaration of `NativeCompletionReason` to properly resolve imports.
+namespace margelo::nitro::codepad { enum class NativeCompletionReason; }
+// Forward declaration of `NativeCompletionRequest` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
+// Forward declaration of `NativeCompletionRow` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletionRow; }
+// Forward declaration of `NativeCompletions` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeCompletions; }
 // Forward declaration of `NativeContentSize` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeContentSize; }
 // Forward declaration of `NativeDecorationKind` to properly resolve imports.
@@ -60,6 +74,13 @@ namespace Codepad { class HybridCodepadSpec_cxx; }
 #include "HybridCodepadSpec.hpp"
 #include "NativeChangeEvent.hpp"
 #include "NativeChangeOrigin.hpp"
+#include "NativeCompletionInside.hpp"
+#include "NativeCompletionKind.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "NativeCompletionReason.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "NativeCompletionRow.hpp"
+#include "NativeCompletions.hpp"
 #include "NativeContentSize.hpp"
 #include "NativeDecoration.hpp"
 #include "NativeDecorationKind.hpp"
@@ -504,6 +525,106 @@ namespace margelo::nitro::codepad::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::optional<NativeCompletionOptions>
+  /**
+   * Specialized version of `std::optional<NativeCompletionOptions>`.
+   */
+  using std__optional_NativeCompletionOptions_ = std::optional<NativeCompletionOptions>;
+  inline std::optional<NativeCompletionOptions> create_std__optional_NativeCompletionOptions_(const NativeCompletionOptions& value) noexcept {
+    return std::optional<NativeCompletionOptions>(value);
+  }
+  inline bool has_value_std__optional_NativeCompletionOptions_(const std::optional<NativeCompletionOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline NativeCompletionOptions get_std__optional_NativeCompletionOptions_(const std::optional<NativeCompletionOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const NativeCompletionRequest& /* r */)>
+  /**
+   * Specialized version of `std::function<void(const NativeCompletionRequest&)>`.
+   */
+  using Func_void_NativeCompletionRequest = std::function<void(const NativeCompletionRequest& /* r */)>;
+  /**
+   * Wrapper class for a `std::function<void(const NativeCompletionRequest& / * r * /)>`, this can be used from Swift.
+   */
+  class Func_void_NativeCompletionRequest_Wrapper final {
+  public:
+    explicit Func_void_NativeCompletionRequest_Wrapper(std::function<void(const NativeCompletionRequest& /* r */)>&& func): _function(std::make_unique<std::function<void(const NativeCompletionRequest& /* r */)>>(std::move(func))) {}
+    inline void call(NativeCompletionRequest r) const noexcept {
+      _function->operator()(r);
+    }
+  private:
+    std::unique_ptr<std::function<void(const NativeCompletionRequest& /* r */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_NativeCompletionRequest create_Func_void_NativeCompletionRequest(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NativeCompletionRequest_Wrapper wrap_Func_void_NativeCompletionRequest(Func_void_NativeCompletionRequest value) noexcept {
+    return Func_void_NativeCompletionRequest_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(const NativeCompletionRequest& / * r * /)>>`.
+   */
+  using std__optional_std__function_void_const_NativeCompletionRequest_____r______ = std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>;
+  inline std::optional<std::function<void(const NativeCompletionRequest& /* r */)>> create_std__optional_std__function_void_const_NativeCompletionRequest_____r______(const std::function<void(const NativeCompletionRequest& /* r */)>& value) noexcept {
+    return std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_const_NativeCompletionRequest_____r______(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(const NativeCompletionRequest& /* r */)> get_std__optional_std__function_void_const_NativeCompletionRequest_____r______(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::vector<NativeCompletionRow>
+  /**
+   * Specialized version of `std::vector<NativeCompletionRow>`.
+   */
+  using std__vector_NativeCompletionRow_ = std::vector<NativeCompletionRow>;
+  inline std::vector<NativeCompletionRow> create_std__vector_NativeCompletionRow_(size_t size) noexcept {
+    std::vector<NativeCompletionRow> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::function<void(const NativeCompletions& /* e */)>
+  /**
+   * Specialized version of `std::function<void(const NativeCompletions&)>`.
+   */
+  using Func_void_NativeCompletions = std::function<void(const NativeCompletions& /* e */)>;
+  /**
+   * Wrapper class for a `std::function<void(const NativeCompletions& / * e * /)>`, this can be used from Swift.
+   */
+  class Func_void_NativeCompletions_Wrapper final {
+  public:
+    explicit Func_void_NativeCompletions_Wrapper(std::function<void(const NativeCompletions& /* e */)>&& func): _function(std::make_unique<std::function<void(const NativeCompletions& /* e */)>>(std::move(func))) {}
+    inline void call(NativeCompletions e) const noexcept {
+      _function->operator()(e);
+    }
+  private:
+    std::unique_ptr<std::function<void(const NativeCompletions& /* e */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_NativeCompletions create_Func_void_NativeCompletions(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NativeCompletions_Wrapper wrap_Func_void_NativeCompletions(Func_void_NativeCompletions value) noexcept {
+    return Func_void_NativeCompletions_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(const NativeCompletions& /* e */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(const NativeCompletions& / * e * /)>>`.
+   */
+  using std__optional_std__function_void_const_NativeCompletions_____e______ = std::optional<std::function<void(const NativeCompletions& /* e */)>>;
+  inline std::optional<std::function<void(const NativeCompletions& /* e */)>> create_std__optional_std__function_void_const_NativeCompletions_____e______(const std::function<void(const NativeCompletions& /* e */)>& value) noexcept {
+    return std::optional<std::function<void(const NativeCompletions& /* e */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_const_NativeCompletions_____e______(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(const NativeCompletions& /* e */)> get_std__optional_std__function_void_const_NativeCompletions_____e______(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::optional<NativeRect>
   /**
    * Specialized version of `std::optional<NativeRect>`.
@@ -807,6 +928,15 @@ namespace margelo::nitro::codepad::bridge::swift {
   }
   inline Result_std__shared_ptr_Promise_double___ create_Result_std__shared_ptr_Promise_double___(const std::exception_ptr& error) noexcept {
     return Result<std::shared_ptr<Promise<double>>>::withError(error);
+  }
+  
+  // pragma MARK: Result<void>
+  using Result_void_ = Result<void>;
+  inline Result_void_ create_Result_void_() noexcept {
+    return Result<void>::withValue();
+  }
+  inline Result_void_ create_Result_void_(const std::exception_ptr& error) noexcept {
+    return Result<void>::withError(error);
   }
   
   // pragma MARK: std::vector<std::string>

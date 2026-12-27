@@ -23,6 +23,8 @@
 #include "JFunc_void_std__string.hpp"
 #include "JFunc_void_NativeContentSize.hpp"
 #include "JFunc_void_std__vector_NativeGap_.hpp"
+#include "JFunc_void_NativeCompletionRequest.hpp"
+#include "JFunc_void_NativeCompletions.hpp"
 #include "views/JHybridCodeEditorViewStateUpdater.hpp"
 #include "JHybridCodepadSpec.hpp"
 #include <NitroModules/DefaultConstructableObject.hpp>
@@ -65,6 +67,8 @@ void registerAllNatives() {
   margelo::nitro::codepad::JFunc_void_std__string_cxx::registerNatives();
   margelo::nitro::codepad::JFunc_void_NativeContentSize_cxx::registerNatives();
   margelo::nitro::codepad::JFunc_void_std__vector_NativeGap__cxx::registerNatives();
+  margelo::nitro::codepad::JFunc_void_NativeCompletionRequest_cxx::registerNatives();
+  margelo::nitro::codepad::JFunc_void_NativeCompletions_cxx::registerNatives();
   margelo::nitro::codepad::views::JHybridCodeEditorViewStateUpdater::registerNatives();
   margelo::nitro::codepad::JHybridCodepadSpec::CxxPart::registerNatives();
 

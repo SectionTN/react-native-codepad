@@ -37,3 +37,60 @@ The component wraps each callback once, so an inline arrow function is fine. The
 ## `onGapLayout`
 
 `(e: GapLayoutEvent) => void`. Called after a draw in which a gap appeared, moved or was removed, scrolling included, and once after the first array with gaps is applied. `gaps` lists every gap sorted by line, in the same coordinates as `getCursorRect()`. Place a note view from it, as the [decorations guide](/guides/decorations/#a-note-under-a-line) shows.
+
+## `onCompletionsChange`
+
+`(e: CompletionsEvent | null) => void`. Called when the list of suggestions opens, changes or moves, at most once per frame, and with `null` when it closes. It needs the `completions` prop, and the list opens only while this handler is set.
+
+The editor doesn't draw the list yet, so your app does. A later version draws it by default, so set `display` to `none` when your app draws its own. This example shows the list under the word:
+
+```tsx
+const editor = useRef<CodeEditorRef>(null);
+const [list, setList] = useState<CompletionsEvent | null>(null);
+
+return (
+  <View style={{ flex: 1 }}>
+    <CodeEditor
+      ref={editor}
+      style={{ flex: 1 }}
+      language="javascript"
+      completions={{ display: 'none' }}
+      onCompletionsChange={setList}
+    />
+    {list && (
+      <ScrollView
+        keyboardShouldPersistTaps="always"
+        style={{
+          position: 'absolute',
+          left: list.rect.x,
+          top: list.rect.y + list.rect.height,
+          width: 220,
+          maxHeight: 160,
+          backgroundColor: 'white',
+        }}
+      >
+        {list.items.map((item, index) => (
+          <Pressable
+            key={`${item.label} ${item.detail}`}
+            onPress={() => editor.current?.acceptCompletion(index)}
+            style={{ padding: 8, backgroundColor: index === list.selected ? '#dbeafe' : 'white' }}
+          >
+            <Text>{item.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    )}
+  </View>
+);
+```
+
+`rect` is where the word starts, in the editor's own coordinates, the same as `getCursorRect()`. The list in the example uses it as is because the editor fills their shared parent. The event comes again when the word moves on the screen, for example when the user scrolls. `items` is then the same array as before, so a memoized list doesn't render its rows again.
+
+`items` holds at most 100 suggestions, and `total` says how many there are. The keys move the highlight inside these 100. An item from your provider is the same object it returned, so you can keep your own fields on it.
+
+Set `keyboardShouldPersistTaps` on every `ScrollView` around your list. Without it, the first tap closes the keyboard and the list with it.
+
+`showCompletions()` and its keys open the list even when there is nothing to show yet:
+
+- While your provider works, `loading` is `true` and `items` can be empty, from the first frame. Wait about 300 ms before you show a loading row, so it doesn't flash when the answer is fast.
+- When nothing was found, `loading` is `false` and `items` is empty. Show "No suggestions" or a similar text. The next key closes the list, unless it shortens the word, as Backspace does. The editor then asks your provider again.

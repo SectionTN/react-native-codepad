@@ -302,6 +302,24 @@ using namespace margelo::nitro::codepad::views;
           : !newViewProps.onGapLayout.hasSameValue(oldViewProps->onGapLayout)) {
       swiftPart.setOnGapLayout(newViewProps.onGapLayout.get());
     }
+    // completions: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.completions.isProvided()
+          : !newViewProps.completions.hasSameValue(oldViewProps->completions)) {
+      swiftPart.setCompletions(newViewProps.completions.get());
+    }
+    // onCompletionRequest: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onCompletionRequest.isProvided()
+          : !newViewProps.onCompletionRequest.hasSameValue(oldViewProps->onCompletionRequest)) {
+      swiftPart.setOnCompletionRequest(newViewProps.onCompletionRequest.get());
+    }
+    // onCompletionsChange: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onCompletionsChange.isProvided()
+          : !newViewProps.onCompletionsChange.hasSameValue(oldViewProps->onCompletionsChange)) {
+      swiftPart.setOnCompletionsChange(newViewProps.onCompletionsChange.get());
+    }
 
     // Update hybridRef if it changed
     if (oldViewProps == nullptr

@@ -44,6 +44,9 @@ public protocol HybridCodeEditorViewSpec_protocol: HybridObject, HybridView {
   var decorations: [NativeDecoration]? { get set }
   var decorationsRevision: Double? { get set }
   var onGapLayout: ((_ gaps: [NativeGap]) -> Void)? { get set }
+  var completions: NativeCompletionOptions? { get set }
+  var onCompletionRequest: ((_ r: NativeCompletionRequest) -> Void)? { get set }
+  var onCompletionsChange: ((_ e: NativeCompletions) -> Void)? { get set }
 
   // Methods
   func getText() throws -> String
@@ -87,6 +90,11 @@ public protocol HybridCodeEditorViewSpec_protocol: HybridObject, HybridView {
   func typeText(text: String) throws -> Promise<Void>
   func deleteBackward() throws -> Promise<Void>
   func deleteForward() throws -> Promise<Void>
+  func answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Bool) throws -> Void
+  func showCompletions() throws -> Promise<Void>
+  func hideCompletions() throws -> Promise<Void>
+  func selectCompletion(index: Double) throws -> Promise<Void>
+  func acceptCompletion(index: Double) throws -> Promise<Bool>
 }
 
 public extension HybridCodeEditorViewSpec_protocol {

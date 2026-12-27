@@ -1,4 +1,10 @@
 /// <reference lib="dom" />
+import { completionOptions, type PackedAnswer } from '../completions';
+import type {
+  NativeCompletionOptions,
+  NativeCompletionRequest,
+  NativeCompletions,
+} from '../specs/CodeEditorView.nitro';
 import { githubLight } from '../themes/githubLight';
 import type {
   CaretDirection,
@@ -10,6 +16,7 @@ import type {
   Suggestions,
   Theme,
 } from '../types';
+import { CompletionController } from './CompletionController';
 import { chunksOf } from './chunks';
 import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
@@ -28,7 +35,7 @@ import { CaretMover, type LineGeometry } from './input/CaretMover';
 import type { HandleKind } from './input/GestureMachine';
 import { InputHost } from './input/InputHost';
 import { keyboardTopIn, overlapOf, visibleBottomIn, watchViewport } from './input/keyboardInset';
-import { keyCommand } from './input/keys';
+import { completionKey, keyCommand } from './input/keys';
 import { type Box, PointerHost } from './input/PointerHost';
 import { lineUnit } from './input/units';
 import { WebInputSession } from './input/WebInputSession';
@@ -68,6 +75,9 @@ export type ViewOptions = {
   onFocus?: (input: HTMLElement) => void;
   onBlur?: () => void;
   onGapLayout?: (gaps: GapRect[]) => void;
+  completions: NativeCompletionOptions;
+  onCompletionRequest?: (request: NativeCompletionRequest) => void;
+  onCompletions?: (list: NativeCompletions) => void;
 };
 
 export type GapRect = { line: number; rect: Rect };
@@ -95,6 +105,7 @@ export const DEFAULT_OPTIONS: ViewOptions = {
   autoFocus: false,
   avoidKeyboard: false,
   keyboardOffset: 0,
+  completions: completionOptions(undefined, false),
 };
 
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
@@ -226,6 +237,35 @@ export class EditorView {
     this.pageCheck = true;
     this.invalidate();
   };
+  private readonly completions: CompletionController;
+  private listListens = false;
+  // A press outside takes the focus before its click comes, so the list an app draws stays open until the press ends.
+  private pressed = false;
+  // Whether that press ended in a call on the editor, such as an accept or a letter from the app's own keys.
+  private pressUsed = false;
+  private readonly onPagePress = () => {
+    this.pressed = true;
+    this.pressUsed = false;
+  };
+  private readonly onPageRelease = () => {
+    // The click follows in the same task.
+    setTimeout(() => {
+      this.pressed = false;
+      if (!this.pressUsed) this.leaveList();
+    }, 0);
+  };
+  // The key the list took, until it comes up.
+  private listKeyDown: string | null = null;
+  private readonly onKeyUp = (e: Event) => {
+    this.completions.keyUp();
+    // The dialog of react-native-web closes when Escape comes up.
+    if ((e as KeyboardEvent).key === this.listKeyDown) e.stopPropagation();
+    this.listKeyDown = null;
+  };
+  // An edit whose listeners still run, which can edit again.
+  private applying = false;
+  // The scroll the last report saw while the list was open.
+  private listScroll = { x: 0, y: 0 };
   // A pointer drag writes the textarea once at its end, or before the next key when one comes first.
   private pointerSelecting = false;
   private textareaStale = false;
@@ -382,6 +422,19 @@ export class EditorView {
     this.selectionLayer.dataset.selection = '';
     this.activeLine.dataset.activeLine = '';
     this.session = new WebInputSession(this.core, (edit) => this.applyInput(edit));
+    this.completions = new CompletionController(this.core, {
+      composing: () => {
+        const range = this.session.composing;
+        return range && this.core.text(range.start, range.end);
+      },
+      request: (request) => this.safely(() => this.o.onCompletionRequest?.(request)),
+      changed: () => {
+        const listener = this.o.onCompletions;
+        return listener && ((list) => this.safely(() => listener(list)));
+      },
+      rectAt: (offset) => this.caretRect(offset),
+      wake: requestPump,
+    });
     this.input = new InputHost(this.root, this.session, {
       keyDown: (e) => this.keyDown(e),
       clipboard: (cut) => this.clipboard(cut),
@@ -399,10 +452,14 @@ export class EditorView {
           this.pageShort = false;
           this.pageRoomSeen = null;
         }
+        if (!focused && !this.pressed) this.leaveList();
         this.safely(() => (focused ? this.o.onFocus?.(this.input.textarea) : this.o.onBlur?.()));
         this.invalidate();
       },
-      changed: () => this.invalidate(),
+      changed: (typed) => {
+        this.completions.afterInput(typed);
+        this.invalidate();
+      },
       history: (undo) => {
         if (this.o.readOnly) return;
         this.perform(() => (undo ? this.core.undo() : this.core.redo()));
@@ -523,6 +580,11 @@ export class EditorView {
         autoCloseBrackets: this.o.autoCloseBrackets,
       };
     }
+    if (before.completions !== this.o.completions || before.readOnly !== this.o.readOnly) {
+      const enabled = this.o.completions.enabled && !this.o.readOnly;
+      this.completions.configure({ ...this.o.completions, enabled });
+      this.listenForList(enabled);
+    }
     if (looks) this.applyOptions(metrics);
     // A line height alone changes no width and no wrapped row. Bold or italic tokens can, in a font that is not monospace.
     if (sizes) this.relayout();
@@ -539,19 +601,33 @@ export class EditorView {
     this.missed.clear();
     this.refreshedFor.clear();
     this.core.setLanguage('');
+    this.completions.afterInput(false);
     this.invalidate();
     if (!id) return;
     ensureLanguage(this.m, id).then((ok) => {
       if (this.destroyed || this.language !== id || !ok) return;
       this.languageReady = this.core.setLanguage(id);
       this.urgent = this.languageReady;
+      this.completions.afterInput(false);
       this.invalidate();
     });
   }
 
-  // Runs an edit, then hands its changes and selection to the cache and the listeners.
-  apply(edit: () => void): void {
+  // Runs an edit, then hands its changes and selection to the cache and the listeners. typed: as from a keyboard.
+  apply(edit: () => void, typed = false): void {
     if (this.destroyed) return;
+    const nested = this.applying;
+    this.applying = true;
+    try {
+      this.applyNow(edit);
+    } finally {
+      this.applying = nested;
+    }
+    // Once per batch: the edit of a listener belongs to the one around it, and the keyboard's own reports back itself.
+    if (!nested && !this.inputting) this.completions.afterInput(typed, true);
+  }
+
+  private applyNow(edit: () => void): void {
     const outside = !this.inputting;
     // An edit from outside the keyboard ends a composition first, so it undoes on its own.
     if (outside) this.session.external();
@@ -904,9 +980,20 @@ export class EditorView {
     if (this.destroyed) return false;
     // A key during a drag acts on the selection the drag made, so the textarea takes it first.
     if (this.textareaStale) this.syncTextarea();
+    this.completions.keyDown(e);
+    if (this.completions.open && this.listKey(e)) {
+      // Escape closes the list and not the dialog around the editor.
+      e.stopPropagation();
+      this.listKeyDown = e.key;
+      return true;
+    }
     const command = keyCommand(e, MAC);
     if (!command) return false;
     switch (command.kind) {
+      case 'suggest':
+        if (!this.listListens) return false;
+        this.showCompletions();
+        return true;
       case 'move':
         this.perform(() => this.core.move(command.unit, command.forward, command.extend));
         return true;
@@ -928,11 +1015,68 @@ export class EditorView {
     return true;
   }
 
+  // A key of the open suggestion list. False when it does what it does without one.
+  private listKey(e: KeyboardEvent): boolean {
+    const key = completionKey(e);
+    if (!key) return false;
+    const result = this.completions.key(key);
+    return result === 'accept' ? this.acceptCompletion(-1) : result === 'handled';
+  }
+
+  // Opens the list at the caret and takes the focus, which a press on the app's button may have moved.
+  showCompletions(): void {
+    if (this.destroyed || !this.listListens) return;
+    this.pressUsed = true;
+    if (!this.focused) this.focus();
+    // A list at a caret out of view has no place an app could use, and the next scroll would close it.
+    this.revealSelection();
+    this.completions.show();
+  }
+
+  hideCompletions(): void {
+    if (!this.destroyed) this.completions.hide();
+  }
+
+  selectCompletion(index: number): void {
+    if (this.destroyed) return;
+    this.pressUsed = true;
+    this.completions.select(index);
+  }
+
+  // The focus comes back from the list an app draws, so typing goes on. True when it accepted.
+  acceptCompletion(index: number): boolean {
+    if (this.destroyed || !this.completions.open) return false;
+    let accepted = false;
+    this.perform(() => {
+      accepted = this.completions.accept(index);
+    });
+    if (accepted && !this.focused) this.focus();
+    return accepted;
+  }
+
+  answerCompletions(id: number, answer: PackedAnswer): void {
+    if (!this.destroyed) this.completions.answer(id, answer);
+  }
+
+  private leaveList(): void {
+    if (!this.destroyed && !this.focused) this.completions.hide();
+  }
+
+  private listenForList(on: boolean): void {
+    if (on === this.listListens) return;
+    this.listListens = on;
+    const change = on ? 'addEventListener' : 'removeEventListener';
+    document[change]('mousedown', this.onPagePress, true);
+    for (const end of ['mouseup', 'dragend']) document[change](end, this.onPageRelease, true);
+    this.input.textarea[change]('keyup', this.onKeyUp);
+  }
+
   // Runs an edit or a move from a key or the ref, then shows the caret.
-  private perform(edit: () => void): void {
+  private perform(edit: () => void, typed = false): void {
     this.hideMenu();
     this.revealing = true;
-    this.apply(edit);
+    this.pressUsed = true;
+    this.apply(edit, typed);
   }
 
   // Moves the caret by rows or by a page of rows, back to the same x after a shorter line.
@@ -952,7 +1096,7 @@ export class EditorView {
   // As typed on the keyboard: auto close, indentation on a newline. Nothing under readOnly.
   typeText(text: string): void {
     if (this.destroyed || this.o.readOnly || text === '') return;
-    this.perform(() => this.core.typeText(text));
+    this.perform(() => this.core.typeText(text), true);
   }
 
   // Backspace, an empty auto closed pair in one go. Nothing under readOnly.
@@ -1842,6 +1986,17 @@ export class EditorView {
     return { x: edge.x - box.left, y: edge.top - box.top, width: 1, height: this.rowHeight };
   }
 
+  // Whether any of the caret's row shows, with the page's own scroll counted in page mode.
+  private caretInView(): boolean {
+    const root = this.root.getBoundingClientRect();
+    const caret = this.caretRect(this.core.selection.head, root);
+    if (!caret) return false;
+    const view = this.visibleBox();
+    const x = root.left + caret.x;
+    const y = root.top + caret.y;
+    return x >= view.left && x <= view.right && y + caret.height > view.top && y < view.bottom;
+  }
+
   visibleLines(): { first: number; last: number } {
     if (this.destroyed) return { first: 0, last: 0 };
     return { first: this.layout.firstVisibleLine(), last: this.layout.lastVisibleLine() };
@@ -1850,10 +2005,16 @@ export class EditorView {
   // One page frame: drawn only when something changed since the last one.
   draw(): void {
     if (this.destroyed) return;
+    this.drawFrame();
+    this.completions.report();
+  }
+
+  private drawFrame(): void {
     if (this.lineScroll) this.stepLineScroll();
     if (this.pointer.step()) requestPump();
     if (this.core.snapshotCount !== this.seenSnapshots) {
       this.seenSnapshots = this.core.snapshotCount;
+      this.completions.afterSnapshot();
       this.dirty = true;
       this.loadMissed();
     }
@@ -1955,6 +2116,8 @@ export class EditorView {
     if (this.frameText) this.m._free(this.frameText);
     clearTimeout(this.insertionTimer);
     this.search.close();
+    this.listenForList(false);
+    this.completions.close();
     this.core.close();
     // The engine finishes closing in the pump, which may have no other editor to run for.
     requestPump();
@@ -2420,6 +2583,10 @@ export class EditorView {
       this.drawn = true;
       this.safely(() => this.o.onFirstDraw?.());
       if (this.o.autoFocus) this.focus();
+    }
+    if (layout.scrollX !== this.listScroll.x || layout.scrollY !== this.listScroll.y) {
+      this.listScroll = { x: layout.scrollX, y: layout.scrollY };
+      if (this.completions.open && !this.caretInView()) this.completions.hide();
     }
     const x = layout.scrollX;
     const y = this.o.scrollEnabled ? layout.scrollY : 0;

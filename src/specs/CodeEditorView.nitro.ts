@@ -131,6 +131,67 @@ export interface NativeGap {
   rect: NativeRect;
 }
 
+export type NativeCompletionKind =
+  | 'function'
+  | 'method'
+  | 'variable'
+  | 'constant'
+  | 'property'
+  | 'class'
+  | 'type'
+  | 'module'
+  | 'keyword'
+  | 'snippet'
+  | 'text';
+
+export type NativeCompletionInside = 'code' | 'string' | 'comment' | 'text';
+
+export type NativeCompletionReason = 'typing' | 'character' | 'manual';
+
+export interface NativeCompletionOptions {
+  enabled: boolean;
+  builtIn: boolean;
+  // The app answers requests.
+  provider: boolean;
+  triggerCharacters: string;
+  minLength: number;
+}
+
+// An id of 0 means that nobody waits for the last request any more.
+export interface NativeCompletionRequest {
+  id: number;
+  // The letters in front of the caret. start and end hold the whole word.
+  word: string;
+  start: number;
+  end: number;
+  line: number;
+  column: number;
+  textBefore: string;
+  language: string;
+  inside: NativeCompletionInside;
+  reason: NativeCompletionReason;
+  revision: number;
+}
+
+// index is the item's place in the provider's answer, -1 for a built-in word.
+export interface NativeCompletionRow {
+  index: number;
+  label: string;
+  kind: NativeCompletionKind;
+}
+
+// The first rows of the list. selected is -1 without a highlight. rect is the start of the word, as getCursorRect gives the caret.
+export interface NativeCompletions {
+  open: boolean;
+  rows: NativeCompletionRow[];
+  total: number;
+  selected: number;
+  start: number;
+  end: number;
+  rect: NativeRect;
+  loading: boolean;
+}
+
 export interface CodeEditorViewProps extends HybridViewProps {
   initialValue?: string;
   language?: string;
@@ -168,6 +229,9 @@ export interface CodeEditorViewProps extends HybridViewProps {
   // Below zero for the current text.
   decorationsRevision?: number;
   onGapLayout?: (gaps: NativeGap[]) => void;
+  completions?: NativeCompletionOptions;
+  onCompletionRequest?: (r: NativeCompletionRequest) => void;
+  onCompletionsChange?: (e: NativeCompletions) => void;
 }
 
 export interface CodeEditorViewMethods extends HybridViewMethods {
@@ -212,6 +276,13 @@ export interface CodeEditorViewMethods extends HybridViewMethods {
   typeText(text: string): Promise<void>;
   deleteBackward(): Promise<void>;
   deleteForward(): Promise<void>;
+  // items is what cp_completion_answer reads, as 32-bit ints. The buffer belongs to JavaScript, so copy it before leaving its thread.
+  answerCompletions(id: number, items: ArrayBuffer, text: string, incomplete: boolean): void;
+  showCompletions(): Promise<void>;
+  hideCompletions(): Promise<void>;
+  selectCompletion(index: number): Promise<void>;
+  // The row at index as last sent, or the highlighted one for -1. False when nothing was accepted.
+  acceptCompletion(index: number): Promise<boolean>;
 }
 
 export type CodeEditorView = HybridView<CodeEditorViewProps, CodeEditorViewMethods>;

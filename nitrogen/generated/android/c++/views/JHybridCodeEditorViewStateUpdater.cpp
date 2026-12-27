@@ -223,6 +223,21 @@ void JHybridCodeEditorViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
         : !newProps->onGapLayout.hasSameValue(oldProps->onGapLayout)) {
     hybridView->setOnGapLayout(newProps->onGapLayout.get());
   }
+  if (oldProps == nullptr
+        ? newProps->completions.isProvided()
+        : !newProps->completions.hasSameValue(oldProps->completions)) {
+    hybridView->setCompletions(newProps->completions.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onCompletionRequest.isProvided()
+        : !newProps->onCompletionRequest.hasSameValue(oldProps->onCompletionRequest)) {
+    hybridView->setOnCompletionRequest(newProps->onCompletionRequest.get());
+  }
+  if (oldProps == nullptr
+        ? newProps->onCompletionsChange.isProvided()
+        : !newProps->onCompletionsChange.hasSameValue(oldProps->onCompletionsChange)) {
+    hybridView->setOnCompletionsChange(newProps->onCompletionsChange.get());
+  }
 
   // Update hybridRef if it changed
   if (oldProps == nullptr

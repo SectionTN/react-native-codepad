@@ -50,6 +50,8 @@ class MockView {
     this.core.setText(text, keepHistory);
   }
   gapRect = jest.fn(() => null);
+  selectCompletion = jest.fn();
+  acceptCompletion = jest.fn(() => true);
   destroy() {}
 }
 
@@ -340,4 +342,52 @@ test('scrollToLine passes animated to the view', async () => {
   await ref.current?.scrollToLine(6);
   expect(mockViews[0]?.scrollToLine).toHaveBeenNthCalledWith(1, 5, true);
   expect(mockViews[0]?.scrollToLine).toHaveBeenNthCalledWith(2, 6, false);
+});
+
+test('completions stay off while nobody listens, since nobody would see the list', async () => {
+  const api = await render(<CodeEditor completions />);
+  await act(async () => mockCore.resolve({}));
+  const options = () => mockViews.at(-1)?.options;
+  expect(options()?.completions?.enabled).toBe(false);
+  await api.rerender(<CodeEditor completions onCompletionsChange={() => {}} />);
+  expect(options()?.completions?.enabled).toBe(true);
+  expect(options()?.onCompletions).toBeDefined();
+  await api.rerender(<CodeEditor completions />);
+  expect(options()?.completions?.enabled).toBe(false);
+});
+
+test.each([[null], [false], ['log']])('%p for a listener counts as none', async (wrong) => {
+  await render(<CodeEditor completions onCompletionsChange={wrong as unknown as undefined} />);
+  await act(async () => mockCore.resolve({}));
+  expect(mockViews.at(-1)?.options.completions?.enabled).toBe(false);
+  expect(mockViews.at(-1)?.options.onCompletions).toBeUndefined();
+});
+
+test('an inline provider and listener send no option again', async () => {
+  const props = () => ({ completions: { provider: () => [] }, onCompletionsChange: () => {} });
+  const api = await render(<CodeEditor {...props()} />);
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  const setOptions = jest.spyOn(view, 'setOptions');
+  await api.rerender(<CodeEditor {...props()} />);
+  expect(setOptions).not.toHaveBeenCalled();
+});
+
+test('acceptCompletion and selectCompletion take rows only', async () => {
+  const ref = createRef<CodeEditorRef>();
+  await render(<CodeEditor ref={ref} completions onCompletionsChange={() => {}} />);
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  // indexOf gives -1 for an item that is gone, and onPress={accept} gives an event.
+  for (const index of [Number.NaN, 1.5, -1, 1e300, 100, {}] as number[])
+    expect(await ref.current?.acceptCompletion(index)).toBe(false);
+  for (const index of [Number.NaN, -2, {}] as number[]) await ref.current?.selectCompletion(index);
+  expect(view.acceptCompletion).not.toHaveBeenCalled();
+  expect(view.selectCompletion).not.toHaveBeenCalled();
+  expect(await ref.current?.acceptCompletion()).toBe(true);
+  expect(view.acceptCompletion).toHaveBeenLastCalledWith(-1);
+  await ref.current?.acceptCompletion(99);
+  expect(view.acceptCompletion).toHaveBeenLastCalledWith(99);
+  await ref.current?.selectCompletion(-1);
+  expect(view.selectCompletion).toHaveBeenLastCalledWith(-1);
 });

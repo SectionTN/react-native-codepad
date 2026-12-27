@@ -8,7 +8,8 @@ export type InputHooks = {
   // The selected text for the clipboard, deleted first for a cut. Null leaves the event to the browser.
   clipboard(cut: boolean): string | null;
   focusChanged(focused: boolean): void;
-  changed(): void;
+  // typed: a keyboard made the edit.
+  changed(typed: boolean): void;
   // An undo or redo from the browser or an iOS gesture, run on the core's history.
   history(undo: boolean): void;
 };
@@ -19,6 +20,17 @@ const SUGGESTION_ATTRIBUTES: [string, string, string][] = [
   ['autocapitalize', 'sentences', 'off'],
   ['spellcheck', 'true', 'false'],
 ];
+
+// Input that no key made. One without a type comes from a script or an extension.
+const NOT_TYPED = new Set([
+  '',
+  'insertFromPaste',
+  'insertFromPasteAsQuotation',
+  'insertFromDrop',
+  'insertFromYank',
+  'deleteByCut',
+  'deleteByDrag',
+]);
 
 // The hidden textarea the keyboard types into, wired to a WebInputSession.
 export class InputHost {
@@ -74,21 +86,21 @@ export class InputHost {
           this.state(),
         ),
       );
-      this.hooks.changed();
+      this.hooks.changed(!NOT_TYPED.has(ie.inputType ?? ''));
     });
     this.on(ta, 'compositionstart', () => {
       this.session.compositionStart(this.state());
-      this.hooks.changed();
+      this.hooks.changed(false);
     });
     this.on(ta, 'compositionend', () => {
       this.session.compositionEnd();
-      this.hooks.changed();
+      this.hooks.changed(false);
       // A browser may still send the composition's last input after this event, so the window moves a task later.
       clearTimeout(this.settleTimer);
       this.settleTimer = setTimeout(() => {
         this.settleTimer = undefined;
         this.write(this.session.settle(this.state()));
-        this.hooks.changed();
+        this.hooks.changed(false);
       }, 0);
     });
     this.on(ta, 'copy', (e) => this.clip(e as ClipboardEvent, false));
@@ -110,7 +122,7 @@ export class InputHost {
     this.on(document, 'selectionchange', () => {
       if (this.settling || document.activeElement !== ta) return;
       this.write(this.session.selectionChange(this.state()));
-      this.hooks.changed();
+      this.hooks.changed(false);
     });
   }
 

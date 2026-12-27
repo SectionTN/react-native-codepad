@@ -1,62 +1,25 @@
 // The read-only web editor in Chromium and WebKit: yarn prepare, yarn build:web, cpp/web/build.sh --test and
 // yarn build:web-grammars first.
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
-import { copyWebAssets } from '../../lib/cli/web-assets.js';
+import { copyAssets, serve } from './harness/serve.mjs';
 
-const root = path.join(import.meta.dirname, '..', '..');
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.wasm': 'application/wasm',
-  '.json': 'application/json',
-};
 const KEYWORD = 'rgb(207, 34, 46)';
-// The folders the harness page loads from: itself, the built modules and the copied assets.
-const SERVED = ['tests/web/harness', 'lib', 'build/web-e2e'].map(
-  (dir) => path.join(realpathSync(root), dir) + path.sep,
-);
 
 let server;
 let base;
 
 before(async () => {
-  const out = path.join(root, 'build/web-e2e');
-  rmSync(out, { recursive: true, force: true });
-  copyWebAssets(path.join(root, 'example'), path.join(out, 'ok'));
-  copyWebAssets(path.join(root, 'example'), path.join(out, 'missing'));
-  rmSync(path.join(out, 'missing/codepad/python.wasm'));
-  // The core with the test hooks, from cpp/web/build.sh --test.
-  copyWebAssets(
-    path.join(root, 'example'),
-    path.join(out, 'test'),
-    path.join(root, 'build/web-test'),
-  );
-  server = createServer((req, res) => {
-    const file = path.resolve(
-      root,
-      `.${decodeURIComponent(new URL(req.url, 'http://x').pathname)}`,
-    );
-    try {
-      // The real path, so a symlink cannot lead out of the served folders.
-      const real = realpathSync(file);
-      if (!SERVED.some((dir) => real.startsWith(dir))) throw new Error('not served');
-      const body = readFileSync(real);
-      res.writeHead(200, {
-        'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
-      });
-      res.end(body);
-    } catch {
-      res.writeHead(404);
-      res.end();
-    }
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  ({ server, base } = await serve('build/web-e2e', (out) => {
+    copyAssets(path.join(out, 'ok'));
+    copyAssets(path.join(out, 'missing'));
+    rmSync(path.join(out, 'missing/codepad/python.wasm'));
+    // The core with the test hooks, from cpp/web/build.sh --test.
+    copyAssets(path.join(out, 'test'), 'build/web-test');
+  }));
 });
 
 after(() => server.close());

@@ -119,7 +119,7 @@
       { "op": "sync", "typed": true, "expect": { "text": "co", "list": null, "asked": null } }] },
     { "name": "accept in the middle of a word replaces all of it", "text": "cosole", "ops": [
       { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 2, "head": 2 },
-      { "op": "typed", "text": "n", "expect": { "asked": { "word": "console", "start": 0, "end": 7, "reason": "typing" } } },
+      { "op": "typed", "text": "n", "expect": { "asked": { "word": "con", "start": 0, "end": 7, "reason": "typing" } } },
       { "op": "answer", "items": [{ "label": "constant" }, { "label": "sole" }], "expect": { "list": ["constant"], "range": [0, 7], "byHand": false, "strip": false, "matched": [0, 1, 2] } },
       { "op": "accept", "expect": { "text": "constant", "selection": { "anchor": 8, "head": 8 } } }] },
     { "name": "an item keeps its own spelling", "text": "", "ops": [
@@ -222,11 +222,11 @@
     { "name": "a hidden word composed over together with a part of the next one opens", "text": " bar", "ops": [
       { "op": "completions", "provider": true }, { "op": "typed", "text": "co" }, { "op": "hide" }, { "op": "setSelection", "anchor": 4, "head": 0 }, { "op": "sync" },
       { "op": "compose", "start": 0, "end": 4, "text": "b", "expect": { "text": "bar", "asked": null } },
-      { "op": "compose", "start": 0, "end": 1, "text": "be", "expect": { "text": "bear", "asked": { "word": "bear", "start": 0, "end": 4, "reason": "typing" } } }] },
+      { "op": "compose", "start": 0, "end": 1, "text": "be", "expect": { "text": "bear", "asked": { "word": "be", "start": 0, "end": 4, "reason": "typing" } } }] },
     { "name": "a hidden word whose start is composed over with the text before it opens", "text": " ", "ops": [
       { "op": "completions", "provider": true }, { "op": "setSelection", "anchor": 1, "head": 1 }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
       { "op": "compose", "start": 0, "end": 2, "text": "c", "expect": { "text": "cons", "asked": null } },
-      { "op": "compose", "start": 0, "end": 1, "text": "ca", "expect": { "text": "caons", "asked": { "word": "caons", "start": 0, "end": 5, "reason": "typing" } } }] },
+      { "op": "compose", "start": 0, "end": 1, "text": "ca", "expect": { "text": "caons", "asked": { "word": "ca", "start": 0, "end": 5, "reason": "typing" } } }] },
     { "name": "a hidden word composed over in part stays hidden", "text": "", "ops": [
       { "op": "completions", "provider": true }, { "op": "typed", "text": "cons" }, { "op": "hide" }, { "op": "setSelection", "anchor": 0, "head": 2 }, { "op": "sync" },
       { "op": "compose", "start": 0, "end": 2, "text": "c", "expect": { "text": "cns", "asked": null } },

@@ -55,6 +55,9 @@ namespace margelo::nitro::codepad::views {
     decorations(nitro::ReactProp<std::optional<std::vector<NativeDecoration>>>::fromRawValue("CodeEditorView", "decorations", rawProps, sourceProps.decorations)),
     decorationsRevision(nitro::ReactProp<std::optional<double>>::fromRawValue("CodeEditorView", "decorationsRevision", rawProps, sourceProps.decorationsRevision)),
     onGapLayout(nitro::ReactProp<std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>>::fromRawValue("CodeEditorView", "onGapLayout", rawProps, sourceProps.onGapLayout)),
+    completions(nitro::ReactProp<std::optional<NativeCompletionOptions>>::fromRawValue("CodeEditorView", "completions", rawProps, sourceProps.completions)),
+    onCompletionRequest(nitro::ReactProp<std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>>::fromRawValue("CodeEditorView", "onCompletionRequest", rawProps, sourceProps.onCompletionRequest)),
+    onCompletionsChange(nitro::ReactProp<std::optional<std::function<void(const NativeCompletions& /* e */)>>>::fromRawValue("CodeEditorView", "onCompletionsChange", rawProps, sourceProps.onCompletionsChange)),
     hybridRef(nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridCodeEditorViewSpec>& /* ref */)>>>::fromRawValue("CodeEditorView", "hybridRef", rawProps, sourceProps.hybridRef)) {
 #ifdef ANDROID
     nitro::RawPropsCompat::initializeDynamicProps(*this, sourceProps, rawProps, filterObjectKeys);
@@ -97,6 +100,9 @@ namespace margelo::nitro::codepad::views {
       case hashString("decorations"): return true;
       case hashString("decorationsRevision"): return true;
       case hashString("onGapLayout"): return true;
+      case hashString("completions"): return true;
+      case hashString("onCompletionRequest"): return true;
+      case hashString("onCompletionsChange"): return true;
       case hashString("hybridRef"): return true;
       default: return false;
     }

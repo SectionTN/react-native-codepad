@@ -30,6 +30,9 @@
 #include "NativeDecoration.hpp"
 #include <vector>
 #include "NativeGap.hpp"
+#include "NativeCompletionOptions.hpp"
+#include "NativeCompletionRequest.hpp"
+#include "NativeCompletions.hpp"
 #include <memory>
 #include "HybridCodeEditorViewSpec.hpp"
 
@@ -87,6 +90,9 @@ namespace margelo::nitro::codepad::views {
     nitro::ReactProp<std::optional<std::vector<NativeDecoration>>> decorations;
     nitro::ReactProp<std::optional<double>> decorationsRevision;
     nitro::ReactProp<std::optional<std::function<void(const std::vector<NativeGap>& /* gaps */)>>> onGapLayout;
+    nitro::ReactProp<std::optional<NativeCompletionOptions>> completions;
+    nitro::ReactProp<std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>> onCompletionRequest;
+    nitro::ReactProp<std::optional<std::function<void(const NativeCompletions& /* e */)>>> onCompletionsChange;
     nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridCodeEditorViewSpec>& /* ref */)>>> hybridRef;
 
     [[nodiscard]]
@@ -125,6 +131,9 @@ namespace margelo::nitro::codepad::views {
              decorations.hasSameValue(other.decorations) &&
              decorationsRevision.hasSameValue(other.decorationsRevision) &&
              onGapLayout.hasSameValue(other.onGapLayout) &&
+             completions.hasSameValue(other.completions) &&
+             onCompletionRequest.hasSameValue(other.onCompletionRequest) &&
+             onCompletionsChange.hasSameValue(other.onCompletionsChange) &&
              hybridRef.hasSameValue(other.hybridRef);
     }
 
@@ -164,6 +173,9 @@ namespace margelo::nitro::codepad::views {
              decorations.isProvided() ||
              decorationsRevision.isProvided() ||
              onGapLayout.isProvided() ||
+             completions.isProvided() ||
+             onCompletionRequest.isProvided() ||
+             onCompletionsChange.isProvided() ||
              hybridRef.isProvided();
     }
 
