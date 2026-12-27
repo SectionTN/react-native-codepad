@@ -100,6 +100,72 @@ struct CompletionRequest: Hashable, Sendable {
   let languageId: String?
 }
 
+/// The side of the caret's line the popup is on.
+enum CompletionSide: Int32, Sendable {
+  case unplaced, below, above
+}
+
+/// What the popup goes around and into, in points of the window with their fractions.
+struct CompletionSpace: Hashable, Sendable {
+  /// The left edge of the word, in right-to-left text too.
+  var wordX: Double
+  /// The line is all the rows the word is on when it wraps.
+  var lineTop: Double
+  var lineBottom: Double
+  /// The free area: inside the safe area, above the keyboard and its offset.
+  var left: Double
+  var top: Double
+  var right: Double
+  var bottom: Double
+  /// Whole pixels of the screen, so that the last row is not cut.
+  var rowHeight: Double
+  /// What the rows want, held to 180 to 420 and to the free width less 16.
+  var width: Double
+  /// From the popup's left edge to a label, the same while the list is open.
+  var labelInset: Double
+  var rows: Int
+  /// The side of the last box while the list is open.
+  var side = CompletionSide.unplaced
+  /// The width of the last box while the list is open.
+  var lastWidth = 0.0
+}
+
+/// Where the popup goes, in points of the window: 4 from the line and 8 inside the free area, less where a row fits only so.
+struct CompletionBox: Hashable, Sendable {
+  let x: Double
+  let y: Double
+  /// Of the rows, so a border goes outside.
+  let width: Double
+  /// 0 for a list with rows means no room, for a view that has its size, and the list has to close.
+  let height: Double
+  let side: CompletionSide
+  /// The visible rows.
+  let rows: Int
+
+  /// Not rounded. To draw it, round the edge at the line to pixels and count the rows from there.
+  static func fit(_ space: CompletionSpace) -> CompletionBox {
+    var numbers = cp_completion_box_in()
+    numbers.word_x = space.wordX
+    numbers.line_top = space.lineTop
+    numbers.line_bottom = space.lineBottom
+    numbers.left = space.left
+    numbers.top = space.top
+    numbers.right = space.right
+    numbers.bottom = space.bottom
+    numbers.row_height = space.rowHeight
+    numbers.width = space.width
+    numbers.label_inset = space.labelInset
+    numbers.last_width = space.lastWidth
+    numbers.rows = Int32(clamping: space.rows)
+    numbers.side = space.side.rawValue
+    var box = cp_completion_box()
+    cp_completion_fit_box(&numbers, &box)
+    return CompletionBox(
+      x: box.x, y: box.y, width: box.width, height: box.height, side: CompletionSide(rawValue: box.side)!,
+      rows: Int(box.rows))
+  }
+}
+
 /// The suggestions for the word at the caret of one editor, kept in the core. Main thread only.
 final class Completions {
   private let document: Document

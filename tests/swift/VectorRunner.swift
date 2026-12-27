@@ -32,6 +32,8 @@ final class VectorRunner {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private var pressedId = -1
   private var versionBefore = 0
+  // The next popup op starts from its side and width, as a view does while its list is open.
+  private var box: CompletionBox? = nil
 
   // Attached by the language op.
   private var engine: TestEngine? = nil
@@ -211,6 +213,7 @@ final class VectorRunner {
     case "key":
       keyResult = core.completions.key(keyOf(string(op, "key")), bool(op, "onScreen", false) ? .onScreen : [])
       syncCompletions()
+    case "popup": popup(op)
     // A finger goes down on a row. An accept with pressed is the same finger going up.
     case "press": pressedId = core.completions.rows(int(op, "row"), 1)[0].id
     case "accept":
@@ -258,6 +261,29 @@ final class VectorRunner {
       core.inputReplace(start + head, end - tail, inserted)
     }
     core.setSelection(anchor: start + new.count, head: start + new.count)
+  }
+
+  private func popup(_ op: [String: Any]) {
+    let line = op["line"] as? [Double] ?? [0, 0]
+    let free = op["free"] as? [Double] ?? [0, 0, 0, 0]
+    let last = bool(op, "opens", false) ? nil : box
+    box = CompletionBox.fit(
+      CompletionSpace(
+        wordX: double(op, "word"), lineTop: line[0], lineBottom: line[1], left: free[0], top: free[1], right: free[2],
+        bottom: free[3], rowHeight: double(op, "row"), width: double(op, "width"), labelInset: double(op, "inset"),
+        rows: int(op, "rows"), side: (op["side"] as? String).map(sideOf) ?? last?.side ?? .unplaced,
+        lastWidth: last?.width ?? 0))
+  }
+
+  private func sideOf(_ name: String) -> CompletionSide {
+    switch name {
+    case "none": return .unplaced
+    case "below": return .below
+    case "above": return .above
+    default:
+      XCTFail("unknown side \(name)")
+      return .unplaced
+    }
   }
 
   // The buffer cp_completion_answer reads.
@@ -332,6 +358,12 @@ final class VectorRunner {
       var expected: [Int: Int] = [:]
       for (k, v) in o { expected[Int(k)!] = v }
       XCTAssertEqual(core.decorations.gapRows(), expected, "gapRows \(at)")
+    }
+    if let v = expect["box"] as? [Double], let b = box {
+      let place = [b.x, b.y, b.width, b.height]
+      XCTAssertTrue(zip(place, v).allSatisfy { abs($0 - $1) < 1e-5 }, "box \(at): \(place) is not \(v)")
+      XCTAssertEqual(b.side, sideOf(string(expect, "side")), "side \(at)")
+      XCTAssertEqual(b.rows, int(expect, "shown"), "shown \(at)")
     }
     let doc = core.document
     if let v = expect["text"] as? String { XCTAssertEqual(doc.text(), v, "text \(at)") }
@@ -464,6 +496,14 @@ final class VectorRunner {
   private func int(_ o: [String: Any], _ key: String) -> Int {
     guard let v = o[key] as? Int else {
       XCTFail("missing int \(key)")
+      return 0
+    }
+    return v
+  }
+
+  private func double(_ o: [String: Any], _ key: String) -> Double {
+    guard let v = o[key] as? Double else {
+      XCTFail("missing number \(key)")
       return 0
     }
     return v

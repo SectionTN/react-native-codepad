@@ -76,7 +76,7 @@ exports=$(sed 's/^/_/' "$WEB/exports.txt" | paste -sd, -)
 em++ $OPT $LINK_EXTRA -sMAIN_MODULE=2 -sALLOW_MEMORY_GROWTH=1 -sFORCE_FILESYSTEM=1 -sMODULARIZE=1 \
   -sEXPORT_NAME=createCodepadCore -sENVIRONMENT=web,node \
   -sEXPORTED_FUNCTIONS="$exports" \
-  -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAPU16,HEAP32,UTF8ToString,stringToNewUTF8 \
+  -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAPU16,HEAP32,HEAPF64,UTF8ToString,stringToNewUTF8 \
   "$OBJ"/*.o -o "$OUT/codepad.js"
 
 if [ "$OUT" = "$ROOT/lib/web" ]; then

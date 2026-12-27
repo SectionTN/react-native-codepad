@@ -18,6 +18,7 @@ export interface CoreModule {
   HEAPU8: Uint8Array;
   HEAPU16: Uint16Array;
   HEAP32: Int32Array;
+  HEAPF64: Float64Array;
   _malloc(size: number): Ptr;
   _free(ptr: Ptr): void;
   stringToNewUTF8(s: string): Ptr;
@@ -158,6 +159,7 @@ export interface CoreModule {
     length: number,
     incomplete: number,
   ): number;
+  _cp_completion_fit_box(space: Ptr, out: Ptr): void;
   _cp_language_id(language: Ptr): Ptr;
 
   _cp_layout_configure(layout: Ptr, config: Ptr): number;

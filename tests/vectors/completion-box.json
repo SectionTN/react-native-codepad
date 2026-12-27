@@ -1,0 +1,155 @@
+{
+  "area": "completion-box",
+  "cases": [
+    { "name": "the list is below the line and its labels are under the typed word", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a three-line editor in a tall window gets a full list of 8 rows", "ops": [
+      { "op": "popup", "word": 400, "line": [320, 340], "free": [0, 0, 1280, 800], "row": 28, "rows": 5000, "width": 300, "inset": 34, "expect": { "box": [366, 344, 300, 224], "side": "below", "shown": 8 } }] },
+    { "name": "the list takes at most 40 percent of the free height, in whole rows", "ops": [
+      { "op": "popup", "word": 120, "line": [40, 60], "free": [0, 0, 411, 350], "row": 28, "rows": 20, "width": 240, "inset": 34, "expect": { "box": [86, 64, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [40, 60], "free": [0, 0, 411, 349], "row": 28, "rows": 20, "width": 240, "inset": 34, "expect": { "box": [86, 64, 240, 112], "side": "below", "shown": 4 } }] },
+    { "name": "the list is above the line at the bottom of the window", "ops": [
+      { "op": "popup", "word": 120, "line": [480, 500], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 336, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "one suggestion near the bottom of the window is above, where the ones to come fit too", "ops": [
+      { "op": "popup", "word": 120, "line": [450, 470], "free": [0, 24, 411, 524], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [86, 418, 240, 28], "side": "above", "shown": 1 } },
+      { "op": "popup", "word": 120, "line": [450, 470], "free": [0, 24, 411, 524], "row": 28, "rows": 20, "width": 240, "inset": 34, "expect": { "box": [86, 250, 240, 196], "side": "above", "shown": 7 } }] },
+    { "name": "one suggestion is below with room for exactly 4 rows and 8 more there, and above with a point less", "ops": [
+      { "op": "popup", "word": 120, "line": [380, 400], "free": [0, 24, 411, 524], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [86, 404, 240, 28], "side": "below", "shown": 1 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [380, 400], "free": [0, 24, 411, 523], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [86, 348, 240, 28], "side": "above", "shown": 1 } }] },
+    { "name": "a line has its list on the same side for 1, 6, 7 and 20 suggestions", "ops": [
+      { "op": "popup", "opens": true, "word": 120, "line": [324, 344], "free": [0, 24, 411, 524], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [86, 348, 240, 28], "side": "below", "shown": 1 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [324, 344], "free": [0, 24, 411, 524], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [86, 348, 240, 168], "side": "below", "shown": 6 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [324, 344], "free": [0, 24, 411, 524], "row": 28, "rows": 7, "width": 240, "inset": 34, "expect": { "box": [86, 348, 240, 168], "side": "below", "shown": 6 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [324, 344], "free": [0, 24, 411, 524], "row": 28, "rows": 20, "width": 240, "inset": 34, "expect": { "box": [86, 348, 240, 168], "side": "below", "shown": 6 } }] },
+    { "name": "the list is below with 3 whole rows on both sides, although above has more points", "ops": [
+      { "op": "popup", "word": 120, "line": [120, 180], "free": [0, 0, 411, 290], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 184, 240, 84], "side": "below", "shown": 3 } }] },
+    { "name": "the list is above when 4 rows fit there and 3 below", "ops": [
+      { "op": "popup", "word": 120, "line": [125, 185], "free": [0, 0, 411, 290], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 9, 240, 112], "side": "above", "shown": 4 } }] },
+    { "name": "with room for one large row on both sides the list is below", "ops": [
+      { "op": "popup", "word": 120, "line": [90, 110], "free": [0, 0, 411, 200], "row": 44, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 114, 240, 44], "side": "below", "shown": 1 } }] },
+    { "name": "a phone on its side shows two touch rows above a line with 90 free above and 60 below", "ops": [
+      { "op": "popup", "word": 300, "line": [94, 114], "free": [0, 0, 890, 178], "row": 40, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [266, 10, 240, 80], "side": "above", "shown": 2 } }] },
+    { "name": "a phone on its side shows two small rows above a line with 90 free above and 60 below", "ops": [
+      { "op": "popup", "word": 300, "line": [94, 114], "free": [0, 0, 890, 178], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [266, 34, 240, 56], "side": "above", "shown": 2 } }] },
+    { "name": "a phone on its side has the list below when the 2 rows it can ever show fit there", "ops": [
+      { "op": "popup", "word": 300, "line": [96, 116], "free": [0, 0, 890, 184], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [266, 120, 240, 28], "side": "below", "shown": 1 } },
+      { "op": "popup", "word": 300, "line": [96, 116], "free": [0, 0, 890, 184], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [266, 120, 240, 56], "side": "below", "shown": 2 } },
+      { "op": "popup", "opens": true, "word": 300, "line": [96, 116], "free": [0, 0, 890, 183], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [266, 36, 240, 56], "side": "above", "shown": 2 } }] },
+    { "name": "a list above stays above and on the line while typing leaves fewer rows", "ops": [
+      { "op": "popup", "word": 120, "line": [450, 470], "free": [0, 24, 411, 524], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [86, 278, 240, 168], "side": "above", "shown": 6 } },
+      { "op": "popup", "word": 120, "line": [450, 470], "free": [0, 24, 411, 524], "row": 28, "rows": 1, "width": 240, "inset": 34, "expect": { "box": [86, 418, 240, 28], "side": "above", "shown": 1 } },
+      { "op": "popup", "word": 120, "line": [450, 470], "free": [0, 24, 411, 524], "row": 28, "rows": 6, "width": 240, "inset": 34, "expect": { "box": [86, 278, 240, 168], "side": "above", "shown": 6 } }] },
+    { "name": "a list below stays below when a deleted letter brings more rows than fit there", "ops": [
+      { "op": "popup", "word": 120, "line": [380, 400], "free": [0, 24, 411, 524], "row": 28, "rows": 2, "width": 240, "inset": 34, "expect": { "box": [86, 404, 240, 56], "side": "below", "shown": 2 } },
+      { "op": "popup", "word": 120, "line": [380, 400], "free": [0, 24, 411, 524], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 404, 240, 112], "side": "below", "shown": 4 } }] },
+    { "name": "a list below gets shorter when the keyboard comes up, and has no place while no row fits there", "ops": [
+      { "op": "popup", "word": 120, "line": [200, 220], "free": [0, 24, 411, 824], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 224, 240, 224], "side": "below", "shown": 8 } },
+      { "op": "popup", "word": 120, "line": [200, 220], "free": [0, 24, 411, 324], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 224, 240, 84], "side": "below", "shown": 3 } },
+      { "op": "popup", "word": 120, "line": [200, 220], "free": [0, 24, 411, 252], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 224, 240, 28], "side": "below", "shown": 1 } },
+      { "op": "popup", "word": 120, "line": [200, 220], "free": [0, 24, 411, 251], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "below", "shown": 0 } },
+      { "op": "popup", "word": 120, "line": [200, 220], "free": [0, 24, 411, 824], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [86, 224, 240, 224], "side": "below", "shown": 8 } }] },
+    { "name": "one touch row still shows below or above where it fits with less than 8 to spare", "ops": [
+      { "op": "popup", "word": 120, "line": [45, 65], "free": [0, 0, 411, 109], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 69, 240, 40], "side": "below", "shown": 1 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [45, 65], "free": [0, 0, 411, 108], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 1, 240, 40], "side": "above", "shown": 1 } }] },
+    { "name": "one touch row is right at the top of the free area where it fits only there", "ops": [
+      { "op": "popup", "word": 120, "line": [44, 64], "free": [0, 0, 411, 107], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 0, 240, 40], "side": "above", "shown": 1 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [43, 63], "free": [0, 0, 411, 106], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } }] },
+    { "name": "one touch row is on the side that has 8 to spare for it", "ops": [
+      { "op": "popup", "word": 120, "line": [52, 72], "free": [0, 0, 411, 120], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 8, 240, 40], "side": "above", "shown": 1 } }] },
+    { "name": "a line above a low free area has one touch row over all of it", "ops": [
+      { "op": "popup", "word": 120, "line": [-30, -10], "free": [0, 0, 411, 44], "row": 40, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 0, 240, 40], "side": "below", "shown": 1 } }] },
+    { "name": "a list above has no place while no row fits there, although there is room below", "ops": [
+      { "op": "popup", "side": "above", "word": 120, "line": [50, 70], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "above", "shown": 0 } }] },
+    { "name": "no list where no row fits, and it takes the better side once there is room", "ops": [
+      { "op": "popup", "word": 120, "line": [25, 45], "free": [0, 0, 411, 70], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } },
+      { "op": "popup", "word": 120, "line": [325, 345], "free": [0, 0, 411, 370], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 181, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "no list around a line taller than the free area", "ops": [
+      { "op": "popup", "word": 120, "line": [-10, 210], "free": [0, 0, 411, 200], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } }] },
+    { "name": "a list opened by hand has height 0 while it has no rows, and gets its place with the first ones", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 0, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } },
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a list that has no rows for a moment comes back on its side", "ops": [
+      { "op": "popup", "word": 120, "line": [480, 500], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 336, 240, 140], "side": "above", "shown": 5 } },
+      { "op": "popup", "word": 120, "line": [480, 500], "free": [0, 24, 411, 524], "row": 28, "rows": 0, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "above", "shown": 0 } },
+      { "op": "popup", "word": 120, "line": [480, 500], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 336, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "at the right edge the list moves left until it is 8 from the edge", "ops": [
+      { "op": "popup", "word": 380, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "at the left edge the list stays 8 from the edge", "ops": [
+      { "op": "popup", "word": 20, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [8, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a word scrolled out at the left keeps the list at the left edge", "ops": [
+      { "op": "popup", "word": -60, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [8, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a word past the right edge keeps the list at the right edge", "ops": [
+      { "op": "popup", "word": 900, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a list wider than the window leaves 8 on both sides", "ops": [
+      { "op": "popup", "word": 200, "line": [100, 120], "free": [0, 24, 320, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [8, 124, 304, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a window narrower than the smallest list leaves 8 on both sides", "ops": [
+      { "op": "popup", "word": 60, "line": [100, 120], "free": [0, 24, 150, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [8, 124, 134, 140], "side": "below", "shown": 5 } }] },
+    { "name": "short labels still get a list 180 wide", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 0, "inset": 34, "expect": { "box": [86, 124, 180, 140], "side": "below", "shown": 5 } }] },
+    { "name": "very long labels get a list 420 wide", "ops": [
+      { "op": "popup", "word": 400, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 9000, "inset": 34, "expect": { "box": [366, 124, 420, 140], "side": "below", "shown": 5 } }] },
+    { "name": "one loading row gets wider when the rows come, up to the right edge, and the labels stay on the word", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 1, "width": 100, "inset": 34, "expect": { "box": [86, 124, 180, 28], "side": "below", "shown": 1 } },
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 380, "inset": 34, "expect": { "box": [86, 124, 317, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 3, "width": 100, "inset": 34, "expect": { "box": [86, 124, 317, 84], "side": "below", "shown": 3 } }] },
+    { "name": "with room the list gets as wide as its rows want, up to 420, and never narrower", "ops": [
+      { "op": "popup", "word": 400, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 200, "inset": 34, "expect": { "box": [366, 124, 200, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 400, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 380, "inset": 34, "expect": { "box": [366, 124, 380, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 400, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 190, "inset": 34, "expect": { "box": [366, 124, 380, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 400, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 9000, "inset": 34, "expect": { "box": [366, 124, 420, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a list at the right edge does not get wider, which would move its labels", "ops": [
+      { "op": "popup", "word": 380, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 380, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "an open list at the right edge stands still while each typed letter scrolls the line", "ops": [
+      { "op": "popup", "word": 380, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 371.6, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 363.2, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 321.2, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "an open list has its labels on a word that wraps to the start of the next row", "ops": [
+      { "op": "popup", "word": 1240, "line": [100, 120], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [1032, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 670, "line": [120, 140], "free": [0, 0, 1280, 800], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [636, 144, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "an open list has its labels on the word again when the word comes back from the left edge", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 10, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [8, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "an open list still fits a window that gets smaller, and has its place and width back with a larger one", "ops": [
+      { "op": "popup", "word": 200, "line": [100, 120], "free": [0, 24, 900, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [166, 124, 400, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 200, "line": [100, 120], "free": [0, 24, 500, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [92, 124, 400, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 200, "line": [100, 120], "free": [0, 24, 300, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [8, 124, 284, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "word": 200, "line": [100, 120], "free": [0, 24, 900, 524], "row": 28, "rows": 5, "width": 400, "inset": 34, "expect": { "box": [166, 124, 400, 140], "side": "below", "shown": 5 } }] },
+    { "name": "in a split screen or beside a notch the list stays in the free part", "ops": [
+      { "op": "popup", "word": 650, "line": [100, 120], "free": [640, 24, 960, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [648, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "opens": true, "word": 940, "line": [100, 120], "free": [640, 24, 960, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [712, 124, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a free area with a negative start works as any other", "ops": [
+      { "op": "popup", "word": -300, "line": [-520, -500], "free": [-400, -600, 0, -100], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [-334, -496, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a word and a line between two points keep their fractions below the line", "ops": [
+      { "op": "popup", "word": 120.333333, "line": [100.333333, 120.666667], "free": [0, 47, 375, 500.5], "row": 28, "rows": 5, "width": 240.5, "inset": 34.25, "expect": { "box": [86.083333, 124.666667, 240.5, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a word and a line between two points keep their fractions above the line and at the right edge", "ops": [
+      { "op": "popup", "word": 120.380952, "line": [400.761905, 420.952381], "free": [0, 24.380952, 411.428571, 500.571429], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86.380952, 256.761905, 240, 140], "side": "above", "shown": 5 } },
+      { "op": "popup", "opens": true, "word": 320.761905, "line": [400.761905, 420.952381], "free": [0, 24.380952, 411.428571, 500.571429], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [163.428571, 256.761905, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "rows with a fraction that fill the room below exactly all fit", "ops": [
+      { "op": "popup", "word": 120, "line": [80.4, 100.4], "free": [0, -200, 411, 266.4], "row": 30.8, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 104.4, 240, 154], "side": "below", "shown": 5 } }] },
+    { "name": "7 rows of 44.1 are counted as 7, although the height divided by a row is a little less", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 0, 411, 800], "row": 44.1, "rows": 7, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 308.7], "side": "below", "shown": 7 } }] },
+    { "name": "a line cut by the top of the free area has the list right below it", "ops": [
+      { "op": "popup", "word": 120, "line": [14, 34], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 38, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a line under the bar at the bottom has the list 8 above the bar", "ops": [
+      { "op": "popup", "word": 120, "line": [500, 520], "free": [0, 24, 411, 490], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 342, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "a line under the bar at the top has the list 8 below the bar", "ops": [
+      { "op": "popup", "word": 120, "line": [2, 18], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 32, 240, 140], "side": "below", "shown": 5 } }] },
+    { "name": "a line with its top and bottom swapped is the same line", "ops": [
+      { "op": "popup", "word": 120, "line": [120, 100], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 124, 240, 140], "side": "below", "shown": 5 } },
+      { "op": "popup", "opens": true, "word": 120, "line": [500, 480], "free": [0, 24, 411, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [86, 336, 240, 140], "side": "above", "shown": 5 } }] },
+    { "name": "rows without a height give no list", "ops": [
+      { "op": "popup", "word": 120, "line": [100, 120], "free": [0, 24, 411, 524], "row": 0, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } }] },
+    { "name": "a free area with no width or no height gives no list", "ops": [
+      { "op": "popup", "word": 0, "line": [100, 120], "free": [0, 24, 16, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } },
+      { "op": "popup", "word": 0, "line": [100, 120], "free": [411, 24, 0, 524], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } },
+      { "op": "popup", "word": 0, "line": [100, 120], "free": [0, 524, 411, 24], "row": 28, "rows": 5, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } }] },
+    { "name": "the largest numbers do not overflow", "ops": [
+      { "op": "popup", "word": 2147483647, "line": [2147483600, 2147483640], "free": [-2147483648, -2147483648, 2147483647, 2147483647], "row": 28, "rows": 2147483647, "width": 2147483647, "inset": -2147483648, "expect": { "box": [2147483219, 2147483372, 420, 224], "side": "above", "shown": 8 } }] },
+    { "name": "numbers whose list would be endless give no list, and the same place with usual rows gives one", "ops": [
+      { "op": "popup", "word": 1.7e308, "line": [-8e307, -8e307], "free": [0, -1e308, 400, 1e308], "row": 1e308, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [0, 0, 0, 0], "side": "none", "shown": 0 } },
+      { "op": "popup", "opens": true, "word": 1.7e308, "line": [-8e307, -8e307], "free": [0, -1e308, 400, 1e308], "row": 28, "rows": 8, "width": 240, "inset": 34, "expect": { "box": [152, -8e307, 240, 224], "side": "below", "shown": 8 } }] }
+  ]
+}

@@ -399,6 +399,32 @@ CP_API int32_t cp_completion_request(cp_editor *editor, int32_t id, int32_t out[
 // Returns 0 for a request nobody waits for or a malformed buffer, and changes nothing then.
 CP_API int32_t cp_completion_answer(cp_editor *editor, int32_t id, const int32_t *items, uint32_t count,
                                     const cp_unit *text, uint32_t length, int32_t incomplete);
+// The side of the caret's line the popup is on. Unplaced until there was room for a row.
+enum { CP_COMPLETION_UNPLACED, CP_COMPLETION_BELOW, CP_COMPLETION_ABOVE };
+// In dp, points or CSS pixels of the window, with their fractions. last_width and side are 0 for a list that opens,
+// and while it is open what the last box gave back, not rounded.
+typedef struct {
+  double word_x;                    // the left edge of the word, in right-to-left text too
+  double line_top, line_bottom;     // all the rows the word is on when it wraps
+  double left, top, right, bottom;  // the free area: inside the safe area, above the keyboard and its offset
+  double row_height;                // whole pixels of the screen, so that the last row is not cut
+  double width;                     // what the rows want, held to 180 to 420 and to the free width less 16
+  double label_inset;               // from the popup's left edge to a label, the same while the list is open
+  double last_width;
+  int32_t rows;
+  int32_t side;
+} cp_completion_box_in;
+// 4 from the line and 8 inside the free area already, less at the top or bottom where a row fits only so. A view adds no
+// space, and a border goes outside of it.
+// To draw it, round the edge at the line to pixels and count the rows from there.
+typedef struct {
+  double x, y, width, height;
+  int32_t side;
+  int32_t rows;  // the visible ones
+} cp_completion_box;
+// Any thread. All but the side is 0 for a list without rows, which can be open while it loads, and where no row fits.
+// With rows above 0 and a view that has its size it is the second: close the list, or a key takes a row nobody sees.
+CP_API void cp_completion_fit_box(const cp_completion_box_in *in, cp_completion_box *out);
 
 // Capture names interned into small ids shared by every language.
 CP_API int32_t cp_style_id(const char *name);

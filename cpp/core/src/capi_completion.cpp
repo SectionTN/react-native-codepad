@@ -9,6 +9,7 @@
 
 #include "codepad.h"
 #include "completion.hpp"
+#include "completion_box.hpp"
 #include "editor.hpp"
 
 using codepad::Completion;
@@ -153,6 +154,10 @@ int32_t cp_completion_answer(cp_editor *editor, int32_t id, const int32_t *items
   if (text != nullptr) units = {reinterpret_cast<const char16_t *>(text), length};
   std::unique_ptr<Answer> answer = read_answer(items, count, units);
   return answer && editor->completion.answer(id, std::move(answer), incomplete != 0) ? 1 : 0;
+}
+
+void cp_completion_fit_box(const cp_completion_box_in *in, cp_completion_box *out) {
+  *out = codepad::completion::fit_box(*in);
 }
 
 }  // extern "C"
