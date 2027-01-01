@@ -26,7 +26,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { StyleSheet } from 'react-native';
 import type { Settings } from '../settings';
-import { FONT_SIZE, SUGGESTIONS, SWITCHES } from './settingsRows';
+import { FONT_SIZE, LISTS, SUGGESTIONS, SWITCHES } from './settingsRows';
 import type { SettingsSheetProps } from './types';
 
 // A grouped form in a sheet, with the title and Done in the sheet's own navigation bar.
@@ -59,9 +59,23 @@ export function SettingsSheet({ scheme, open, onClose, settings, onChange }: Set
                   />
                 ))}
               </Section>
-              <Section title="Suggestions">
+              <Section title="Autocomplete">
                 <Picker
-                  label="Suggestions"
+                  label="Autocomplete"
+                  selection={settings.list}
+                  onSelectionChange={(value) => onChange({ list: value as Settings['list'] })}
+                  modifiers={[pickerStyle('segmented')]}
+                >
+                  {LISTS.map(([value, name]) => (
+                    <Text key={value} modifiers={[tag(value)]}>
+                      {name}
+                    </Text>
+                  ))}
+                </Picker>
+              </Section>
+              <Section title="Keyboard suggestions">
+                <Picker
+                  label="Keyboard suggestions"
                   selection={settings.suggestions}
                   onSelectionChange={(value) =>
                     onChange({ suggestions: value as Settings['suggestions'] })

@@ -4,9 +4,11 @@ import { CodeEditor, type CodeEditorRef, Codepad, type Decoration } from 'react-
 import { generateJavaScript } from './bench/generate';
 import { FindBar } from './chrome/FindBar';
 import { schemeFor } from './chrome/theme';
+import { completionsFor } from './completions';
 import { buildDemoDecorations } from './decorations';
 import { GENERATED_FILES, SAMPLE_FILES } from './files';
 import { NESTED_SNIPPET } from './screens/nestedSnippet';
+import { DEFAULT_SETTINGS } from './settings';
 import { THEMES } from './themes';
 
 type Demo = 'editor' | 'nested' | 'two';
@@ -15,6 +17,7 @@ const FILES = [
   ...GENERATED_FILES.filter((f) => f.id === 'js10k' || f.id === 'min'),
 ];
 const FONT = 'JetBrainsMono_400Regular';
+const LISTS = ['off', 'auto', 'strip', 'popup'] as const;
 const NO_DECORATIONS: { items: Decoration[]; revision: number } = { items: [], revision: -1 };
 
 // A toggle passes on, an action leaves it out. react-native-web forwards aria-pressed, which React Native's types lack.
@@ -39,6 +42,7 @@ export function EditorApp() {
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
   const [suggestions, setSuggestions] = useState<'on' | 'off'>('off');
+  const [list, setList] = useState(DEFAULT_SETTINGS.list);
   const [decorate, setDecorate] = useState(false);
   const [finding, setFinding] = useState(false);
   const [status, setStatus] = useState('');
@@ -119,7 +123,12 @@ export function EditorApp() {
         />
         <Chip label="readOnly" on={readOnly} onPress={() => setReadOnly((r) => !r)} />
         <Chip
-          label={`suggestions ${suggestions}`}
+          label={`completions ${list}`}
+          on={list !== 'off'}
+          onPress={() => setList((l) => LISTS[(LISTS.indexOf(l) + 1) % LISTS.length] ?? 'off')}
+        />
+        <Chip
+          label={`keyboard suggestions ${suggestions}`}
           on={suggestions === 'on'}
           onPress={() => setSuggestions((s) => (s === 'on' ? 'off' : 'on'))}
         />
@@ -175,6 +184,8 @@ export function EditorApp() {
           fontFamily={FONT}
           scrollEnabled={scrollEnabled}
           readOnly={readOnly}
+          // The typing bench measures the editor alone.
+          completions={!benchLines && completionsFor(list)}
           suggestions={suggestions}
           avoidKeyboard
           onReady={ready(benchLines ? `bench ${benchLines}` : (file?.name ?? ''))}

@@ -81,6 +81,16 @@
       }
     },
     {
+      "includes": ["example/src/completions.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noTemplateCurlyInString": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["languages/grammars.json", "tests/vectors/**", "tests/ime/**"],
       "formatter": {
         "enabled": false

@@ -12,6 +12,7 @@ import { SettingsSheet } from './chrome/SettingsSheet';
 import { TopBar } from './chrome/TopBar';
 import { chromeBand, schemeFor, topInsetFor } from './chrome/theme';
 import type { FileGroup, MenuItem } from './chrome/types';
+import { completionsFor } from './completions';
 import { buildDemoDecorations } from './decorations';
 import { fileById, GENERATED_FILES, LANGUAGE_NAMES, SAMPLE_FILES, UNTITLED } from './files';
 import { describeSelection } from './selection';
@@ -237,6 +238,7 @@ export function EditorApp({ themeId, onTheme, onNested }: Props) {
           highlightActiveLine={settings.activeLine}
           matchBrackets={settings.matchBrackets}
           autoCloseBrackets={settings.autoClose}
+          completions={completionsFor(settings.list)}
           suggestions={settings.suggestions}
           readOnly={settings.readOnly}
           placeholder="Start typing"
