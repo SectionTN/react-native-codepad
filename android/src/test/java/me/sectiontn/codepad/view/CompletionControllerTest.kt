@@ -2,6 +2,7 @@ package me.sectiontn.codepad.view
 
 import me.sectiontn.codepad.core.ChangeOrigin
 import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionDisplay
 import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.CompletionKeyResult
 import me.sectiontn.codepad.core.CompletionRequest
@@ -437,6 +438,30 @@ class CompletionControllerTest {
     assertEquals(false, t.event()?.open)
     assertEquals(2, t.requests.size)
     assertNull(t.requests[1])
+  }
+
+  // A strip has no highlight and leaves the arrows to the caret, so an app could mark nothing in a list that began as one.
+  @Test
+  fun anOpenListClosesWhenTheAppBeginsOrEndsToDrawIt() {
+    val strip = CompletionConfig(enabled = true, display = CompletionDisplay.Strip)
+    val own = strip.copy(display = CompletionDisplay.App)
+    for ((before, after) in listOf(strip to own, own to strip)) {
+      val t = CompletionHarness("console ", before)
+      t.asStrip = true
+      t.type("co")
+      assertEquals(true, t.event()?.open)
+      t.list.configure(before.copy(labels = before.labels.copy(empty = "Nothing")))
+      assertTrue("other texts keep it", t.list.open)
+      t.list.configure(after)
+      assertEquals(false, t.event()?.open)
+      t.type("n")
+      assertEquals(true, t.event()?.open)
+      assertEquals(after === strip, t.list.current.strip)
+      if (after === own) {
+        t.list.select(-1)
+        assertEquals(-1, t.event()?.selected)
+      }
+    }
   }
 
   // The view that closes it is gone, and JavaScript with it.

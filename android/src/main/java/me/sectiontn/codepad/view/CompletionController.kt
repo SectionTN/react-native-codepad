@@ -134,7 +134,10 @@ class CompletionController(private val core: EditorCore, private val host: Host)
   fun configure(config: CompletionConfig) {
     if (!config.enabled && !enabled) return
     enabled = config.enabled
+    val before = drawn
     drawn = config.enabled && config.display != CompletionDisplay.App
+    // The core does not hear who draws the list, and an open one would keep the highlight and the keys of a strip.
+    if (drawn != before) core.completions.configure(config.copy(enabled = false))
     core.completions.configure(config)
     resync()
   }
