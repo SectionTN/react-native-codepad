@@ -252,6 +252,10 @@ void Snippets::clear() {
 void Snippets::edited(const Change &change, EditBy by) {
   outside_++;
   Edit edit = Edit::of(change);
+  if (by == EditBy::kEnter) {
+    edit = edit.whole();
+    by = EditBy::kKeyboard;
+  }
   // The same letter typed over a stop still takes the ones in it along.
   if (edit.empty() && by != EditBy::kKeyboard) return;
   for (size_t l = levels_.size(); l-- > 0;) {

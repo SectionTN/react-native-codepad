@@ -372,6 +372,7 @@ void Editor::newline(bool grammar) {
   std::optional<int32_t> left;
   if (grammar && settings.auto_indent && engine_) left = indent_from_grammar(start, end, nl);
   begin_step(s);
+  by_ = EditBy::kEnter;
   replace(start, end, nl.text, CP_ORIGIN_INPUT, false, false);
   move_selection(Selection::caret(static_cast<int32_t>(start + nl.caret_offset)), true);
   if (left) set_line_indent(doc.line_at(start), *left);
