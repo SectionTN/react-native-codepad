@@ -33,7 +33,7 @@ const DEFAULT_DISPLAY = 'none';
 const DRAWN: Record<'web' | 'android' | 'ios', readonly CompletionDisplay[]> = {
   web: ['auto', 'popup', 'strip'],
   android: ['auto', 'popup', 'strip'],
-  ios: [],
+  ios: ['auto', 'popup', 'strip'],
 };
 // The most suggestions with a text of their own.
 export const COUNTED = 100;

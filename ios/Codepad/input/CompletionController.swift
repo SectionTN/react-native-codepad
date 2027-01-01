@@ -19,7 +19,13 @@ protocol CompletionTask {
   func cancel()
 }
 
-extension DispatchWorkItem: CompletionTask {}
+extension DispatchWorkItem: CompletionTask {
+  static func onMain(after millis: Int, _ task: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+    let item = DispatchWorkItem { MainActor.assumeIsolated { task() } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(millis), execute: item)
+    return item
+  }
+}
 
 /// The editor around the list.
 @MainActor
@@ -32,6 +38,9 @@ protocol CompletionHost: AnyObject {
 
   /// True while the keyboard holds marked text, which iOS uses for scripts and accents that are not finished.
   var suspended: Bool { get }
+
+  /// Whether a list the editor draws would open as a strip now.
+  var strip: Bool { get }
 
   func schedule(after millis: Int, _ task: @escaping @MainActor () -> Void) -> any CompletionTask
 
@@ -60,8 +69,27 @@ final class CompletionController {
     case paste
   }
 
+  /// The word as it was when a list opened, another object for each list.
+  final class Opening {
+    let start: Int
+    let end: Int
+
+    init(start: Int, end: Int) {
+      self.start = start
+      self.end = end
+    }
+  }
+
+  /// Some rows of the list from `first` on, as they were at `version`.
+  private struct Rows {
+    var version = -1
+    var first = 0
+    var rows: [CompletionRow] = []
+  }
+
   /// The most rows an app gets, so a long list costs a key no more than a short one.
   static let sentRows = 100
+  private static let pageRows = 40
 
   /// What is left of a sum of fractions is no move.
   private static let still: CGFloat = 0.1
@@ -70,15 +98,32 @@ final class CompletionController {
     open: false, byHand: false, loading: false, strip: false, count: 0, selected: -1, start: 0, end: 0, version: 0,
     request: 0, requestDelay: 0)
 
-  /// Whether the last text or key came from the keyboard on the screen, a guess until the first one.
-  var onScreen = true
+  /// Whether the last text or key came from the keyboard on the screen, a guess until the first one. Set for each one.
+  var onScreen = true { didSet { touched = nil } }
 
   var open: Bool { state.open }
+
+  /// The list as the core has it since the last sync, which belongs to an older text while `stale`.
+  var current: CompletionState { state }
+
+  /// A finger or the keyboard on the screen is what the person uses now, and not a mouse or keys.
+  var byTouch: Bool { touched ?? onScreen }
+
   private(set) var enabled = false
+  private(set) var opening = Opening(start: 0, end: 0)
+
+  /// The last list was sent away, by Escape, a blur or the app, and did not end with its word.
+  private(set) var dismissed = false
 
   private let core: EditorCore
   private let host: any CompletionHost
   private var state = CompletionController.closed
+
+  // The editor draws the list, so it is read without a listener too and the highlight reaches every row.
+  private var drawn = false
+
+  // The last pointer was a finger or a pen, nil once a key or text came after it.
+  private var touched: Bool?
 
   /// Something changed since the last sync.
   private(set) var stale = false
@@ -105,6 +150,10 @@ final class CompletionController {
   private var rows: [CompletionRow] = []
   private var place = CGRect.zero
 
+  // The first rows, and a page of the others around the last one asked for.
+  private var first = Rows()
+  private var page = Rows()
+
   init(core: EditorCore, host: any CompletionHost) {
     self.core = core
     self.host = host
@@ -113,6 +162,14 @@ final class CompletionController {
   func configure(_ config: CompletionConfig) {
     if !config.enabled && !enabled { return }
     enabled = config.enabled
+    let before = drawn
+    drawn = config.enabled && config.display != .app
+    // The core does not hear who draws the list, and an open one would keep the highlight and the keys of a strip.
+    if drawn != before {
+      var off = config
+      off.enabled = false
+      core.completions.configure(off)
+    }
     core.completions.configure(config)
     stale = true
     flush()
@@ -157,13 +214,25 @@ final class CompletionController {
     if due != 0 { ask(due) }
   }
 
-  func key(_ key: CompletionKey) -> CompletionKeyResult {
+  /// A finger, a pen or a mouse button went down on the editor or its list.
+  func pointerDown(mouse: Bool) {
+    touched = !mouse
+  }
+
+  /// `page` is how many rows show, by which Page Up and Page Down move. With 0 they move as the core does.
+  func key(_ key: CompletionKey, page: Int = 0) -> CompletionKeyResult {
     flush()
     if !open { return .pass }
+    let before = state.selected
     let result = core.completions.key(key, flags())
+    if key == .escape && result == .handled { dismissed = true }
     resync()
+    if page > 0 && open && result == .handled {
+      if key == .pageDown { highlight(min(before + page, state.count - 1)) }
+      if key == .pageUp { highlight(max(before - page, 0)) }
+    }
     // An app draws the rows it was sent, so the highlight wraps at the last of those.
-    if open && state.selected >= Self.sentRows { highlight(key == .down ? 0 : Self.sentRows - 1) }
+    if !drawn && open && state.selected >= Self.sentRows { highlight(key == .down ? 0 : Self.sentRows - 1) }
     return result
   }
 
@@ -178,6 +247,7 @@ final class CompletionController {
     flush()
     typed = false
     hidden = depth > 0
+    dismissed = true
     core.completions.hide()
     resync()
   }
@@ -189,14 +259,49 @@ final class CompletionController {
     if index == -1 { return highlight(-1) }
     guard rows.indices.contains(index) else { return }
     let id = rows[index].id
-    if let now = core.completions.rows(0, Self.sentRows).firstIndex(where: { $0.id == id }) { highlight(now) }
+    if let now = head().firstIndex(where: { $0.id == id }) { highlight(now) }
+  }
+
+  /// `index` is a row of the list as it is now. A strip has no highlight, since Tab takes its first chip.
+  func highlight(_ index: Int) {
+    if state.strip { return }
+    core.completions.select(index)
+    resync()
+  }
+
+  /// The first rows, read once for each change. A closed list keeps its last ones, for a strip that stays a moment.
+  func head() -> [CompletionRow] {
+    if state.open && first.version != state.version {
+      first = Rows(version: state.version, rows: core.completions.rows(0, Self.sentRows))
+    }
+    return first.rows
+  }
+
+  /// The row at `index`. The ones behind `head` are read a page at a time.
+  func row(at index: Int) -> CompletionRow? {
+    if index < Self.sentRows {
+      let rows = head()
+      return rows.indices.contains(index) ? rows[index] : nil
+    }
+    if state.open && (page.version != state.version || !page.rows.indices.contains(index - page.first)) {
+      let from = max(Self.sentRows, index - Self.pageRows / 2)
+      page = Rows(version: state.version, first: from, rows: core.completions.rows(from, Self.pageRows))
+    }
+    let at = index - page.first
+    return page.rows.indices.contains(at) ? page.rows[at] : nil
   }
 
   /// `index` as in `select`, -1 for the highlighted row or the first. Never with marked text, which closes the list.
   func accept(_ index: Int) -> Bool {
     flush()
     if !open || !(index == -1 || rows.indices.contains(index)) { return false }
-    let id = index == -1 ? -1 : rows[index].id
+    return accept(id: index == -1 ? -1 : rows[index].id)
+  }
+
+  /// The item with this id, also when a letter took its row away since.
+  func accept(id: Int) -> Bool {
+    flush()
+    if !open { return false }
     depth += 1
     let accepted = core.completions.accept(id)
     depth -= 1
@@ -224,7 +329,7 @@ final class CompletionController {
     if !state.open && !told { return }
     told = state.open
     place = now
-    if !same { rows = state.open ? core.completions.rows(0, Self.sentRows) : [] }
+    if !same { rows = state.open ? head() : [] }
     listener(
       CompletionList(
         open: state.open, rows: rows, total: state.count, selected: state.selected, start: state.start, end: state.end,
@@ -251,21 +356,22 @@ final class CompletionController {
     if last != .edit { flush() }
   }
 
-  private func highlight(_ index: Int) {
-    core.completions.select(index)
-    resync()
-  }
-
   private func flags() -> CompletionFlags {
     var flags: CompletionFlags = []
     if onScreen { flags.insert(.onScreen) }
     if host.suspended { flags.insert(.suspended) }
+    if drawn && host.strip { flags.insert(.strip) }
     return flags
   }
 
   private func took(_ next: CompletionState) {
+    if next.open && !state.open {
+      opening = Opening(start: next.start, end: next.end)
+      dismissed = false
+    }
+    let moved = next.version != state.version
     state = next
-    if next.version != sentVersion && host.listener != nil { host.changed() }
+    if (drawn && moved) || (next.version != sentVersion && host.listener != nil) { host.changed() }
     let wanted = next.request == asked ? 0 : next.request
     if wanted != waiting {
       timer?.cancel()

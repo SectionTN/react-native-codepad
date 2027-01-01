@@ -81,11 +81,10 @@ final class CodeEditorView: UIScrollView {
     var snapshot: Snapshot? { view.snapshot }
     var listener: ((CompletionList) -> Void)? { view.onCompletions }
     var suspended: Bool { view.textInput.session.marked != nil }
+    var strip: Bool { view.suggestionOverlay?.stripStands ?? false }
 
     func schedule(after millis: Int, _ task: @escaping @MainActor () -> Void) -> any CompletionTask {
-      let item = DispatchWorkItem { MainActor.assumeIsolated { task() } }
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(millis), execute: item)
-      return item
+      DispatchWorkItem.onMain(after: millis, task)
     }
 
     func request(_ request: CompletionRequest, textBefore: String) {
@@ -105,6 +104,49 @@ final class CodeEditorView: UIScrollView {
     func changed() {
       if !view.layingOut { view.setNeedsLayout() }
     }
+  }
+
+  /// What a list the editor draws itself needs of the view.
+  private final class OverlayHost: SuggestionOverlayHost {
+    private unowned let view: CodeEditorView
+
+    init(_ view: CodeEditorView) {
+      self.view = view
+    }
+
+    var config: CompletionConfig { view.completionConfig }
+    var theme: ThemeColors { view.theme }
+    var font: CTFont { view.font }
+    var keyboard: Keyboard { view.keyboard }
+    var keyboardOffset: CGFloat { view.keyboardOffset }
+
+    var bottomBar: CGFloat {
+      guard let window = view.window else { return 0 }
+      return max(0, window.bounds.height - view.restingTop(of: window))
+    }
+
+    func wordInView() -> Bool { view.caretInView() }
+
+    func wordBox(start: Int, end: Int) -> CGRect {
+      let m = view.rowMetrics()
+      let line = view.docLineAt(start)
+      let layout = (view.cache[line] ?? view.layoutLine(line)).layout
+      let from = start - view.docLineStart(line)
+      let to = end - view.docLineStart(line)
+      let first = layout.rowOf(from)
+      // The end of a word can be the start of the next row.
+      let last = to > from ? layout.rowOf(to - 1) : first
+      // In right-to-left text the word starts at its right edge.
+      let x = layout.rowOf(to) == first ? min(layout.caretX(from), layout.caretX(to)) : layout.caretX(from)
+      let top = CGFloat(view.viewport.lineTop(line) + first * m.rowHeight)
+      return CGRect(
+        x: view.viewport.viewX(x) + view.bounds.minX, y: top + view.bounds.minY, width: 0,
+        height: CGFloat((last - first + 1) * m.rowHeight))
+    }
+
+    func accept(_ id: Int) -> Bool { view.finishAccept(view.completions.accept(id: id)) }
+    func tapTaken(at point: CGPoint, of list: UIView) { view.textInput.tapTaken(at: list.convert(point, to: view.textInput)) }
+    func listOpens() { view.textInput.menu.hide() }
   }
 
   /// An animated scrollToLine in flight.
@@ -145,6 +187,10 @@ final class CodeEditorView: UIScrollView {
   private var search: SearchController?
   private(set) lazy var completions = CompletionController(core: core, host: ListHost(self))
   private var completionConfig = CompletionConfig()
+  /// The list the editor draws, with the presses that hold the room of its strip. Nil while it draws none.
+  private(set) var suggestionOverlay: SuggestionOverlay?
+  private var touchWatch: TouchWatch?
+  private var roomHold: RoomHold?
   private var layingOut = false
   // The scrollers around the editor while a list is open, and whether one hid the caret since the last draw.
   private var listWatch: [NSKeyValueObservation] = []
@@ -191,6 +237,9 @@ final class CodeEditorView: UIScrollView {
   private var contentInsetRight: CGFloat = 0
   private(set) var keyboardInset: CGFloat = 0
   private var keyboardTop: CGFloat = .greatestFiniteMagnitude
+  private var keyboardRest: CGFloat = .greatestFiniteMagnitude
+  // What a strip that any letter can bring takes over the keyboard, so that a letter scrolls nothing.
+  private var stripRoom: CGFloat = 0
   // Page mode under avoidKeyboard: a reveal due after layout, the scrollers watched, the last room, a short reveal.
   private var pageRevealPending = false
   private var pageWatch: [NSKeyValueObservation] = []
@@ -306,7 +355,11 @@ final class CodeEditorView: UIScrollView {
     metrics = nil
     placeholderLayout = nil
     // A line height alone changes no width and no wrapped row.
-    relayout(keepsSizes: CFEqual(font, old))
+    let keepsSizes = CFEqual(font, old)
+    relayout(keepsSizes: keepsSizes)
+    if !keepsSizes { suggestionOverlay?.fontChanged() }
+    // The chips of a strip are as high as the font needs.
+    updateStripRoom()
   }
 
   /// The family lookup also answers expo-font's keys, which `UIFont(name:)` never sees.
@@ -371,8 +424,34 @@ final class CodeEditorView: UIScrollView {
   private func configureCompletions() {
     var config = completionConfig
     config.enabled = config.enabled && !isReadOnly
+    drawList(config.enabled && config.display != .app)
     completions.configure(config)
     textInput.setOffersCompletions(config.enabled)
+  }
+
+  private func drawList(_ on: Bool) {
+    if !on {
+      dropList()
+    } else if suggestionOverlay == nil {
+      suggestionOverlay = SuggestionOverlay(editor: self, list: completions, host: OverlayHost(self))
+      let watch = TouchWatch(host: self)
+      addGestureRecognizer(watch)
+      touchWatch = watch
+      roomHold = RoomHold(
+        schedule: { DispatchWorkItem.onMain(after: $0, $1) }, released: { [weak self] in self?.updateStripRoom() })
+    }
+    followKeyboard()
+    updateStripRoom()
+  }
+
+  private func dropList() {
+    suggestionOverlay?.stop()
+    suggestionOverlay = nil
+    if let touchWatch { removeGestureRecognizer(touchWatch) }
+    touchWatch = nil
+    roomHold?.clear()
+    roomHold = nil
+    updateStripRoom()
   }
 
   func setPlaceholder(_ text: String?) {
@@ -402,28 +481,64 @@ final class CodeEditorView: UIScrollView {
   }
 
   /// The top of the keyboard layout guide in window points from KeyboardInsetTracker, .greatestFiniteMagnitude with
-  /// none. Tests inject one here.
-  func applyKeyboardTop(_ points: CGFloat) {
+  /// none, and where it will rest once the keyboard is still. Tests inject them here.
+  func applyKeyboardTop(_ points: CGFloat, rest: CGFloat? = nil) {
+    let before = keyboard
     let moved = points != keyboardTop
     keyboardTop = points
+    keyboardRest = rest ?? points
+    updateStripRoom()
     updateKeyboardInset()
     // The tracker repeats an unchanged top, which must not undo a scroll by hand.
-    if moved { pageChanged() }
+    if moved && avoidsKeyboard { pageChanged() }
+    if keyboard != before { suggestionOverlay?.keyboardChanged(from: before) }
+  }
+
+  private var keyboard: Keyboard {
+    guard keyboardTop != .greatestFiniteMagnitude, let height = window?.bounds.height else { return Keyboard() }
+    return Keyboard(now: max(0, height - keyboardTop), rest: max(0, height - keyboardRest))
   }
 
   // Up while the guide sits above where it rests, so a resting guide takes neither the offset nor a page reveal.
   private var keyboardUp: Bool {
-    if keyboardTop == .greatestFiniteMagnitude { return false }
-    let resting = keyboardTracker?.restingTop() ?? window?.bounds.height ?? .greatestFiniteMagnitude
-    return KeyboardInset.isUp(keyboardTop: keyboardTop, restingTop: resting)
+    window.map { KeyboardInset.isUp(keyboardTop: keyboardTop, restingTop: restingTop(of: $0)) } ?? false
   }
 
-  // A scrolling editor takes its overlap with the guide's top, raised by keyboardOffset while the keyboard is up.
+  // The top of the window's bottom safe area, where the guide rests and a strip without a keyboard stands.
+  private func restingTop(of window: UIWindow) -> CGFloat {
+    let height = window.bounds.height
+    return min(height, keyboardTracker?.restingTop() ?? height - window.safeAreaInsets.bottom)
+  }
+
+  // What the caret's row stays over in both modes, nil with nothing in its way.
+  private func caretFloor() -> CaretFloor? {
+    guard let window else { return nil }
+    return KeyboardInset.caretFloor(
+      keyboardTop: keyboardTop, restingTop: restingTop(of: window), offset: keyboardOffset, strip: stripRoom)
+  }
+
+  private func updateStripRoom() {
+    if roomHold?.holds == true { return }
+    let room = hasFocus && avoidsKeyboard ? suggestionOverlay?.room() ?? 0 : 0
+    if room == stripRoom { return }
+    let grows = room > stripRoom
+    stripRoom = room
+    updateKeyboardInset()
+    if !watchesPage { return }
+    pageRoomSeen = pageRoomNow()
+    // The tap that brought the focus moved the caret since the last frame, so the next one reveals it.
+    if grows && !pageHeld() {
+      pageRevealPending = true
+      setNeedsLayout()
+    }
+  }
+
+  // A scrolling editor takes its overlap with what the caret stays over, or with the guide's top while that rests.
   private func updateKeyboardInset() {
     var inset: CGFloat = 0
-    if scrollsVertically, keyboardTop != .greatestFiniteMagnitude, let window {
+    if scrollsVertically, avoidsKeyboard, let window {
       let bottom = convert(bounds, to: window).maxY
-      let top = keyboardUp ? keyboardTop - keyboardOffset : keyboardTop
+      let top = caretFloor()?.limit ?? keyboardTop
       inset = KeyboardInset.overlap(viewBottomInWindow: bottom, windowHeight: window.bounds.height, keyboardTop: top)
     }
     if inset == keyboardInset { return }
@@ -432,7 +547,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   /// Page mode under avoidKeyboard: scrolls the nearest vertical scroller the least that shows the caret row inside
-  /// it and above the keyboard's top raised by keyboardOffset.
+  /// it and above the keyboard's top raised by keyboardOffset and a strip.
   private func revealInPage() {
     guard !scrollsVertically, avoidsKeyboard, hasFocus, let window, let caret = latestFrame.caret else { return }
     // No scroller has room yet, so the next size change tries again.
@@ -447,12 +562,13 @@ final class CodeEditorView: UIScrollView {
     let band: CGRect = page.convert(page.bounds, to: window)
     let up: CGFloat = page.contentOffset.y + inset.top
     let down: CGFloat = max(0, page.contentSize.height + inset.bottom - page.bounds.height - page.contentOffset.y)
-    let keyboard: Int32 = keyboardUp ? Self.int32(keyboardTop.rounded(.down)) : Int32.max
+    let floor = caretFloor()
+    let keyboard: Int32 = floor.map { Self.int32($0.top.rounded(.down)) } ?? Int32.max
     let top = Self.int32(rowTop.rounded(.down))
     let bottom = Self.int32(rowBottom.rounded(.up))
     let visibleTop = Self.int32((band.minY + inset.top).rounded(.up))
     let visibleBottom = Self.int32((band.maxY - inset.bottom).rounded(.down))
-    let offset = Self.int32(keyboardOffset.rounded())
+    let offset = Self.int32((floor?.raise ?? 0).rounded())
     let delta: Int32 = cp_page_reveal_delta(
       top, bottom, visibleTop, visibleBottom, keyboard, offset, Self.int32(up.rounded(.down)),
       Self.int32(down.rounded(.down)))
@@ -539,7 +655,7 @@ final class CodeEditorView: UIScrollView {
     let inset: UIEdgeInsets = page.adjustedContentInset
     let band: CGRect = page.convert(page.bounds, to: window)
     let above = scrollAbove(page)
-    let limit: CGFloat = keyboardUp ? keyboardTop - keyboardOffset : .greatestFiniteMagnitude
+    let limit: CGFloat = caretFloor()?.limit ?? .greatestFiniteMagnitude
     return PageRoom(
       scroller: ObjectIdentifier(page), top: band.minY + inset.top + above, bottom: band.maxY - inset.bottom + above,
       limit: limit, above: above, offset: page.contentOffset.y)
@@ -588,8 +704,17 @@ final class CodeEditorView: UIScrollView {
   /// Follows the window's keyboard while attached; off by default.
   func setAvoidKeyboard(_ on: Bool) {
     avoidsKeyboard = on
-    if on && window != nil { startKeyboardTracker() } else { stopKeyboardTracker() }
+    followKeyboard()
+    updateStripRoom()
+    updateKeyboardInset()
     watchPage()
+  }
+
+  // A drawn list stands on the keyboard, also in an editor that does not avoid it.
+  private func followKeyboard() {
+    let follows = window != nil && (avoidsKeyboard || suggestionOverlay != nil)
+    if follows { startKeyboardTracker() } else { stopKeyboardTracker() }
+    keyboardTracker?.followsFinger = suggestionOverlay != nil
   }
 
   /// While the keyboard is up, its top counts this much higher, for a toolbar riding the keyboard.
@@ -599,11 +724,12 @@ final class CodeEditorView: UIScrollView {
     keyboardOffset = points
     updateKeyboardInset()
     pageChanged()
+    suggestionOverlay?.wake()
   }
 
   private func startKeyboardTracker() {
     if keyboardTracker != nil { return }
-    let tracker = KeyboardInsetTracker(view: self) { [weak self] top in self?.applyKeyboardTop(top) }
+    let tracker = KeyboardInsetTracker(view: self) { [weak self] top, rest in self?.applyKeyboardTop(top, rest: rest) }
     keyboardTracker = tracker
     tracker.start()
   }
@@ -745,12 +871,22 @@ final class CodeEditorView: UIScrollView {
     if !hasFocus { focus() }
     if !hasFocus { return }
     revealSelection()
+    listMayOpen()
     completions.show()
+  }
+
+  // A strip or a popup is chosen by the keyboard as it is, and not as the last notification told.
+  private func listMayOpen() {
+    if suggestionOverlay != nil && !completions.open { keyboardTracker?.refresh() }
   }
 
   /// The edit is not the keyboard's own, so its input delegate hears of the new text and forgets the word it knew.
   func acceptCompletion(_ index: Int) -> Bool {
-    if !completions.accept(index) { return false }
+    finishAccept(completions.accept(index))
+  }
+
+  private func finishAccept(_ accepted: Bool) -> Bool {
+    if !accepted { return false }
     if !hasFocus { focus() }
     revealAfterInput()
     return true
@@ -758,15 +894,24 @@ final class CodeEditorView: UIScrollView {
 
   /// Asks an open list first. False when the key does what it does without one.
   func listTakes(_ key: CompletionKey) -> Bool {
-    switch completions.key(key) {
+    roomHold?.typed()
+    switch completions.key(key, page: suggestionOverlay?.pageRows ?? 0) {
     case .pass: return false
-    case .handled: return true
+    case .handled:
+      suggestionOverlay?.keyMoves()
+      return true
     case .accept: return acceptCompletion(-1)
     }
   }
 
+  /// The system's menu and a drawn list would cover each other.
+  func menuOpens() {
+    if suggestionOverlay != nil && completions.open { completions.hide() }
+  }
+
   /// Unmount: JavaScript is gone, so the list and its requests end without a word.
   func close() {
+    dropList()
     completions.close()
     watchList()
   }
@@ -792,6 +937,7 @@ final class CodeEditorView: UIScrollView {
 
   // The last draw can be older than the text, so the next one decides.
   private func pageScrolled() {
+    if !layingOut { suggestionOverlay?.editorMoved() }
     if pageHidCaret || caretInView() { return }
     pageHidCaret = true
     setNeedsLayout()
@@ -1028,6 +1174,7 @@ final class CodeEditorView: UIScrollView {
 
   /// Runs a key handler or keyboard call, marks the suggestion list and adds the time to the next paint line.
   func inputWork<T>(_ input: CompletionController.Input, _ block: () throws -> T) rethrows -> T {
+    roomHold?.typed()
     let started = CACurrentMediaTime()
     let list = completions
     list.beginInput()
@@ -1049,12 +1196,17 @@ final class CodeEditorView: UIScrollView {
       completions.hide()
     }
     watchPage()
+    updateStripRoom()
     setNeedsLayout()
     if focused { onEditorFocus?() } else { onEditorBlur?() }
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    // The list is in the window the editor was in.
+    suggestionOverlay?.stop()
+    roomHold?.clear()
+    updateStripRoom()
     if window == nil {
       stopLineScroll()
       textInput.menu.hide()
@@ -1069,7 +1221,7 @@ final class CodeEditorView: UIScrollView {
       leaveList()
     } else {
       _ = ensureEngine()
-      if avoidsKeyboard { startKeyboardTracker() }
+      followKeyboard()
       watchPage()
       if autoFocusPending { runAutoFocus() }
     }
@@ -1091,6 +1243,7 @@ final class CodeEditorView: UIScrollView {
     layingOut = true
     defer { layingOut = false }
     frameStart = CACurrentMediaTime()
+    if completions.stale { listMayOpen() }
     // UIKit's calls since the last frame are one batch. The sync reads the document, which the draw must not.
     completions.flush()
     let w = Int(bounds.width.rounded())
@@ -1106,6 +1259,7 @@ final class CodeEditorView: UIScrollView {
     let scrolled = scrollDirty
     if w == 0 || h == 0 {
       viewport.endDraw()
+      suggestionOverlay?.frame()
       return
     }
     if revealPending {
@@ -1179,6 +1333,7 @@ final class CodeEditorView: UIScrollView {
       pageHidCaret = completions.stale
       if !pageHidCaret && completions.open && !caretInView() { completions.hide() }
     }
+    suggestionOverlay?.frame()
     completions.report()
     watchList()
     if inputTime != 0 { logPaint() } else if scrolled { logFrame() }
@@ -1194,6 +1349,7 @@ final class CodeEditorView: UIScrollView {
     textInput.session = MarkedTextSession(core: core)
     search?.close()
     search = nil
+    dropList()
     completions.close()
     completions = CompletionController(core: core, host: ListHost(self))
     configureCompletions()
@@ -1483,6 +1639,8 @@ final class CodeEditorView: UIScrollView {
       onScrolled()
       moved = true
     }
+    // A window that makes room for the keyboard by itself moves the editor's end after the keyboard was told.
+    if stripRoom > 0 { updateKeyboardInset() }
     // An editor that grows with its text gives the page the room a short reveal lacked, and takes back the row its
     // own reveal scrolled to, which moves the caret on screen. A finger on a scroller above holds the retry.
     if watchesPage && (moved || (!pageHeld() && pageStillShort())) { pageRevealPending = true }
@@ -1867,6 +2025,20 @@ final class CodeEditorView: UIScrollView {
     let ms = Int((elapsed * 1000).rounded())
     let us = Int((elapsed * 1_000_000).rounded())
     DebugSwitch.log.info("{\"call\":\"frame\",\"ms\":\(ms, privacy: .public),\"us\":\(us, privacy: .public)}")
+  }
+}
+
+/// The presses on the editor, heard only while it draws a list.
+extension CodeEditorView: TouchWatchHost {
+  func touchDown(_ touch: UITouch, _ event: UIEvent, _ watch: TouchWatch) {
+    roomHold?.down()
+    completions.pointerDown(mouse: touch.type == .indirectPointer)
+  }
+
+  func touchMoved(_ touch: UITouch) {}
+
+  func touchUp(_ touch: UITouch, cancelled: Bool, _ watch: TouchWatch) {
+    if watch.count == 0 { roomHold?.up(finger: touch.type == .direct) }
   }
 }
 

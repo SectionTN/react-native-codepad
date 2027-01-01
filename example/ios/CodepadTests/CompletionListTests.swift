@@ -300,7 +300,8 @@ final class CompletionListTests: XCTestCase {
     var accepted: [Bool] = []
     hybrid.initialValue = ""
     hybrid.completions = NativeCompletionOptions(
-      enabled: true, builtIn: false, provider: true, triggerCharacters: "", minLength: 2)
+      enabled: true, builtIn: false, provider: true, triggerCharacters: "", minLength: 2, display: .none,
+      labels: NativeCompletionLabels(loading: "", empty: "", counts: [], kinds: []))
     hybrid.onCompletionRequest = { asked.append($0.id) }
     hybrid.onCompletionsChange = { lists.append(($0.open, $0.loading, $0.rows.map(\.label))) }
     hybrid.afterUpdate()

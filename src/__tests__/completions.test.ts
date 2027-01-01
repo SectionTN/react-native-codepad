@@ -434,14 +434,13 @@ describe('completionOptions', () => {
     expect(completionOptions(prop, true)).toEqual(expected);
   });
 
-  it('is off without a listener, since the editor draws no list and its keys would put in words nobody saw', () => {
+  it('is off without a listener and a display, since the keys of a list nobody sees would put in words', () => {
     expect(completionOptions(true, false)).toEqual(off);
     expect(completionOptions({ provider: () => null, display: 'none' }, false).enabled).toBe(false);
-    expect(completionOptions({ display: 'auto' }, false).enabled).toBe(false);
     expect(completionOptions({ display: 'none' }, true).enabled).toBe(true);
   });
 
-  it.each(['web', 'android'] as const)(
+  it.each(['web', 'android', 'ios'] as const)(
     'is on without a listener on %s once a display is asked for that the editor draws there',
     (platform) => {
       const enabled = (display?: string) =>
@@ -557,7 +556,6 @@ describe('the texts of the list', () => {
     const labels = { loading: 'x', empty: 'y', count };
     const none = { loading: '', empty: '', counts: [], kinds: [] };
     expect(completionOptions({ display: 'none', labels }, true).labels).toEqual(none);
-    expect(completionOptions({ display: 'auto', labels }, false).labels).toEqual(none);
     expect(count).not.toHaveBeenCalled();
   });
 });

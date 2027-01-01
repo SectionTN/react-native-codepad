@@ -19,6 +19,7 @@
 		55F34C7D88ADFB2728D44623 /* TextInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6191685A83EE035E525D2D44 /* TextInputTests.swift */; };
 		5A1D982E4E0FFEFAA662F67C /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ADB564FFC53EAD71BE35C574 /* Foundation.framework */; };
 		5C1E0B7A94D24F6EA3107C01 /* CompletionListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1E0B7A94D24F6EA3107C02 /* CompletionListTests.swift */; };
+		6A2F1C8BA5E3407FB4218D11 /* SuggestionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F1C8BA5E3407FB4218D12 /* SuggestionsTests.swift */; };
 		71DB77E7118EA072FCCA16A1 /* EditMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB491DCC9750FA23BAD95886 /* EditMenuTests.swift */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		77E4DC2FD1B23B76EB060A44 /* ToolbarApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EF449DDEB258D79CEA3F22 /* ToolbarApiTests.swift */; };
@@ -70,6 +71,7 @@
 		5709B34CF0A7D63546082F79 /* Pods-CodepadExample.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-CodepadExample.release.xcconfig"; path = "Target Support Files/Pods-CodepadExample/Pods-CodepadExample.release.xcconfig"; sourceTree = "<group>"; };
 		5BD68E46112559997B9B140B /* Pods-CodepadTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-CodepadTests.debug.xcconfig"; path = "Target Support Files/Pods-CodepadTests/Pods-CodepadTests.debug.xcconfig"; sourceTree = "<group>"; };
 		5C1E0B7A94D24F6EA3107C02 /* CompletionListTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CompletionListTests.swift; sourceTree = "<group>"; };
+		6A2F1C8BA5E3407FB4218D12 /* SuggestionsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SuggestionsTests.swift; sourceTree = "<group>"; };
 		5DBB89C709979FAAE1972B1E /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-CodepadExample/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-CodepadExample.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-CodepadExample.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		5E1B8D47C93A2F0A6D4E7B13 /* PageKeyboardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageKeyboardTests.swift; sourceTree = "<group>"; };
@@ -227,6 +229,7 @@
 				0A9F1DCEAA80D2FE89C5BB26 /* KeyFrameHighlightTests.swift */,
 				AC3DED79C5D26EBDEBBDB0A6 /* GapLayoutTests.swift */,
 				5C1E0B7A94D24F6EA3107C02 /* CompletionListTests.swift */,
+				6A2F1C8BA5E3407FB4218D12 /* SuggestionsTests.swift */,
 				7B7F78BC2315FDCD24CC3788 /* DecorationPaintTests.swift */,
 			);
 			name = CodepadTests;
@@ -532,6 +535,7 @@
 				886FE20130DB50D29808051C /* KeyFrameHighlightTests.swift in Sources */,
 				828B78BB2272434BF5005EAC /* GapLayoutTests.swift in Sources */,
 				5C1E0B7A94D24F6EA3107C01 /* CompletionListTests.swift in Sources */,
+				6A2F1C8BA5E3407FB4218D11 /* SuggestionsTests.swift in Sources */,
 				34E741CBCD7834671FD012C4 /* DecorationPaintTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

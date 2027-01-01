@@ -504,6 +504,31 @@ final class CompletionControllerTests: XCTestCase {
     XCTAssertEqual(t.asked.last, CompletionHarness.Asked.none)
   }
 
+  // A strip has no highlight and leaves the arrows to the caret, so an app could mark nothing in a list that began as one.
+  func testAnOpenListClosesWhenTheAppBeginsOrEndsToDrawItUntilTheNextLetter() {
+    let strip = CompletionConfig(enabled: true, display: .strip)
+    let own = CompletionConfig(enabled: true, display: .app)
+    for (before, after) in [(strip, own), (own, strip)] {
+      let t = CompletionHarness("console ", before)
+      t.asStrip = true
+      t.type("co")
+      XCTAssertEqual(t.event()?.open, true)
+      var texts = before
+      texts.labels.empty = "Nothing"
+      t.list.configure(texts)
+      XCTAssertTrue(t.list.open, "other texts keep it")
+      t.list.configure(after)
+      XCTAssertEqual(t.event()?.open, false)
+      t.type("n")
+      XCTAssertEqual(t.event()?.open, true)
+      XCTAssertEqual(t.list.current.strip, after.display == .strip)
+      if after.display == .app {
+        t.list.select(-1)
+        XCTAssertEqual(t.event()?.selected, -1)
+      }
+    }
+  }
+
   // The view that closes it is gone, and JavaScript with it.
   func testClosedItNeverCallsTheAppAgain() {
     let t = CompletionHarness("console ", both)

@@ -40,6 +40,12 @@ final class GestureMachine {
     }
   }
 
+  private struct Tap {
+    let x: CGFloat
+    let y: CGFloat
+    let time: TimeInterval
+  }
+
   private enum State {
     case idle
     case pressed
@@ -52,17 +58,25 @@ final class GestureMachine {
   private var state = State.idle
   private var downX: CGFloat = 0
   private var downY: CGFloat = 0
-  private var lastTapTime: TimeInterval = -1
-  private var lastTapX: CGFloat = 0
-  private var lastTapY: CGFloat = 0
+  private var lastTap: Tap?
   private var tapCount = 0
+
+  // The last tap that something in front of the text took, and whether the press under way is its second half.
+  private var taken: Tap?
+  private var secondHalf = false
 
   init(host: any GestureHost, config: Config) {
     self.host = host
     self.config = config
   }
 
+  /// A double tap that began on the suggestion list ends on the text when the list is gone by then.
+  func tapTaken(x: CGFloat, y: CGFloat, time: TimeInterval) {
+    taken = Tap(x: x, y: y, time: time)
+  }
+
   func down(x: CGFloat, y: CGFloat, time: TimeInterval) {
+    secondHalf = near(taken, x, y, time)
     downX = x
     downY = y
     state = .pressed
@@ -114,25 +128,25 @@ final class GestureMachine {
   }
 
   private func tap(x: CGFloat, y: CGFloat, time: TimeInterval) {
-    if host.inGap(x: x, y: y) { return }
+    if secondHalf || host.inGap(x: x, y: y) { return }
     let offset = host.offsetAt(x: x, y: y)
-    let chained =
-      lastTapTime >= 0 && time - lastTapTime <= config.doubleTapTimeout
-      && distance(x - lastTapX, y - lastTapY) <= config.doubleTapSlop
-    tapCount = chained ? tapCount + 1 : 1
-    lastTapTime = time
-    lastTapX = x
-    lastTapY = y
+    tapCount = near(lastTap, x, y, time) ? tapCount + 1 : 1
+    lastTap = Tap(x: x, y: y, time: time)
     switch tapCount {
     case 2:
       host.selectWord(offset)
     case 3:
       // The chain restarts after a triple tap, so a fourth tap is a plain tap again.
-      lastTapTime = -1
+      lastTap = nil
       host.selectLine(offset)
     default:
       if host.caretHit(x: x, y: y) || host.insideSelection(offset) { host.showMenu() } else { host.placeCaret(offset) }
     }
+  }
+
+  private func near(_ tap: Tap?, _ x: CGFloat, _ y: CGFloat, _ time: TimeInterval) -> Bool {
+    guard let tap else { return false }
+    return time - tap.time <= config.doubleTapTimeout && distance(x - tap.x, y - tap.y) <= config.doubleTapSlop
   }
 
   private func distance(_ dx: CGFloat, _ dy: CGFloat) -> CGFloat {

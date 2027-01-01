@@ -66,6 +66,35 @@ final class GestureMachineTests: XCTestCase {
     XCTAssertEqual(h.calls.last, "caret 180")
   }
 
+  // A list in front of the text takes the first half of a double tap and can be gone before the second.
+  func testTheSecondHalfOfADoubleTapThatBeganOnAListDoesNothing() {
+    func after(_ act: (GestureMachine) -> Void) -> [String] {
+      let h = RecordingHost()
+      let m = GestureMachine(host: h, config: config)
+      m.tapTaken(x: 100, y: 10, time: 1)
+      act(m)
+      return h.calls.filter { $0 != "timer 0.4" && $0 != "cancel" }
+    }
+    XCTAssertEqual(after { tap($0, 139, 10, at: 1.29) }, [], "it comes up after the 0.3 s")
+    XCTAssertEqual(after { tap($0, 139, 10, at: 1.31) }, ["caret 139"], "too late")
+    XCTAssertEqual(after { tap($0, 141, 10, at: 1.1) }, ["caret 141"], "too far")
+    let third = after {
+      tap($0, 100, 10, at: 1.1)
+      tap($0, 100, 10, at: 1.4)
+    }
+    XCTAssertEqual(third, ["caret 100"])
+    let scroll = after {
+      $0.down(x: 100, y: 10, time: 1.1)
+      $0.move(x: 100, y: 50, time: 1.15)
+    }
+    XCTAssertEqual(scroll, ["yield"])
+    let long = after {
+      $0.down(x: 100, y: 10, time: 1.1)
+      $0.longPress()
+    }
+    XCTAssertEqual(long, ["caret 100", "loupe begin 100"])
+  }
+
   func testTripleTapSelectsTheLine() {
     let h = RecordingHost()
     let m = GestureMachine(host: h, config: config)

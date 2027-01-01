@@ -42,6 +42,8 @@ final class CompletionHarness: CompletionHost {
   private(set) var lastTask: (@MainActor () -> Void)?
 
   var listens = true
+  /// A list that opens now is drawn as a strip.
+  var asStrip = false
   /// Where the view draws offset 0, nil for a line it does not draw.
   var origin: CGPoint? = CGPoint(x: 40, y: 10)
   var placesRead = 0
@@ -71,6 +73,7 @@ final class CompletionHarness: CompletionHost {
 
   var listener: ((CompletionList) -> Void)? { listens ? { [weak self] in self?.lists.append($0) } : nil }
   var suspended: Bool { session.marked != nil }
+  var strip: Bool { asStrip }
 
   func schedule(after millis: Int, _ task: @escaping @MainActor () -> Void) -> any CompletionTask {
     let made = Task(due: clock.now + Int64(millis), run: task)

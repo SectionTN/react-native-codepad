@@ -29,6 +29,7 @@ final class KeyboardInsetTests: XCTestCase {
 
   func testKeyboardInsetExtendsTheScrollRangeAndLeavesTheContentSizeAlone() {
     let editor = launch(height: 400)
+    editor.setAvoidKeyboard(true)
     var sizes: [CGSize] = []
     editor.onContentSizeChange = { sizes.append($0) }
     let text = (0..<50).map { "line \($0)" }.joined(separator: "\n")
@@ -54,6 +55,7 @@ final class KeyboardInsetTests: XCTestCase {
 
   func testOverlapIsMeasuredInTheEditorsCoordinates() {
     let editor = launch(height: 300)
+    editor.setAvoidKeyboard(true)
     editor.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
     // A 300 pt keyboard over a 300 pt window: the editor ends 100 pt above the window bottom, so 200 pt overlap.
     editor.applyKeyboardTop(0)

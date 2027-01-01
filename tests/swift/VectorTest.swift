@@ -19,13 +19,17 @@ final class VectorTest: XCTestCase {
   func testCompletion() { runFile("completion") }
   func testCompletionBox() { runFile("completion-box") }
   func testCompletionLabels() { runFile("completion-labels") }
+  func testCompletionRows() { runFile("completion-rows") }
 
   private func runFile(_ area: String) {
     let url = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("vectors").appendingPathComponent("\(area).json")
-    guard let data = try? Data(contentsOf: url),
-      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    // Foundation refuses half a surrogate pair, which no Swift string can hold.
+    let half = #"\\uD[89AB]..(?!\\uD[C-F]..)"#
+    let text = ((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+      .replacingOccurrences(of: half, with: #"\\uFFFD"#, options: [.regularExpression, .caseInsensitive])
+    guard let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
       let cases = root["cases"] as? [[String: Any]]
     else {
       XCTFail("cannot load \(url.path)")
