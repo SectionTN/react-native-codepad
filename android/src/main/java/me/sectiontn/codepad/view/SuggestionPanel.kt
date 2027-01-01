@@ -35,6 +35,9 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
     fun hover(index: Int)
 
     fun pointerDown(mouse: Boolean)
+
+    /** A tap at this place of the panel's parent took an item. */
+    fun tapTaken(x: Float, y: Float)
   }
 
   protected val list = FadingList(context)
@@ -84,8 +87,10 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
       override fun accept(id: Int) {
         if (!host.accept(id)) return
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val root = parent as? ViewGroup ?: return
+        host.tapTaken(x + upX, y + upY)
         // A strip stays for a while and takes the second tap by itself.
-        if (!chips) (parent as? ViewGroup)?.let { cover.show(it, x + upX, y + upY, above = z) }
+        if (!chips) cover.show(root, x + upX, y + upY, above = z)
       }
     },
   )

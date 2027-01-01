@@ -28,6 +28,8 @@ export type SuggestionsHooks = {
   wordBox(start: number, end: number): WordBox | null;
   // Puts in the item with this id of the core, as a click on it does.
   accept(id: number): void;
+  // A click at this point of the page took an item.
+  tapTaken(x: number, y: number, time: number): void;
   // Asks for a frame, which calls draw.
   wake(): void;
 };
@@ -551,6 +553,7 @@ export class SuggestionsView {
       if (id >= 0) this.hooks.accept(id);
     } else if (press && press.id >= 0) {
       this.taken = { x: e.clientX, y: e.clientY, until: performance.now() + COVER_MS };
+      this.hooks.tapTaken(e.clientX, e.clientY, e.timeStamp);
       this.hooks.accept(press.id);
     }
   }

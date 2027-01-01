@@ -37,7 +37,7 @@ internal class SuggestionCover(context: Context) : View(context) {
   override fun onTouchEvent(event: MotionEvent): Boolean = true
 
   private companion object {
-    // Half of the smallest place a finger needs, and as far as the two taps of a person lie apart.
+    // Half of the smallest place a finger needs. The editor hears of the tap and ignores a second one from further away.
     const val REACH_DP = 24
   }
 }

@@ -33,15 +33,19 @@ export type GestureHost = {
 
 type State = 'idle' | 'pressed' | 'passed' | 'handleDrag' | 'longPressed' | 'wordDrag';
 
+type Tap = { x: number; y: number; time: number };
+
 // The touch state machine, as GestureMachine.kt without scrolling: past slop the browser scrolls and cancels.
 export class GestureMachine {
   private state: State = 'idle';
   private handle: HandleKind | null = null;
   private downX = 0;
   private downY = 0;
-  private lastTapTime = -1;
-  private lastTapX = 0;
-  private lastTapY = 0;
+  private lastTap: Tap | null = null;
+
+  // The last tap that something in front of the text took, and whether the press under way is its second half.
+  private taken: Tap | null = null;
+  private secondHalf = false;
 
   constructor(
     private readonly host: GestureHost,
@@ -53,9 +57,15 @@ export class GestureMachine {
     return this.state === 'handleDrag' || this.state === 'longPressed' || this.state === 'wordDrag';
   }
 
-  down(x: number, y: number, _time: number): void {
+  // A double tap that began on the suggestion list ends on the text when the list is gone by then.
+  tapTaken(x: number, y: number, time: number): void {
+    this.taken = { x, y, time };
+  }
+
+  down(x: number, y: number, time: number): void {
     this.downX = x;
     this.downY = y;
+    this.secondHalf = this.taken !== null && this.near(this.taken, x, y, time);
     this.handle = this.host.handleAt(x, y);
     if (this.handle) {
       this.state = 'handleDrag';
@@ -114,22 +124,20 @@ export class GestureMachine {
   }
 
   private tap(x: number, y: number, time: number): void {
-    if (this.host.inGap(x, y)) return;
+    if (this.secondHalf || this.host.inGap(x, y)) return;
     const offset = this.host.offsetAt(x, y);
-    const c = this.config;
-    const double =
-      this.lastTapTime >= 0 &&
-      time - this.lastTapTime <= c.doubleTapTimeout &&
-      Math.hypot(x - this.lastTapX, y - this.lastTapY) <= c.doubleTapSlop;
-    if (double) {
-      this.lastTapTime = -1;
+    if (this.lastTap && this.near(this.lastTap, x, y, time)) {
+      this.lastTap = null;
       this.host.selectWord(offset);
       return;
     }
-    this.lastTapTime = time;
-    this.lastTapX = x;
-    this.lastTapY = y;
+    this.lastTap = { x, y, time };
     if (this.host.insideSelection(offset)) this.host.showMenu();
     else this.host.placeCaret(offset);
+  }
+
+  private near(tap: Tap, x: number, y: number, time: number): boolean {
+    const { doubleTapTimeout, doubleTapSlop } = this.config;
+    return time - tap.time <= doubleTapTimeout && Math.hypot(x - tap.x, y - tap.y) <= doubleTapSlop;
   }
 }

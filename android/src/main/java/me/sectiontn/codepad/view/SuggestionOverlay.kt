@@ -46,6 +46,9 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     fun wordBox(start: Int, end: Int, out: RectF)
 
     fun accept(id: Int): Boolean
+
+    /** A tap at this place of the window's root took an item. */
+    fun tapTaken(x: Float, y: Float)
   }
 
   private val controller = SuggestionController(list, this)
@@ -325,6 +328,8 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
   override fun hover(index: Int) = controller.hover(index)
 
   override fun pointerDown(mouse: Boolean) = list.pointerDown(mouse)
+
+  override fun tapTaken(x: Float, y: Float) = host.tapTaken(x, y)
 
   private fun dp(px: Number): Double = px.toDouble() / density
 

@@ -158,7 +158,13 @@ class SuggestionsTest {
   }
 
   @Test
-  fun aTapTakesTheRowTheKeyboardStaysAndASecondTapMovesNoCaret() {
+  fun aTapTakesTheRowTheKeyboardStaysAndASecondTapMovesNoCaret() = secondTap(apart = 0)
+
+  // Further from the first than what stays over its place, and still a double tap for the editor.
+  @Test
+  fun aSecondTapFurtherAwayMovesNoCaretEither() = secondTap(apart = 40)
+
+  private fun secondTap(apart: Int) {
     launch().use { s ->
       val editor = s.editor()
       waitForWindowFocus(editor)
@@ -179,8 +185,9 @@ class SuggestionsTest {
         assertTrue("$y is over the text, which ends at ${box(editor)[3]}", y < box(editor)[3])
         tap(editor, x, y)
         assertEquals("${words}context$below", editor.core.document.text())
+        x += apart * editor.resources.displayMetrics.density
       }
-      // As far apart as the taps of a person's double tap. The popup is gone from the screen by then.
+      // As long after it as the second half of a person's double tap. The popup is gone from the screen by then.
       SystemClock.sleep(150)
       val caret = onMain { editor.core.selection }
       onMain {

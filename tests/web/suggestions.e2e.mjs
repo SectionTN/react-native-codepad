@@ -1248,6 +1248,34 @@ for (const engine of [chromium, webkit]) {
         }
       });
 
+      test('the second tap of a double tap on an item leaves the caret, also away from the first, and a later tap moves it', async () => {
+        for (const display of ['popup', 'strip']) {
+          const { page } = await open(`\n${LONG}`, {
+            at: 0,
+            items: words(6),
+            completions: { display },
+            page: phone,
+            layout: phoneLayout,
+          });
+          await setKeyboard(page, 400);
+          await tapKeys(page, 'co');
+          const { rows } = await opened(page);
+          const [x, y] = middle(rows[1].box);
+          await page.touchscreen.tap(x, y);
+          const taken = await caretOf(page);
+          await page.waitForTimeout(130);
+          await page.touchscreen.tap(x + 20, y - 40);
+          await settled(page);
+          assert.deepEqual(await caretOf(page), taken, display);
+          assert.ok(await page.evaluate(() => window.view.focused));
+          await page.waitForTimeout(400);
+          await page.touchscreen.tap(x + 20, y - 40);
+          await settled(page);
+          assert.notDeepEqual(await caretOf(page), taken, display);
+          await page.close();
+        }
+      });
+
       test('an open list takes another font size of the editor at once', async () => {
         const { page } = await open('', { items: words(6) });
         await page.keyboard.type('co');

@@ -1437,6 +1437,11 @@ class CodeEditorView(context: Context) : View(context) {
     }
 
     override fun accept(id: Int): Boolean = acceptItem { first -> completions.acceptId(id, first) }
+
+    override fun tapTaken(x: Float, y: Float) {
+      val origin = RectF().also { toRoot(it) }
+      gestures.tapTaken(x - origin.left, y - origin.top, SystemClock.uptimeMillis())
+    }
   }
 
   // From the editor to the root of its window, through the scroll and the transform of everything between them.

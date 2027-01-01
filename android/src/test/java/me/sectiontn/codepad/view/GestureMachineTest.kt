@@ -67,6 +67,25 @@ class GestureMachineTest {
     assertEquals(listOf("timer 400", "cancel", "menu"), selected.calls)
   }
 
+  // A list in front of the text takes the first half of a double tap and can be gone before the second.
+  @Test
+  fun theSecondHalfOfADoubleTapThatBeganOnAListDoesNothing() {
+    fun after(act: (GestureMachine) -> Unit): List<String> {
+      val h = FakeHost()
+      val m = machine(h)
+      m.tapTaken(100f, 10f, 1000)
+      act(m)
+      return h.calls - setOf("timer 400", "cancel")
+    }
+    fun tap(x: Float, time: Long): (GestureMachine) -> Unit = { it.down(x, 10f, time); it.up(x, 10f, time + 50, 0f, 0f) }
+    assertEquals("it comes up after the 300 ms", emptyList<String>(), after(tap(139f, 1290)))
+    assertEquals("too late", listOf("caret 139"), after(tap(139f, 1301)))
+    assertEquals("too far", listOf("caret 141"), after(tap(141f, 1100)))
+    assertEquals("the one after it", listOf("caret 100"), after { tap(100f, 1100)(it); tap(100f, 1400)(it) })
+    assertEquals("a scroll", "scroll begin", after { it.down(100f, 10f, 1100); it.move(100f, 50f, 1150) }[1])
+    assertEquals("a long press", listOf("disallow", "word 100", "menu"), after { it.down(100f, 10f, 1100); it.longPress() })
+  }
+
   @Test
   fun secondTapInsideTheWindowSelectsTheWord() {
     val h = FakeHost()
