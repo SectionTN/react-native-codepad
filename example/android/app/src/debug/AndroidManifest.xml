@@ -3,6 +3,7 @@
     <!-- Debug only host for the instrumented tests; an activity declared in the test APK runs outside the app process. -->
     <activity
       android:name="codepad.example.TestActivity"
+      android:enableOnBackInvokedCallback="true"
       android:exported="false"
       android:theme="@android:style/Theme.Material.Light.NoActionBar"
       android:windowSoftInputMode="stateHidden" />

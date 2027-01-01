@@ -116,7 +116,10 @@ export class CompletionController {
   configure(options: NativeCompletionOptions): void {
     if (!options.enabled && !this.enabled) return;
     this.enabled = options.enabled;
+    const before = this.drawn;
     this.drawn = options.enabled && options.display !== 'none';
+    // The core does not hear who draws the list, and an open one would keep the highlight and the keys of a strip.
+    if (this.drawn !== before) this.core.completions.configure({ ...options, enabled: false });
     this.core.completions.configure(options);
     this.sync();
   }

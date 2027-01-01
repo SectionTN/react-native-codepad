@@ -34,6 +34,7 @@ export class SuggestionStrip extends SuggestionPanel {
   private start = EDGE;
   // How wide a chip can be.
   private most = MAX_CHIP;
+  private still = false;
 
   constructor(name: string) {
     // Taller than the strip, which leaves a scrollbar outside.
@@ -45,6 +46,7 @@ export class SuggestionStrip extends SuggestionPanel {
 
   // enters: with the motion of a list that was not there.
   open(style: SuggestionStyle, enters: boolean): void {
+    this.keepStill(false);
     this.ends = [];
     this.begin(style);
     put(this.content, 'height', `${CHIP_HEIGHT}px`);
@@ -110,10 +112,17 @@ export class SuggestionStrip extends SuggestionPanel {
     this.motion.stop();
   }
 
+  // While it stays after its word it does not scroll, since only the chips in view are there.
+  keepStill(on: boolean): void {
+    this.still = on;
+    put(this.scroller, 'overflow-x', on ? 'hidden' : 'auto');
+  }
+
   // A wheel that turns up or down moves the chips sideways, and nothing under them.
   wheel(e: WheelEvent): void {
     if (e.ctrlKey) return;
     e.preventDefault();
+    if (this.still) return;
     const by = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     this.scroller.scrollLeft += e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? by : by * 20;
   }

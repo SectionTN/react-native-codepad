@@ -53,11 +53,19 @@ class GestureMachine(private val host: Host, private val config: Config) {
   private var downY = 0f
   private var lastX = 0f
   private var lastY = 0f
-  private var lastTapTime = -1L
-  private var lastTapX = 0f
-  private var lastTapY = 0f
+  private var lastTap: Tap? = null
+
+  // The last tap that something in front of the text took, and whether the press under way is its second half.
+  private var taken: Tap? = null
+  private var secondHalf = false
+
+  /** A double tap that began on the suggestion list ends on the text when the list is gone by then. */
+  fun tapTaken(x: Float, y: Float, time: Long) {
+    taken = Tap(x, y, time)
+  }
 
   fun down(x: Float, y: Float, time: Long) {
+    secondHalf = near(taken, x, y, time)
     holdingParent = false
     downX = x
     downY = y
@@ -150,18 +158,19 @@ class GestureMachine(private val host: Host, private val config: Config) {
   private fun scrollBy(dx: Float, dy: Float) = host.scrollBy(dx, if (host.scrollsVertically) dy else 0f)
 
   private fun tap(x: Float, y: Float, time: Long) {
-    if (host.inGap(x, y)) return
+    if (secondHalf || host.inGap(x, y)) return
     val offset = host.offsetAt(x, y)
-    val doubleTap = lastTapTime >= 0 && time - lastTapTime <= config.doubleTapTimeout &&
-      hypot(x - lastTapX, y - lastTapY) <= config.doubleTapSlop
-    if (doubleTap) {
-      lastTapTime = -1
+    if (near(lastTap, x, y, time)) {
+      lastTap = null
       host.selectWord(offset)
       return
     }
-    lastTapTime = time
-    lastTapX = x
-    lastTapY = y
+    lastTap = Tap(x, y, time)
     if (host.insideSelection(offset)) host.showMenu() else host.placeCaret(offset)
   }
+
+  private fun near(tap: Tap?, x: Float, y: Float, time: Long): Boolean =
+    tap != null && time - tap.time <= config.doubleTapTimeout && hypot(x - tap.x, y - tap.y) <= config.doubleTapSlop
+
+  private class Tap(val x: Float, val y: Float, val time: Long)
 }

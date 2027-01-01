@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { render } from '@testing-library/react-native';
 import { Activity, createRef } from 'react';
+import { Platform } from 'react-native';
 import { CodeEditor } from '../CodeEditor';
 import { popupColors, type StyledCompletionOptions } from '../completionStyle';
 import type { CodeEditorViewProps } from '../specs/CodeEditorView.nitro';
@@ -541,6 +542,23 @@ describe('CodeEditor', () => {
     for (const completions of [false, undefined]) {
       await api.rerender(<CodeEditor completions={completions} onCompletionsChange={listen} />);
       expect(host(api).completions).toMatchObject({ enabled: false });
+    }
+  });
+
+  it.each<['android' | 'ios', boolean]>([
+    ['android', true],
+    ['ios', false],
+  ])('without a listener on %s, completions with a popup are on: %p', async (os, enabled) => {
+    const platform = jest.replaceProperty(Platform, 'OS', os);
+    const completions: StyledCompletionOptions = { display: 'popup' };
+    try {
+      const api = await render(
+        <CodeEditor completions={completions as CodeEditorProps['completions']} />,
+      );
+      expect(host(api).completions).toMatchObject({ enabled });
+      expect(host(api).theme.popup === undefined).toBe(!enabled);
+    } finally {
+      platform.restore();
     }
   });
 

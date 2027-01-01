@@ -1,6 +1,7 @@
 package me.sectiontn.codepad.view
 
 import me.sectiontn.codepad.core.CompletionConfig
+import me.sectiontn.codepad.core.CompletionDisplay
 import me.sectiontn.codepad.core.CompletionFlags
 import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.CompletionKeyResult
@@ -60,6 +61,9 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     /** Nobody waits for the last request any more. */
     fun dropRequest()
 
+    /** Whether a list the editor draws would open as a strip now. */
+    fun strip(): Boolean
+
     /** Where an offset is in the frame just drawn, null when its line is not laid out. */
     fun placeAt(offset: Int): CompletionPlace?
 
@@ -67,13 +71,38 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     fun changed()
   }
 
+  /** The word as it was when a list opened, another object for each list. */
+  class Opening(val start: Int, val end: Int)
+
   /** Whether the last text or key came from a keyboard on the screen, a guess until the first one. */
   var onScreen = true
 
   val open: Boolean get() = state.open
 
+  /** The list as the core has it since the last sync. */
+  val current: CompletionState get() = state
+
+  /** False in the middle of a batch, when [current] belongs to the text before it. */
+  val settled: Boolean get() = !stale
+
+  var opening = Opening(0, 0)
+    private set
+
+  /** The last list was sent away, by Escape, a blur or the app, and did not end with its word. */
+  var dismissed = false
+    private set
+
+  /** A finger or the keyboard on the screen is what the person uses now, and not a mouse or keys. */
+  val byTouch: Boolean get() = touched ?: onScreen
+
   var enabled = false
     private set
+
+  // The editor draws the list, so it is read without a listener too and the highlight reaches every row.
+  private var drawn = false
+
+  // The last pointer was a finger or a pen, null once a key or text came after it.
+  private var touched: Boolean? = null
 
   private var state = CLOSED
 
@@ -98,9 +127,17 @@ class CompletionController(private val core: EditorCore, private val host: Host)
   private var rows: List<CompletionRow> = emptyList()
   private var place = CompletionPlace.NOWHERE
 
+  // The first rows, and a page of the others around the last one asked for.
+  private var head = Rows(-1, 0, emptyList())
+  private var page = Rows(-1, 0, emptyList())
+
   fun configure(config: CompletionConfig) {
     if (!config.enabled && !enabled) return
     enabled = config.enabled
+    val before = drawn
+    drawn = config.enabled && config.display != CompletionDisplay.App
+    // The core does not hear who draws the list, and an open one would keep the highlight and the keys of a strip.
+    if (drawn != before) core.completions.configure(config.copy(enabled = false))
     core.completions.configure(config)
     resync()
   }
@@ -128,6 +165,12 @@ class CompletionController(private val core: EditorCore, private val host: Host)
   fun keyDown(code: Int, onScreen: Boolean) {
     this.onScreen = onScreen
     heldKey = code
+    touched = null
+  }
+
+  /** A finger, a pen or a mouse button went down on the editor or its list. */
+  fun pointerDown(mouse: Boolean) {
+    touched = !mouse
   }
 
   /** In fast typing a key comes up after the next one went down, and that one is still held then. */
@@ -138,6 +181,7 @@ class CompletionController(private val core: EditorCore, private val host: Host)
   /** The keyboard app sends text or an edit. With a key held it does so for that key. */
   fun fromKeyboardApp() {
     if (heldKey == NO_KEY) onScreen = true
+    touched = null
   }
 
   /** The editor lost the focus, and the keyboard its batch. */
@@ -159,13 +203,20 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     took(core.completions.sync(host.snapshot, flags))
   }
 
-  fun key(key: CompletionKey): CompletionKeyResult {
+  /** [page] is how many rows show, by which Page Up and Page Down move. With 0 they move as the core does. */
+  fun key(key: CompletionKey, page: Int = 0): CompletionKeyResult {
     flush()
     if (!open) return CompletionKeyResult.Pass
+    val before = state.selected
     val result = core.completions.key(key, flags())
+    if (key == CompletionKey.Escape && result == CompletionKeyResult.Handled) dismissed = true
     resync()
+    if (page > 0 && open && result == CompletionKeyResult.Handled) {
+      if (key == CompletionKey.PageDown) highlight(minOf(before + page, state.count - 1))
+      if (key == CompletionKey.PageUp) highlight(maxOf(before - page, 0))
+    }
     // An app draws the rows it was sent, so the highlight wraps at the last of those.
-    if (open && state.selected >= SENT_ROWS) highlight(if (key == CompletionKey.Down) 0 else SENT_ROWS - 1)
+    if (!drawn && open && state.selected >= SENT_ROWS) highlight(if (key == CompletionKey.Down) 0 else SENT_ROWS - 1)
     return result
   }
 
@@ -179,6 +230,7 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     if (!enabled) return
     // A letter still waiting for the end of its batch must not open the list again.
     typed = false
+    dismissed = true
     core.completions.hide()
     resync()
   }
@@ -188,14 +240,42 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     flush()
     if (!open) return
     val id = rows.getOrNull(index)?.id
-    val now = if (id == null) -1 else core.completions.rows(0, SENT_ROWS).indexOfFirst { it.id == id }
+    val now = if (id == null) -1 else head().indexOfFirst { it.id == id }
     if (now >= 0 || index == -1) highlight(now)
+  }
+
+  /** [index] is a row of the list as it is now. A strip has no highlight, since Tab takes its first chip. */
+  fun highlight(index: Int) {
+    if (state.strip) return
+    core.completions.select(index)
+    resync()
+  }
+
+  /** The first rows, read once for each change. A closed list keeps its last ones, for a strip that stays a moment. */
+  fun head(): List<CompletionRow> {
+    if (state.open && head.version != state.version) head = Rows(state.version, 0, core.completions.rows(0, SENT_ROWS))
+    return head.rows
+  }
+
+  /** The row at [index]. The ones behind [head] are read a page at a time. */
+  fun rowAt(index: Int): CompletionRow? {
+    if (index < SENT_ROWS) return head().getOrNull(index)
+    if (state.open && (page.version != state.version || index - page.first !in page.rows.indices)) {
+      val first = maxOf(SENT_ROWS, index - PAGE_ROWS / 2)
+      page = Rows(state.version, first, core.completions.rows(first, PAGE_ROWS))
+    }
+    return page.rows.getOrNull(index - page.first)
   }
 
   /** Inside an input call. [index] as in [select], -1 for the highlighted row or the first. [first] runs before the edit. */
   fun accept(index: Int, first: () -> Unit = {}): Boolean {
     if (!open) return false
-    val id = if (index == -1) -1 else rows.getOrNull(index)?.id ?: return false
+    return acceptId(if (index == -1) -1 else rows.getOrNull(index)?.id ?: return false, first)
+  }
+
+  /** The item with this id, also when a letter took its row away since. */
+  fun acceptId(id: Int, first: () -> Unit = {}): Boolean {
+    if (!open) return false
     first()
     return core.completions.accept(id)
   }
@@ -222,7 +302,7 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     if (!state.open && !told) return
     told = state.open
     place = now
-    if (!same) rows = if (state.open) core.completions.rows(0, SENT_ROWS) else emptyList()
+    if (!same) rows = if (state.open) head() else emptyList()
     listener(CompletionList(state.open, rows, state.count, state.selected, state.start, state.end, now, state.loading))
   }
 
@@ -241,17 +321,19 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     flush()
   }
 
-  private fun highlight(index: Int) {
-    core.completions.select(index)
-    resync()
-  }
-
   private fun flags(): Int =
-    (if (onScreen) CompletionFlags.ON_SCREEN else 0) or (if (host.suspended()) CompletionFlags.SUSPENDED else 0)
+    (if (onScreen) CompletionFlags.ON_SCREEN else 0) or
+      (if (host.suspended()) CompletionFlags.SUSPENDED else 0) or
+      (if (drawn && host.strip()) CompletionFlags.STRIP else 0)
 
   private fun took(next: CompletionState) {
+    if (next.open && !state.open) {
+      opening = Opening(next.start, next.end)
+      dismissed = false
+    }
+    val moved = next.version != state.version
     state = next
-    if (next.version != sentVersion && host.listener != null) host.changed()
+    if ((drawn && moved) || (next.version != sentVersion && host.listener != null)) host.changed()
     val wanted = if (next.request == asked) 0 else next.request
     if (wanted != waiting) {
       host.cancel(timer)
@@ -275,9 +357,13 @@ class CompletionController(private val core: EditorCore, private val host: Host)
     host.request(request, core.document.text(caret - request.position.column, caret))
   }
 
+  /** Some rows of the list from [first] on, as they were at [version]. */
+  private class Rows(val version: Int, val first: Int, val rows: List<CompletionRow>)
+
   private companion object {
     // The most rows an app gets, so a long list costs a key no more than a short one.
     const val SENT_ROWS = 100
+    const val PAGE_ROWS = 40
 
     // As KeyEvent.KEYCODE_UNKNOWN.
     const val NO_KEY = 0

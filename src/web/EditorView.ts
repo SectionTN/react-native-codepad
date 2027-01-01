@@ -1059,6 +1059,7 @@ export class EditorView {
           options: () => this.o,
           wordBox: (start, end) => this.wordBox(start, end),
           accept: (id) => this.acceptItem(() => this.completions.acceptId(id)),
+          tapTaken: (x, y, time) => this.pointer.tapTaken(x, y, time),
           wake: requestPump,
         })
       : null;

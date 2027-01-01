@@ -81,6 +81,24 @@ export function toPixels(length: number): number {
   return Math.round(length * ratio) / ratio;
 }
 
+/** The scroll nearest to at that shows a row with one more on each side, so that the one that fades is another. */
+export function scrollToRow(
+  at: number,
+  row: number,
+  from: number,
+  rows: number,
+  rowHeight: number,
+  height: number,
+): number {
+  const more = height >= rowHeight * 2 ? rowHeight : 0;
+  const highest = Math.max(0, row * rowHeight - more);
+  const lowest = (row + 1) * rowHeight + more - height;
+  // Where both do not fit, the side the highlight moves to counts.
+  const to =
+    row >= from ? Math.max(Math.min(at, highest), lowest) : Math.min(Math.max(at, lowest), highest);
+  return Math.max(0, Math.min(to, rows * rowHeight - height));
+}
+
 export type LabelPart = { text: string; matched: boolean };
 
 // What a person reads as one letter: a character with its marks, an emoji made of several, a flag.

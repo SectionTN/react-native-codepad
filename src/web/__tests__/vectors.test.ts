@@ -24,7 +24,7 @@ import {
 import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
-import { countLabel, kindLabel } from '../suggestionStyle';
+import { countLabel, kindLabel, labelParts, scrollToRow } from '../suggestionStyle';
 
 type Json = Record<string, unknown>;
 
@@ -307,6 +307,21 @@ class VectorRunner {
         this.lastResult = kindLabel({ loading: '', empty: '', counts: [], kinds }, kind);
         break;
       }
+      case 'labelRuns': {
+        const parts = labelParts(string(op, 'label'), op.matched as number[]);
+        this.lastResult = parts.map((p) => (p.matched ? `[${p.text}]` : p.text)).join('');
+        break;
+      }
+      case 'scrollToRow':
+        this.lastResult = scrollToRow(
+          int(op, 'at'),
+          int(op, 'row'),
+          int(op, 'from'),
+          int(op, 'rows'),
+          int(op, 'rowHeight'),
+          int(op, 'height'),
+        );
+        break;
       case 'pageReveal': {
         const [rowTop, rowBottom] = op.row as number[];
         const [visibleTop, visibleBottom] = op.visible as number[];

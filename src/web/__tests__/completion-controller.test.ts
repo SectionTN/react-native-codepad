@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { builtCore, loadCore } from '../../../tests/web/core';
+import type { StyledCompletionOptions } from '../../completionStyle';
 import { completionOptions, packAnswer } from '../../completions';
 import type { NativeCompletionRequest, NativeCompletions } from '../../specs/CodeEditorView.nitro';
-import type { CompletionAnswer, CompletionOptions } from '../../types';
+import type { CompletionAnswer } from '../../types';
 import { CompletionController } from '../CompletionController';
 import { EditorCore } from '../core/EditorCore';
 import type { CoreModule } from '../core/module';
@@ -20,7 +21,7 @@ afterEach(() => {
 });
 
 // An editor with its controller, typing through the core as the view does.
-function open(options: CompletionOptions | false, text = '') {
+function open(options: StyledCompletionOptions | false, text = '', asStrip = false) {
   const core = new EditorCore(m, text);
   const requests: NativeCompletionRequest[] = [];
   const events: NativeCompletions[] = [];
@@ -36,7 +37,7 @@ function open(options: CompletionOptions | false, text = '') {
     request: (r) => requests.push(r),
     changed: () => (view.listens ? (e) => events.push(e) : undefined),
     rectAt,
-    strip: () => false,
+    strip: () => asStrip,
     wake,
   });
   list.configure(completionOptions(options, true));
@@ -503,6 +504,31 @@ suite('CompletionController', () => {
     t.list.configure(completionOptions(false, true));
     expect(t.event()?.open).toBe(false);
     expect(t.requests.map((r) => r.id)).toEqual([expect.any(Number), 0]);
+  });
+
+  // A strip has no highlight, so an app could mark nothing in a list that began as one.
+  it('closes an open list when the app begins or ends to draw it, until the next letter', () => {
+    const strip: StyledCompletionOptions = { display: 'strip' };
+    const own: StyledCompletionOptions = { display: 'none' };
+    for (const [before, after] of [
+      [strip, own],
+      [own, strip],
+    ] as const) {
+      const t = open(before, 'console ', true);
+      t.type('co');
+      expect(t.event()?.open).toBe(true);
+      t.list.configure(completionOptions({ ...before, labels: { empty: 'Nothing' } }, true));
+      expect(t.list.open).toBe(true);
+      t.list.configure(completionOptions(after, true));
+      expect(t.event()?.open).toBe(false);
+      t.type('n');
+      expect(t.event()?.open).toBe(true);
+      expect(t.list.current?.strip).toBe(after === strip);
+      if (after === own) {
+        t.list.select(-1);
+        expect(t.event()?.selected).toBe(-1);
+      }
+    }
   });
 
   it.each([

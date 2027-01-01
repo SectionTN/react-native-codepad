@@ -1248,6 +1248,176 @@ for (const engine of [chromium, webkit]) {
         }
       });
 
+      test('the second tap of a double tap on an item leaves the caret, also away from the first, and a later tap moves it', async () => {
+        for (const display of ['popup', 'strip']) {
+          const { page } = await open(`\n${LONG}`, {
+            at: 0,
+            items: words(6),
+            completions: { display },
+            page: phone,
+            layout: phoneLayout,
+          });
+          await setKeyboard(page, 400);
+          await tapKeys(page, 'co');
+          const { rows } = await opened(page);
+          const [x, y] = middle(rows[1].box);
+          await page.touchscreen.tap(x, y);
+          const taken = await caretOf(page);
+          await page.waitForTimeout(130);
+          await page.touchscreen.tap(x + 20, y - 40);
+          await settled(page);
+          assert.deepEqual(await caretOf(page), taken, display);
+          assert.ok(await page.evaluate(() => window.view.focused));
+          await page.waitForTimeout(400);
+          await page.touchscreen.tap(x + 20, y - 40);
+          await settled(page);
+          assert.notDeepEqual(await caretOf(page), taken, display);
+          await page.close();
+        }
+      });
+
+      // An editor of one line with a button of the page right under it.
+      const overButton = () => {
+        Object.assign(document.getElementById('a').style, { width: '390px', height: '70px' });
+        document.getElementById('b').remove();
+        const button = document.createElement('button');
+        button.style.cssText = 'position:absolute;left:0;top:70px;width:390px;height:300px;';
+        window.hits = 0;
+        button.onclick = () => window.hits++;
+        document.body.append(button);
+      };
+      const hits = (page) => page.evaluate(() => window.hits);
+
+      test('the second tap of a double tap on an item presses nothing of the page under the popup, and a later tap does', async () => {
+        const ends = {
+          nothing: () => {},
+          'read only': () => window.view.setOptions({ readOnly: true }),
+          removed: () => window.view.destroy(),
+        };
+        for (const [name, end] of Object.entries(ends))
+          for (const [dx, dy] of name === 'nothing'
+            ? [
+                [0, 0],
+                [12, 0],
+                [0, 20],
+              ]
+            : [[0, 0]]) {
+            const { page } = await open('', { items: words(6), page: phone, layout: overButton });
+            await tapKeys(page, 'co');
+            const { rows } = await opened(page);
+            const [x, y] = middle(rows[2].box);
+            await page.touchscreen.tap(x, y);
+            await page.evaluate(end);
+            await page.waitForTimeout(150);
+            await page.touchscreen.tap(x + dx, y + dy);
+            await page.waitForTimeout(60);
+            assert.equal(await hits(page), 0, `${name} ${dx} ${dy}`);
+            // Longer than a click takes to come after that tap.
+            await page.waitForTimeout(500);
+            await page.touchscreen.tap(x + dx, y + dy);
+            await page.waitForTimeout(60);
+            assert.equal(await hits(page), 1, `later, ${name}`);
+            await page.close();
+          }
+      });
+
+      test('a finger that keeps tapping where it took an item presses the page again soon', async () => {
+        const { page } = await open('', { items: words(6), page: phone, layout: overButton });
+        await tapKeys(page, 'co');
+        const { rows } = await opened(page);
+        for (let tap = 0; tap < 7; tap++) {
+          await page.touchscreen.tap(...middle(rows[2].box));
+          await page.waitForTimeout(200);
+        }
+        assert.ok((await hits(page)) >= 3, String(await hits(page)));
+        await page.close();
+      });
+
+      test('the second tap takes nothing of a list that opens again at once, and a later tap does', async () => {
+        for (const display of ['popup', 'strip']) {
+          const { page } = await open('', {
+            provider: ({ word }) =>
+              ['one', 'two'].map((label) => ({
+                label: word ? `co/${label} with a long name` : `${label} with a long name`,
+                insertText: word ? 'src/' : label,
+              })),
+            completions: { display, minLength: 1 },
+            page: phone,
+            layout: phoneLayout,
+          });
+          if (display === 'strip') await setKeyboard(page, 400);
+          await tapKeys(page, 'co');
+          const { rows } = await opened(page);
+          // Over the first item of both lists, of which the second begins where the text ends.
+          const at = [rows[0].box.left + 80, rows[0].box.top + 20];
+          await page.touchscreen.tap(...at);
+          await page.evaluate(() => window.view.showCompletions());
+          await page.waitForTimeout(120);
+          assert.ok(await page.evaluate(() => window.view.completions.open), display);
+          await page.touchscreen.tap(...at);
+          await page.waitForTimeout(60);
+          assert.equal(await textOf(page), 'src/', display);
+          await page.waitForTimeout(500);
+          await page.touchscreen.tap(...at);
+          await settled(page);
+          assert.equal(await textOf(page), 'src/one', display);
+          await page.close();
+        }
+      });
+
+      // Only the chips in view are on the page, and the list they came from is gone.
+      test('a strip that stays after its word does not scroll, and the next list does', async () => {
+        const { page } = await open('', {
+          items: words(60),
+          completions: { display: 'strip' },
+          page: phone,
+          layout: phoneLayout,
+        });
+        await setKeyboard(page, 400);
+        await tapKeys(page, 'co');
+        await opened(page);
+        const scrolled = () =>
+          page.evaluate(async () => {
+            const el = document.querySelector('[data-codepad-suggestions] [data-scroller]');
+            const { left, top } = el.getBoundingClientRect();
+            const wheel = { deltaY: 900, bubbles: true, cancelable: true };
+            el.dispatchEvent(
+              new WheelEvent('wheel', { ...wheel, clientX: left + 50, clientY: top + 20 }),
+            );
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+            return [el.scrollLeft, getComputedStyle(el).overflowX];
+          });
+        const [there] = await scrolled();
+        assert.ok(there > 800, `${there}`);
+        await tapKeys(page, ' ');
+        await settled(page);
+        assert.deepEqual(await scrolled(), [there, 'hidden']);
+        await tapKeys(page, 'co');
+        await opened(page);
+        const again = await scrolled();
+        assert.ok(again[0] > 800 && again[1] !== 'hidden', `${again}`);
+        await page.close();
+      });
+
+      test('an open list takes another font of the editor in the same frame', async () => {
+        const { page } = await open('', { items: words(6) });
+        await page.keyboard.type('co');
+        await opened(page);
+        const change = (options) =>
+          page.evaluate(async (options) => {
+            window.view.setOptions(options);
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+            const { fontSize, fontFamily } = getComputedStyle(
+              document.querySelector('[data-label]'),
+            );
+            return [fontSize, fontFamily];
+          }, options);
+        const [, family] = await change({});
+        assert.deepEqual(await change({ fontSize: 19 }), ['19px', family]);
+        assert.match((await change({ fontFamily: 'Georgia' }))[1], /^Georgia/);
+        await page.close();
+      });
+
       test('a press that ends beside the list leaves no hidden row in it', async () => {
         const { page } = await open('', {
           items: [...words(30), { label: 'cou' }, { label: 'coun' }, { label: 'count' }],

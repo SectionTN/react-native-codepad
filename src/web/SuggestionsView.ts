@@ -14,11 +14,12 @@ import {
 } from './input/keyboardInset';
 import type { Box } from './input/PointerHost';
 import type { Span } from './input/units';
+import { SuggestionCover, TAP_MS } from './SuggestionCover';
 import type { SuggestionFrame } from './SuggestionPanel';
 import { SuggestionPopup, type WordBox } from './SuggestionPopup';
 import type { SuggestionLook } from './SuggestionRow';
 import { STRIP_HEIGHT, SuggestionStrip } from './SuggestionStrip';
-import { keepRules } from './suggestionSheet';
+import { makeLayer, raiseLayer } from './suggestionLayer';
 import { countLabel, rowName, suggestionStyle } from './suggestionStyle';
 import { PlaceWatch } from './watchPlace';
 
@@ -28,6 +29,8 @@ export type SuggestionsHooks = {
   wordBox(start: number, end: number): WordBox | null;
   // Puts in the item with this id of the core, as a click on it does.
   accept(id: number): void;
+  // A click at this point of the page took an item.
+  tapTaken(x: number, y: number, time: number): void;
   // Asks for a frame, which calls draw.
   wake(): void;
 };
@@ -38,28 +41,10 @@ const LOADING_MS = 300;
 const STAY_MS = 600;
 // A press that moves further than this is no click.
 const CLICK_MOVES = 8;
+// Half of the smallest place a finger needs.
+const FINGER_REACH = 24;
 // How long a finger rests before its row looks pressed, so that one that scrolls the list shows nothing.
 const PRESS_SHOWS_MS = 60;
-// How long the place of a click stays covered, since the second half of a double click can come after the list is gone.
-const COVER_MS = 300;
-// The most time between a finger that lifts and its click.
-const TAP_MS = 400;
-
-// What a page can listen to for a press beside its dialog, or to keep all outside of the dialog from scrolling.
-const KEPT = [
-  'pointerdown',
-  'pointerup',
-  'mousedown',
-  'mouseup',
-  'touchstart',
-  'touchend',
-  'click',
-  'dblclick',
-  'contextmenu',
-  'wheel',
-  'touchmove',
-];
-
 // Until it is gone the list takes every press, so that none reaches what is under it.
 type Phase =
   // A person can take something from it.
@@ -68,11 +53,12 @@ type Phase =
   | 'staying'
   // It moves out.
   | 'closing'
-  // Only the place of the last press is still kept.
+  // Only the place of a press that is still down is kept.
   | 'covered'
   | 'gone';
 // id: the item under the pointer when it went down, -1 when a click would take nothing. still: a click can come of it.
-type Press = { id: number; pointer: number; x: number; y: number; still: boolean };
+// reach: how far from it the second half of a double click can land.
+type Press = { id: number; pointer: number; x: number; y: number; reach: number; still: boolean };
 
 let made = 0;
 // One list shows on the page at a time.
@@ -99,6 +85,8 @@ export class SuggestionsView {
   private count = 0;
   private selected = -1;
   private ids: number[] = [];
+  // The editor's font that its sizes are for.
+  private font = '';
   private counted = false;
   private look: SuggestionLook | null = null;
   // The last list that opened, and whether its answer takes long.
@@ -111,11 +99,11 @@ export class SuggestionsView {
   private press: Press | null = null;
   private pressShows: ReturnType<typeof setTimeout> | undefined;
   private pressEnds: ReturnType<typeof setTimeout> | undefined;
-  // Where the click was that took the last item, and until when that place stays covered.
-  private taken: { x: number; y: number; until: number } | null = null;
-  private readonly cover = div(
+  // Over the place of a press that is still down when the list is gone.
+  private readonly held = div(
     `position:fixed;display:none;width:${CLICK_MOVES * 2}px;height:${CLICK_MOVES * 2}px;`,
   );
+  private readonly cover = new SuggestionCover();
   private mouse: { x: number; y: number } | null = null;
   private readonly place: PlaceWatch;
   private readonly offViewport: () => void;
@@ -262,7 +250,9 @@ export class SuggestionsView {
     // An edit in front of the word moves it, another word brings other items.
     const other = state.start !== this.start && !ids.some((id) => this.ids.includes(id));
     const shown = this.phase === 'open';
-    const opens = !shown || other;
+    const font = `${fontSize} ${this.root.style.fontFamily}`;
+    const opens = !shown || other || font !== this.font;
+    this.font = font;
     const longer = state.count >= this.count && this.ids.every((id, i) => id === ids[i]);
     if (opens) this.begin(state.strip, fontSize);
     if (looks || !this.look) {
@@ -343,17 +333,17 @@ export class SuggestionsView {
     const panel = (asStrip ? this.strip : this.popup) as SuggestionPopup | SuggestionStrip;
     if (this.panel !== panel) {
       this.panel?.stop();
-      host.replaceChildren(panel.el, this.cover);
+      host.replaceChildren(panel.el, this.held);
       host.dataset.codepadSuggestions = asStrip ? 'strip' : 'popup';
     }
     this.panel = panel;
     put(panel.el, 'display', 'block');
-    put(this.cover, 'display', 'none');
-    this.raise(host);
+    put(this.held, 'display', 'none');
+    raiseLayer(host, this.around());
+    this.cover.stayInFront();
     this.counted = false;
     this.look = null;
     this.mouse = null;
-    this.taken = null;
     this.release();
     // Another word's list takes the place of one that is on the screen still.
     panel.open(style, phase !== 'open' && phase !== 'staying');
@@ -366,6 +356,7 @@ export class SuggestionsView {
     if (strip && !this.opensStrip()) this.vanish();
     else if (strip && !this.list.dismissed) {
       this.phase = 'staying';
+      this.strip?.keepStill(true);
       this.ending = setTimeout(() => this.close(), STAY_MS);
     } else this.close();
   }
@@ -388,22 +379,18 @@ export class SuggestionsView {
     this.panel?.close(() => this.coverPress());
   }
 
-  // A finger that is still down, or the second half of a double click, would go to what was under the list.
+  // A finger that is still down would go to what was under the list.
   private coverPress(): void {
-    const { press, panel, cover } = this;
-    const at = press ?? this.taken;
-    const left = press ? Number.POSITIVE_INFINITY : (this.taken?.until ?? 0) - performance.now();
-    if (!at || !panel || left <= 0) {
+    const { press, panel, held } = this;
+    if (!press || !panel) {
       this.vanish();
       return;
     }
     this.phase = 'covered';
     put(panel.el, 'display', 'none');
-    put(cover, 'left', `${at.x - CLICK_MOVES}px`);
-    put(cover, 'top', `${at.y - CLICK_MOVES}px`);
-    put(cover, 'display', 'block');
-    // A press that began meanwhile is waited for too.
-    if (!press) this.ending = setTimeout(() => this.coverPress(), left);
+    put(held, 'left', `${press.x - CLICK_MOVES}px`);
+    put(held, 'top', `${press.y - CLICK_MOVES}px`);
+    put(held, 'display', 'block');
   }
 
   // Off the screen at once.
@@ -411,7 +398,6 @@ export class SuggestionsView {
     clearTimeout(this.ending);
     const { host, panel } = this;
     this.phase = 'gone';
-    this.taken = null;
     this.place.stop();
     this.release();
     this.panel = null;
@@ -443,17 +429,7 @@ export class SuggestionsView {
   }
 
   private makeHost(): HTMLDivElement {
-    const host = div(
-      'position:fixed;left:0;top:0;width:0;height:0;overflow:visible;display:none;direction:ltr;' +
-        'z-index:2147483647;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;' +
-        '-webkit-tap-highlight-color:transparent;',
-    );
-    host.popover = 'manual';
-    // Keeps the focus. WebKit gives no click for a tap whose pointerdown was prevented, so that one is left alone.
-    for (const type of ['mousedown', 'contextmenu'])
-      host.addEventListener(type, (e) => e.preventDefault());
-    for (const type of KEPT)
-      host.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    const host = makeLayer();
     host.addEventListener('pointerdown', (e) => this.pressed(e));
     host.addEventListener('pointermove', (e) => this.pointerMoved(e));
     host.addEventListener('click', (e) => this.clicked(e));
@@ -471,16 +447,9 @@ export class SuggestionsView {
     return host;
   }
 
-  // Into the top layer, inside the dialog or popover around the editor, outside of which nothing can be clicked.
-  private raise(host: HTMLDivElement): void {
-    keepRules();
-    const around =
-      this.root.closest('dialog[open], [popover], [aria-modal="true"]') ?? document.body;
-    if (host.parentNode !== around) around.append(host);
-    put(host, 'display', 'block');
-    // Shown again, it is in front of what opened since.
-    host.hidePopover?.();
-    host.showPopover?.();
+  // The dialog or popover around the editor, outside of which nothing can be clicked.
+  private around(): Element {
+    return this.root.closest('dialog[open], [popover], [aria-modal="true"]') ?? document.body;
   }
 
   private pressed(e: PointerEvent): void {
@@ -488,7 +457,8 @@ export class SuggestionsView {
     const { panel } = this;
     const takes = this.phase === 'open' && e.button === 0 && panel !== null;
     const id = takes ? panel.hold(e.target) : -1;
-    this.press = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, still: true };
+    const reach = e.pointerType === 'mouse' ? CLICK_MOVES : FINGER_REACH;
+    this.press = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, reach, still: true };
     document.addEventListener('pointermove', this.onPressMove, true);
     if (id < 0) return;
     if (e.pointerType === 'mouse') panel?.showPress(id);
@@ -547,7 +517,8 @@ export class SuggestionsView {
       const id = this.panel?.idOf(e.target) ?? -1;
       if (id >= 0) this.hooks.accept(id);
     } else if (press && press.id >= 0) {
-      this.taken = { x: e.clientX, y: e.clientY, until: performance.now() + COVER_MS };
+      this.cover.show(this.around(), e.clientX, e.clientY, press.reach);
+      this.hooks.tapTaken(e.clientX, e.clientY, e.timeStamp);
       this.hooks.accept(press.id);
     }
   }

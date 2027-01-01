@@ -127,6 +127,11 @@ export class PointerHost {
     return this.gestures.holdsTouch;
   }
 
+  // The suggestion list took a tap at this point of the page.
+  tapTaken(x: number, y: number, time: number): void {
+    this.gestures.tapTaken(x, y, time);
+  }
+
   // True while the text must not move under a pointer.
   get pressed(): boolean {
     return this.held.size > 0 || this.settling !== undefined;

@@ -4,6 +4,8 @@ import me.sectiontn.codepad.layout.Viewport
 import me.sectiontn.codepad.syntax.CoreNative
 import me.sectiontn.codepad.syntax.HostHooks
 import me.sectiontn.codepad.syntax.TestEngine
+import me.sectiontn.codepad.view.SuggestionLayout
+import me.sectiontn.codepad.view.SuggestionText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -228,6 +230,16 @@ class VectorRunner(private val case: JSONObject) {
         if (op.has("own")) counts[minOf(n, 100) - 1] = op.getString("own")
         lastResult = CompletionLabels(counts = counts).count(n)
       }
+      "labelRuns" -> {
+        val label = op.getString("label")
+        val matched = op.getJSONArray("matched").let { array -> List(array.length()) { array.getInt(it) } }
+        val drawn = StringBuilder(label)
+        for (run in SuggestionText.matchedRuns(label, matched).asReversed()) drawn.insert(run.end, "]").insert(run.start, "[")
+        lastResult = drawn.toString()
+      }
+      "scrollToRow" -> lastResult = SuggestionLayout.scrollToRow(
+        op.getInt("at"), op.getInt("row"), op.getInt("from"), op.getInt("rows"), op.getInt("rowHeight"), op.getInt("height"),
+      )
       "kindLabel" -> {
         val kinds = op.getJSONArray("kinds").let { array -> List(array.length()) { array.getString(it) } }
         val kind = CompletionKind.valueOf(op.getString("kind").replaceFirstChar(Char::uppercase))

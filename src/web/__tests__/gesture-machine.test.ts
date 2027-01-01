@@ -52,6 +52,35 @@ describe('GestureMachine', () => {
     expect(h.calls).toEqual(['timer 400', 'cancel', 'menu']);
   });
 
+  // A list in front of the text takes the first half of a double tap and can be gone before the second.
+  test('the second half of a double tap that began on a list does nothing', () => {
+    const callsOf = (act: (m: GestureMachine) => void) => {
+      const h = new FakeHost();
+      const m = new GestureMachine(h);
+      m.tapTaken(100, 10, 1000);
+      act(m);
+      return h.calls.filter((call) => call !== 'timer 400' && call !== 'cancel');
+    };
+    const tap = (m: GestureMachine, x: number, time: number) => {
+      m.down(x, 10, time);
+      m.up(x, 10, time + 50);
+    };
+    // It comes up after the 300 ms.
+    expect(callsOf((m) => tap(m, 199, 1290))).toEqual([]);
+    expect(callsOf((m) => tap(m, 199, 1301))).toEqual(['caret 199']);
+    expect(callsOf((m) => tap(m, 201, 1100))).toEqual(['caret 201']);
+    const third = callsOf((m) => {
+      tap(m, 100, 1100);
+      tap(m, 100, 1400);
+    });
+    expect(third).toEqual(['caret 100']);
+    const long = callsOf((m) => {
+      m.down(100, 10, 1100);
+      m.longPress();
+    });
+    expect(long).toEqual(['word 100', 'menu']);
+  });
+
   test('a second tap within 300 ms and 100 px selects the word', () => {
     const h = new FakeHost();
     const m = new GestureMachine(h);
