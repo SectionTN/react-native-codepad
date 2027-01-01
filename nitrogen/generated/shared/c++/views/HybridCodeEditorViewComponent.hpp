@@ -33,6 +33,7 @@
 #include "NativeCompletionOptions.hpp"
 #include "NativeCompletionRequest.hpp"
 #include "NativeCompletions.hpp"
+#include "NativeSnippet.hpp"
 #include <memory>
 #include "HybridCodeEditorViewSpec.hpp"
 
@@ -93,6 +94,7 @@ namespace margelo::nitro::codepad::views {
     nitro::ReactProp<std::optional<NativeCompletionOptions>> completions;
     nitro::ReactProp<std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>> onCompletionRequest;
     nitro::ReactProp<std::optional<std::function<void(const NativeCompletions& /* e */)>>> onCompletionsChange;
+    nitro::ReactProp<std::optional<std::function<void(const NativeSnippet& /* e */)>>> onSnippetChange;
     nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridCodeEditorViewSpec>& /* ref */)>>> hybridRef;
 
     [[nodiscard]]
@@ -134,6 +136,7 @@ namespace margelo::nitro::codepad::views {
              completions.hasSameValue(other.completions) &&
              onCompletionRequest.hasSameValue(other.onCompletionRequest) &&
              onCompletionsChange.hasSameValue(other.onCompletionsChange) &&
+             onSnippetChange.hasSameValue(other.onSnippetChange) &&
              hybridRef.hasSameValue(other.hybridRef);
     }
 
@@ -176,6 +179,7 @@ namespace margelo::nitro::codepad::views {
              completions.isProvided() ||
              onCompletionRequest.isProvided() ||
              onCompletionsChange.isProvided() ||
+             onSnippetChange.isProvided() ||
              hybridRef.isProvided();
     }
 

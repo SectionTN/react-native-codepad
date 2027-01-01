@@ -1,0 +1,57 @@
+{
+  "keys": [
+    { "name": "Tab goes on", "key": "Tab", "does": "next" },
+    { "name": "Shift and Tab go back", "key": "Tab", "with": ["shift"], "does": "previous" },
+    { "name": "Escape ends it", "key": "Escape", "does": "end" },
+    { "name": "Tab with Control is the browser's or the app's", "key": "Tab", "with": ["ctrl"], "does": null },
+    { "name": "Tab with Alt too", "key": "Tab", "with": ["alt"], "does": null },
+    { "name": "Tab with Command too", "key": "Tab", "with": ["meta"], "does": null },
+    { "name": "Tab with Shift and Control too", "key": "Tab", "with": ["shift", "ctrl"], "does": null },
+    { "name": "Escape with Shift is another key", "key": "Escape", "with": ["shift"], "does": null },
+    { "name": "Escape with Alt opens the list on a Mac", "key": "Escape", "with": ["alt"], "does": null },
+    { "name": "Enter is a new line", "key": "Enter", "does": null },
+    { "name": "an arrow moves the caret", "key": "ArrowDown", "does": null },
+    { "name": "Tab belongs to a keyboard that composes", "key": "Tab", "composing": true, "does": null },
+    { "name": "Escape does too", "key": "Escape", "composing": true, "does": null }
+  ],
+  "chip": [
+    { "name": "no snippet, no chip", "active": false, "display": "auto", "docked": true, "list": null, "says": null },
+    { "name": "more to come", "active": true, "display": "auto", "docked": true, "list": null, "says": "next" },
+    { "name": "the next move ends it", "active": true, "last": true, "display": "auto", "docked": true, "list": null, "says": "done" },
+    { "name": "strip has it too", "active": true, "display": "strip", "docked": true, "list": null, "says": "next" },
+    { "name": "popup has it too", "active": true, "display": "popup", "docked": true, "list": null, "says": "next" },
+    { "name": "an app that draws its own list draws its own bar", "active": true, "display": "none", "docked": true, "list": null, "says": null },
+    { "name": "keys or a floating keyboard need none", "active": true, "display": "auto", "docked": false, "list": null, "says": null },
+    { "name": "a strip without a keyboard brings none", "active": true, "display": "strip", "docked": false, "list": null, "says": null },
+    { "name": "the chips of a list take its place", "active": true, "display": "auto", "docked": true, "list": "strip", "says": null },
+    { "name": "a popup leaves it where it is", "active": true, "display": "popup", "docked": true, "list": "popup", "says": "next" }
+  ],
+  "looks": [
+    { "name": "one to come", "flags": [], "fill": true, "line": false },
+    { "name": "the current one", "flags": ["current"], "fill": true, "line": true },
+    { "name": "a copy of it", "flags": ["copy"], "fill": true, "line": true },
+    { "name": "the last one", "flags": ["last"], "fill": false, "line": true }
+  ],
+  "events": [
+    {
+      "name": "one for each change, and null once at the end",
+      "frames": [
+        { "snippet": null },
+        { "snippet": { "start": 4, "end": 8, "hasPrevious": false, "last": false }, "sends": true },
+        { "snippet": { "start": 4, "end": 8, "hasPrevious": false, "last": false } },
+        { "snippet": { "start": 4, "end": 5, "hasPrevious": false, "last": false }, "sends": true },
+        { "snippet": { "start": 9, "end": 9, "hasPrevious": true, "last": false }, "sends": true },
+        { "snippet": { "start": 9, "end": 9, "hasPrevious": true, "last": true }, "sends": true },
+        { "snippet": null, "sends": true },
+        { "snippet": null }
+      ]
+    },
+    {
+      "name": "one that begins in the frame another ends in follows it without a null",
+      "frames": [
+        { "snippet": { "start": 0, "end": 1, "hasPrevious": true, "last": true }, "sends": true },
+        { "snippet": { "start": 0, "end": 1, "hasPrevious": false, "last": true }, "sends": true }
+      ]
+    }
+  ]
+}

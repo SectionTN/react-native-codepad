@@ -17,6 +17,10 @@ export interface CompletionLabels {
   count?: (n: number) => string;
   /** What a screen reader says for the kind of a row, such as function. Text says nothing by default, as most names of a file have that kind. */
   kinds?: Partial<Record<CompletionKind, string>>;
+  /** The chip on the keyboard that goes to the next placeholder of a suggestion, Next by default. */
+  next?: string;
+  /** The same chip at the last placeholder, where it ends the snippet. Done by default. */
+  done?: string;
 }
 
 /** Colors of the suggestion list. Each one that is missing comes from the theme's other colors. */

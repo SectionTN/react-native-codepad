@@ -132,6 +132,11 @@ export class PointerHost {
     this.gestures.tapTaken(x, y, time);
   }
 
+  // Whether a click at this point is the second half of that tap.
+  tapRepeats(x: number, y: number, time: number): boolean {
+    return this.gestures.tapRepeats(x, y, time);
+  }
+
   // True while the text must not move under a pointer.
   get pressed(): boolean {
     return this.held.size > 0 || this.settling !== undefined;

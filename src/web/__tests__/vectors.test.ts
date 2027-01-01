@@ -312,12 +312,18 @@ class VectorRunner {
         const counts =
           template === undefined ? [] : Array.from({ length: 100 }, (_, i) => text(i + 1));
         if (own !== undefined) counts[Math.min(n, 100) - 1] = own;
-        this.lastResult = countLabel({ loading: '', empty: '', counts, kinds: [] }, n);
+        this.lastResult = countLabel(
+          { loading: '', empty: '', counts, kinds: [], next: '', done: '' },
+          n,
+        );
         break;
       }
       case 'kindLabel': {
         const { kinds, kind } = op as { kinds: string[]; kind: CompletionKind };
-        this.lastResult = kindLabel({ loading: '', empty: '', counts: [], kinds }, kind);
+        this.lastResult = kindLabel(
+          { loading: '', empty: '', counts: [], kinds, next: '', done: '' },
+          kind,
+        );
         break;
       }
       case 'labelRuns': {

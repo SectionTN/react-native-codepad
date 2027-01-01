@@ -57,6 +57,8 @@ namespace margelo::nitro::codepad { struct NativeCompletions; }
 namespace margelo::nitro::codepad { struct NativeCompletionRow; }
 // Forward declaration of `NativeCompletionKind` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeSnippet` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeSnippet; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeVisibleLines` to properly resolve imports.
@@ -135,6 +137,9 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "JNativeCompletionRow.hpp"
 #include "NativeCompletionKind.hpp"
 #include "JNativeCompletionKind.hpp"
+#include "NativeSnippet.hpp"
+#include "JFunc_void_NativeSnippet.hpp"
+#include "JNativeSnippet.hpp"
 #include "NativePosition.hpp"
 #include "JNativePosition.hpp"
 #include "NativeVisibleLines.hpp"
@@ -621,6 +626,23 @@ namespace margelo::nitro::codepad {
   void JHybridCodeEditorViewSpec::setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_NativeCompletions::javaobject> /* onCompletionsChange */)>("setOnCompletionsChange_cxx");
     method(_javaPart, onCompletionsChange.has_value() ? JFunc_void_NativeCompletions_cxx::fromCpp(onCompletionsChange.value()) : nullptr);
+  }
+  std::optional<std::function<void(const NativeSnippet& /* e */)>> JHybridCodeEditorViewSpec::getOnSnippetChange() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_NativeSnippet::javaobject>()>("getOnSnippetChange_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(const NativeSnippet& /* e */)> {
+      if (__result->isInstanceOf(JFunc_void_NativeSnippet_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_NativeSnippet_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_NativeSnippet, void(NativeSnippet)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridCodeEditorViewSpec::setOnSnippetChange(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& onSnippetChange) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_NativeSnippet::javaobject> /* onSnippetChange */)>("setOnSnippetChange_cxx");
+    method(_javaPart, onSnippetChange.has_value() ? JFunc_void_NativeSnippet_cxx::fromCpp(onSnippetChange.value()) : nullptr);
   }
 
   // Methods
@@ -1146,6 +1168,38 @@ namespace margelo::nitro::codepad {
   std::shared_ptr<Promise<bool>> JHybridCodeEditorViewSpec::acceptCompletion(double index) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(double /* index */)>("acceptCompletion");
     auto __result = method(_javaPart, index);
+    return [&]() {
+      auto __promise = Promise<bool>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<jni::JBoolean>(__boxedResult);
+        __promise->resolve(static_cast<bool>(__result->value()));
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<bool>> JHybridCodeEditorViewSpec::nextSnippetStop() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>()>("nextSnippetStop");
+    auto __result = method(_javaPart);
+    return [&]() {
+      auto __promise = Promise<bool>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<jni::JBoolean>(__boxedResult);
+        __promise->resolve(static_cast<bool>(__result->value()));
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<bool>> JHybridCodeEditorViewSpec::previousSnippetStop() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>()>("previousSnippetStop");
+    auto __result = method(_javaPart);
     return [&]() {
       auto __promise = Promise<bool>::create();
       __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {

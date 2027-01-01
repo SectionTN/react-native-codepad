@@ -66,6 +66,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     onGapLayout,
     completions,
     onCompletionsChange,
+    onSnippetChange,
     ...viewProps
   },
   ref,
@@ -87,6 +88,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     onBlur,
     onGapLayout,
     onCompletionsChange,
+    onSnippetChange,
     provider: providerOf(completions),
   });
   // Written on commit before any layout effect runs, so a render React drops never calls its handlers.
@@ -102,6 +104,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       onBlur,
       onGapLayout,
       onCompletionsChange,
+      onSnippetChange,
       provider: providerOf(completions),
     };
   });
@@ -109,6 +112,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
 
   // An app that listens gets the rows of the list, also of one the view draws.
   const listens = listenerOf(onCompletionsChange) !== undefined;
+  const hearsSnippets = listenerOf(onSnippetChange) !== undefined;
   // Compared by content, so inline options and an inline count do not reach the view at each render.
   const completionsKey = JSON.stringify(completionOptions(completions, listens, 'web'));
   const completionConfig = useMemo<NativeCompletionOptions>(
@@ -180,6 +184,9 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       onCompletions: listens
         ? (list) => handlers.current.onCompletionsChange?.(completionsEvent(list, requests))
         : undefined,
+      onSnippet: hearsSnippets
+        ? (snippet) => handlers.current.onSnippetChange?.(snippet)
+        : undefined,
     }),
     [
       theme,
@@ -207,6 +214,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       popup,
       requests,
       listens,
+      hearsSnippets,
     ],
   );
   const latest = useRef({ options, language, decorations, decorationsRevision });
@@ -292,7 +300,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
         return new Promise((done) => queued.current.push({ edit: call, done }));
       return Promise.resolve();
     };
-    const write = (edit: (v: EditorView) => void) => run((v) => v.apply(() => edit(v)));
+    const write = (edit: (v: EditorView, at: (offset: number) => number) => void) =>
+      run((v) => v.apply((at) => edit(v, at)));
     // A call with a result: on the view now, once it loads, or the fallback when no view comes.
     const ask = <T,>(call: (v: EditorView) => Promise<T>, fallback: T): Promise<T> => {
       const v = viewRef.current;
@@ -331,7 +340,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       canRedo: () => core()?.canRedo ?? false,
       isFocused: () => viewRef.current?.focused ?? false,
       setText: (text, opts) => run((v) => v.setText(text, opts?.keepHistory ?? false)),
-      setSelection: (sel) => write((v) => v.core.setSelection(sel.anchor, sel.head)),
+      setSelection: (sel) => write((v, at) => v.core.setSelection(at(sel.anchor), at(sel.head))),
       selectAll: () => write((v) => v.core.selectAll()),
       scrollToLine: (line, opts) => {
         viewRef.current?.scrollToLine(line, opts?.animated ?? false);
@@ -341,7 +350,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
         viewRef.current?.revealSelection();
         return Promise.resolve();
       },
-      replaceRange: (range, text) => write((v) => v.core.replace(range.start, range.end, text)),
+      replaceRange: (range, text) =>
+        write((v, at) => v.core.replace(at(range.start), at(range.end), text)),
       insertText: (text) => write((v) => v.core.insertText(text)),
       undo: () => write((v) => v.core.undo()),
       redo: () => write((v) => v.core.redo()),
@@ -372,6 +382,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
         index === undefined || isRow(index)
           ? ask((v) => Promise.resolve(v.acceptCompletion(index ?? -1)), false)
           : Promise.resolve(false),
+      nextSnippetStop: () => ask((v) => Promise.resolve(v.moveStop(true)), false),
+      previousSnippetStop: () => ask((v) => Promise.resolve(v.moveStop(false)), false),
     };
   }, []);
 

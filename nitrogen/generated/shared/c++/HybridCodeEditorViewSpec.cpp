@@ -88,6 +88,8 @@ namespace margelo::nitro::codepad {
       prototype.registerHybridSetter("onCompletionRequest", &HybridCodeEditorViewSpec::setOnCompletionRequest);
       prototype.registerHybridGetter("onCompletionsChange", &HybridCodeEditorViewSpec::getOnCompletionsChange);
       prototype.registerHybridSetter("onCompletionsChange", &HybridCodeEditorViewSpec::setOnCompletionsChange);
+      prototype.registerHybridGetter("onSnippetChange", &HybridCodeEditorViewSpec::getOnSnippetChange);
+      prototype.registerHybridSetter("onSnippetChange", &HybridCodeEditorViewSpec::setOnSnippetChange);
       prototype.registerHybridMethod("getText", &HybridCodeEditorViewSpec::getText);
       prototype.registerHybridMethod("getLength", &HybridCodeEditorViewSpec::getLength);
       prototype.registerHybridMethod("getLineCount", &HybridCodeEditorViewSpec::getLineCount);
@@ -134,6 +136,8 @@ namespace margelo::nitro::codepad {
       prototype.registerHybridMethod("hideCompletions", &HybridCodeEditorViewSpec::hideCompletions);
       prototype.registerHybridMethod("selectCompletion", &HybridCodeEditorViewSpec::selectCompletion);
       prototype.registerHybridMethod("acceptCompletion", &HybridCodeEditorViewSpec::acceptCompletion);
+      prototype.registerHybridMethod("nextSnippetStop", &HybridCodeEditorViewSpec::nextSnippetStop);
+      prototype.registerHybridMethod("previousSnippetStop", &HybridCodeEditorViewSpec::previousSnippetStop);
     });
   }
 

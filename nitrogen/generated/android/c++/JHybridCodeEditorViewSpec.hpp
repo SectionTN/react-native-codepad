@@ -124,6 +124,8 @@ namespace margelo::nitro::codepad {
     void setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) override;
     std::optional<std::function<void(const NativeCompletions& /* e */)>> getOnCompletionsChange() override;
     void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) override;
+    std::optional<std::function<void(const NativeSnippet& /* e */)>> getOnSnippetChange() override;
+    void setOnSnippetChange(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& onSnippetChange) override;
 
   public:
     // Methods
@@ -173,6 +175,8 @@ namespace margelo::nitro::codepad {
     std::shared_ptr<Promise<void>> hideCompletions() override;
     std::shared_ptr<Promise<void>> selectCompletion(double index) override;
     std::shared_ptr<Promise<bool>> acceptCompletion(double index) override;
+    std::shared_ptr<Promise<bool>> nextSnippetStop() override;
+    std::shared_ptr<Promise<bool>> previousSnippetStop() override;
 
   private:
     jni::global_ref<JHybridCodeEditorViewSpec::JavaPart> _javaPart;

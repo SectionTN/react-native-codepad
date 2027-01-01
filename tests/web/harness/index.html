@@ -74,6 +74,7 @@
       // The completions prop on a view, as the component wires it. Every event and request goes into the lists returned.
       function complete(view, completions, { listens = true, theme = 'githubLight', popup } = {}) {
         const events = [];
+        const snippets = [];
         const asked = [];
         const provider = (request) => {
           asked.push(request);
@@ -91,8 +92,9 @@
           onCompletions: listens
             ? (list) => events.push(completionsEvent(list, requests))
             : undefined,
+          onSnippet: listens ? (snippet) => snippets.push(snippet) : undefined,
         });
-        return { events, asked };
+        return { events, snippets, asked };
       }
       window.codepad = {
         complete,

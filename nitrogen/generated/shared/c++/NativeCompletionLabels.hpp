@@ -44,10 +44,12 @@ namespace margelo::nitro::codepad {
     std::string empty     SWIFT_PRIVATE;
     std::vector<std::string> counts     SWIFT_PRIVATE;
     std::vector<std::string> kinds     SWIFT_PRIVATE;
+    std::string next     SWIFT_PRIVATE;
+    std::string done     SWIFT_PRIVATE;
 
   public:
     NativeCompletionLabels() = default;
-    explicit NativeCompletionLabels(std::string loading, std::string empty, std::vector<std::string> counts, std::vector<std::string> kinds): loading(loading), empty(empty), counts(counts), kinds(kinds) {}
+    explicit NativeCompletionLabels(std::string loading, std::string empty, std::vector<std::string> counts, std::vector<std::string> kinds, std::string next, std::string done): loading(loading), empty(empty), counts(counts), kinds(kinds), next(next), done(done) {}
 
   public:
     friend bool operator==(const NativeCompletionLabels& lhs, const NativeCompletionLabels& rhs) = default;
@@ -66,7 +68,9 @@ namespace margelo::nitro {
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "loading"))),
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "empty"))),
         JSIConverter<std::vector<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "counts"))),
-        JSIConverter<std::vector<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "kinds")))
+        JSIConverter<std::vector<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "kinds"))),
+        JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "next"))),
+        JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "done")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::codepad::NativeCompletionLabels& arg) {
@@ -75,6 +79,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "empty"), JSIConverter<std::string>::toJSI(runtime, arg.empty));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "counts"), JSIConverter<std::vector<std::string>>::toJSI(runtime, arg.counts));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "kinds"), JSIConverter<std::vector<std::string>>::toJSI(runtime, arg.kinds));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "next"), JSIConverter<std::string>::toJSI(runtime, arg.next));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "done"), JSIConverter<std::string>::toJSI(runtime, arg.done));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -89,6 +95,8 @@ namespace margelo::nitro {
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "empty")))) return false;
       if (!JSIConverter<std::vector<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "counts")))) return false;
       if (!JSIConverter<std::vector<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "kinds")))) return false;
+      if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "next")))) return false;
+      if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "done")))) return false;
       return true;
     }
   };

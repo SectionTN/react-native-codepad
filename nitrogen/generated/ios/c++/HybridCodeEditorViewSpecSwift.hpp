@@ -62,6 +62,8 @@ namespace margelo::nitro::codepad { struct NativeCompletions; }
 namespace margelo::nitro::codepad { struct NativeCompletionRow; }
 // Forward declaration of `NativeCompletionKind` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeCompletionKind; }
+// Forward declaration of `NativeSnippet` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeSnippet; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeVisibleLines` to properly resolve imports.
@@ -107,6 +109,7 @@ namespace NitroModules { class ArrayBufferHolder; }
 #include "NativeCompletions.hpp"
 #include "NativeCompletionRow.hpp"
 #include "NativeCompletionKind.hpp"
+#include "NativeSnippet.hpp"
 #include "NativePosition.hpp"
 #include "NativeVisibleLines.hpp"
 #include <NitroModules/Promise.hpp>
@@ -421,6 +424,13 @@ namespace margelo::nitro::codepad {
     }
     inline void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) noexcept override {
       _swiftPart.setOnCompletionsChange(onCompletionsChange);
+    }
+    inline std::optional<std::function<void(const NativeSnippet& /* e */)>> getOnSnippetChange() noexcept override {
+      auto __result = _swiftPart.getOnSnippetChange();
+      return __result;
+    }
+    inline void setOnSnippetChange(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& onSnippetChange) noexcept override {
+      _swiftPart.setOnSnippetChange(onSnippetChange);
     }
 
   public:
@@ -785,6 +795,22 @@ namespace margelo::nitro::codepad {
     }
     inline std::shared_ptr<Promise<bool>> acceptCompletion(double index) override {
       auto __result = _swiftPart.acceptCompletion(std::forward<decltype(index)>(index));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<bool>> nextSnippetStop() override {
+      auto __result = _swiftPart.nextSnippetStop();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<bool>> previousSnippetStop() override {
+      auto __result = _swiftPart.previousSnippetStop();
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

@@ -54,6 +54,7 @@ class MockView {
   gapRect = jest.fn(() => null);
   selectCompletion = jest.fn();
   acceptCompletion = jest.fn(() => true);
+  moveStop = jest.fn((_forward: boolean) => true);
   destroy() {}
 }
 
@@ -413,4 +414,33 @@ test('acceptCompletion and selectCompletion take rows only', async () => {
   expect(view.acceptCompletion).toHaveBeenLastCalledWith(99);
   await ref.current?.selectCompletion(-1);
   expect(view.selectCompletion).toHaveBeenLastCalledWith(-1);
+});
+
+test('the snippet methods reach the view, also when called before the core loads, and its event the app', async () => {
+  const ref = createRef<CodeEditorRef>();
+  const first = jest.fn();
+  const api = await render(
+    <CodeEditor ref={ref} completions onCompletionsChange={() => {}} onSnippetChange={first} />,
+  );
+  const early = ref.current?.nextSnippetStop();
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  await expect(settled(early as Promise<boolean>)).resolves.toBe(true);
+  expect(view.moveStop).toHaveBeenLastCalledWith(true);
+  expect(await ref.current?.previousSnippetStop()).toBe(true);
+  expect(view.moveStop).toHaveBeenLastCalledWith(false);
+  const event = { range: { start: 1, end: 2 }, hasPrevious: false, last: true };
+  view.options.onSnippet?.(event);
+  expect(first).toHaveBeenLastCalledWith(event);
+  // Another function of the app needs no new options.
+  const setOptions = jest.spyOn(view, 'setOptions');
+  const second = jest.fn();
+  await api.rerender(
+    <CodeEditor ref={ref} completions onCompletionsChange={() => {}} onSnippetChange={second} />,
+  );
+  expect(setOptions).not.toHaveBeenCalled();
+  view.options.onSnippet?.(null);
+  expect(second).toHaveBeenLastCalledWith(null);
+  await api.rerender(<CodeEditor ref={ref} completions onCompletionsChange={() => {}} />);
+  expect(view.options.onSnippet).toBeUndefined();
 });

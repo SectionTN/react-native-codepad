@@ -2,6 +2,7 @@
 import type { CompletionController } from './CompletionController';
 import type { CompletionState } from './core/Completions';
 import type { CoreModule } from './core/module';
+import type { SnippetState } from './core/Snippets';
 import { div, put } from './dom';
 import type { ViewOptions } from './EditorView';
 import type { InputHost } from './input/InputHost';
@@ -14,12 +15,15 @@ import {
 } from './input/keyboardInset';
 import type { Box } from './input/PointerHost';
 import type { Span } from './input/units';
+import { SnippetBar } from './SnippetBar';
+import { snippetChip } from './SnippetController';
+import { STRIP_HEIGHT } from './StripFrame';
 import { SuggestionCover, TAP_MS } from './SuggestionCover';
 import type { SuggestionFrame } from './SuggestionPanel';
 import { SuggestionPopup, type WordBox } from './SuggestionPopup';
 import type { SuggestionLook } from './SuggestionRow';
-import { STRIP_HEIGHT, SuggestionStrip } from './SuggestionStrip';
-import { makeLayer, raiseLayer } from './suggestionLayer';
+import { SuggestionStrip } from './SuggestionStrip';
+import { hideLayer, makeLayer, placeOfLayers, raiseLayer } from './suggestionLayer';
 import { countLabel, rowName, suggestionStyle } from './suggestionStyle';
 import { PlaceWatch } from './watchPlace';
 
@@ -29,8 +33,13 @@ export type SuggestionsHooks = {
   wordBox(start: number, end: number): WordBox | null;
   // Puts in the item with this id of the core, as a click on it does.
   accept(id: number): void;
-  // A click at this point of the page took an item.
+  // A click at this point of the page took an item, or ended a snippet.
   tapTaken(x: number, y: number, time: number): void;
+  // Whether a click is the second half of a double tap that began so.
+  tapRepeats(x: number, y: number, time: number): boolean;
+  snippet(): SnippetState;
+  // Goes to the next placeholder. False when that ended the snippet.
+  next(): boolean;
   // Asks for a frame, which calls draw.
   wake(): void;
 };
@@ -71,6 +80,8 @@ export class SuggestionsView {
   private host: HTMLDivElement | null = null;
   private popup: SuggestionPopup | null = null;
   private strip: SuggestionStrip | null = null;
+  // The chip on the keyboard while a snippet goes on, under any list. Made when it first shows.
+  private bar: SnippetBar | null = null;
   private phase: Phase = 'gone';
   // What is on the screen until the phase is gone.
   private panel: SuggestionPopup | SuggestionStrip | null = null;
@@ -167,9 +178,9 @@ export class SuggestionsView {
     return display === 'strip' || (display === 'auto' && this.docked());
   }
 
-  // What a strip takes at the bottom, kept free all the time so that a word never scrolls the text.
+  // What a strip takes at the bottom, kept free all the time so that a word never scrolls the text. Beside a popup only a snippet needs it.
   stripRoom(): number {
-    if (!this.opensStrip()) return 0;
+    if (!this.opensStrip() && !this.chip()) return 0;
     return STRIP_HEIGHT + (this.docked() ? 0 : safeArea().bottom);
   }
 
@@ -180,6 +191,12 @@ export class SuggestionsView {
 
   // Once per frame after the text, so the list is where its word is. seen: the word was in view since the list opened.
   draw(seen: boolean): void {
+    const wasStrip = this.panel !== null && this.panel === this.strip;
+    this.drawList(seen);
+    if (this.bar?.onScreen || this.hooks.snippet().active) this.drawBar(wasStrip);
+  }
+
+  private drawList(seen: boolean): void {
     const state = this.list.current;
     // A strip belongs to the keyboard it stands on.
     if (state?.open && state.strip && !this.opensStrip()) this.list.hide();
@@ -195,6 +212,7 @@ export class SuggestionsView {
 
   destroy(): void {
     this.vanish();
+    this.bar?.destroy();
     this.host?.remove();
     this.status.remove();
     this.input.offerList(false);
@@ -226,6 +244,46 @@ export class SuggestionsView {
       right,
       bottom: bottom - (this.panel === this.strip ? offset : 0) - safeArea().bottom,
     };
+  }
+
+  // What the chip of a snippet says, whatever list is open over it. Null without one.
+  private chip(list: 'popup' | 'strip' | null = null): 'next' | 'done' | null {
+    const snippet = this.hooks.snippet();
+    const { display } = this.hooks.options().completions;
+    return snippet.active ? snippetChip(snippet, display, this.docked(), list) : null;
+  }
+
+  // stood: a strip with a list was on the screen until now, so its place was taken already.
+  private drawBar(stood: boolean): void {
+    const open = this.phase === 'open' ? this.panel : null;
+    const chip = this.chip(open && (open === this.strip ? 'strip' : 'popup'));
+    const { completions, popup: colors, fontSize } = this.hooks.options();
+    if (chip && colors) {
+      this.bar ??= new SnippetBar(this.root, (e) => this.nextStop(e));
+      const { labelSize: size } = suggestionStyle('', fontSize, true);
+      const look = { text: completions.labels[chip], colors, size };
+      const comes = !this.bar.onScreen;
+      this.bar.show(look, this.area(), safeArea(), !stood);
+      if (comes) this.cover.stayInFront();
+    }
+    // The chips of a list stand there, or the keyboard is gone.
+    else if (this.chip() || !this.docked()) this.bar?.vanish();
+    else this.bar?.leave();
+  }
+
+  // A click on the chip. The second tap of a fast double tap goes on too, but not one that began on an item of the list.
+  private nextStop(e: MouseEvent): void {
+    const { clientX: x, clientY: y, timeStamp, detail } = e;
+    // A screen reader clicks with no pointer.
+    const byPointer = detail > 0;
+    if (byPointer && this.hooks.tapRepeats(x, y, timeStamp)) return;
+    if (!this.hooks.next() && byPointer) this.endTaken(x, y, timeStamp);
+  }
+
+  // A tap on Done. The bar slides out from under the finger, and a second tap there is meant for nothing behind it.
+  private endTaken(x: number, y: number, time: number): void {
+    this.cover.show(placeOfLayers(this.root), x, y, FINGER_REACH);
+    this.hooks.tapTaken(x, y, time);
   }
 
   // Draws the open list. False when it has nothing to show.
@@ -339,21 +397,23 @@ export class SuggestionsView {
     this.panel = panel;
     put(panel.el, 'display', 'block');
     put(this.held, 'display', 'none');
-    raiseLayer(host, this.around());
+    raiseLayer(host, placeOfLayers(this.root));
     this.cover.stayInFront();
     this.counted = false;
     this.look = null;
     this.mouse = null;
     this.release();
-    // Another word's list takes the place of one that is on the screen still.
-    panel.open(style, phase !== 'open' && phase !== 'staying');
+    // Another word's list takes the place of one that is on the screen still, and a strip that of the chip.
+    const stands = phase === 'open' || phase === 'staying' || (asStrip && this.bar?.onScreen);
+    panel.open(style, !stands);
   }
 
   // The list closed in the core. A strip stays a moment, unless the person sent it away.
   private leave(): void {
     this.quiet();
     const strip = this.panel === this.strip;
-    if (strip && !this.opensStrip()) this.vanish();
+    // The chip of a snippet takes its place at once.
+    if (strip && (!this.opensStrip() || this.chip())) this.vanish();
     else if (strip && !this.list.dismissed) {
       this.phase = 'staying';
       this.strip?.keepStill(true);
@@ -403,8 +463,7 @@ export class SuggestionsView {
     this.panel = null;
     if (!panel || !host) return;
     panel.stop();
-    put(host, 'display', 'none');
-    if (host.isConnected) host.hidePopover?.();
+    hideLayer(host);
     if (active === this) active = null;
   }
 
@@ -413,6 +472,7 @@ export class SuggestionsView {
     this.list.hide();
     this.quiet();
     this.vanish();
+    this.bar?.vanish();
   }
 
   private describe(frame: SuggestionFrame, name: string): void {
@@ -445,11 +505,6 @@ export class SuggestionsView {
     );
     this.host = host;
     return host;
-  }
-
-  // The dialog or popover around the editor, outside of which nothing can be clicked.
-  private around(): Element {
-    return this.root.closest('dialog[open], [popover], [aria-modal="true"]') ?? document.body;
   }
 
   private pressed(e: PointerEvent): void {
@@ -517,7 +572,7 @@ export class SuggestionsView {
       const id = this.panel?.idOf(e.target) ?? -1;
       if (id >= 0) this.hooks.accept(id);
     } else if (press && press.id >= 0) {
-      this.cover.show(this.around(), e.clientX, e.clientY, press.reach);
+      this.cover.show(placeOfLayers(this.root), e.clientX, e.clientY, press.reach);
       this.hooks.tapTaken(e.clientX, e.clientY, e.timeStamp);
       this.hooks.accept(press.id);
     }

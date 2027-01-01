@@ -31,6 +31,7 @@ sidebar_position: 4
 | `Completion` | See [completion](#completion). | One suggestion. |
 | `CompletionKind` | `'function' \| 'method' \| 'variable' \| 'constant' \| 'property' \| 'class' \| 'type' \| 'module' \| 'keyword' \| 'snippet' \| 'text'` | What a suggestion stands for, so your list can show an icon. |
 | `CompletionsEvent` | `{ items: Completion[]; total: number; selected: number; range: Range; rect: Rect; loading: boolean }` | The open list. `items` holds the first 100 of `total` suggestions. `selected` is the index of the highlighted suggestion among all `total` of them, or `-1`. While your app draws the list, the keys keep it inside `items`. `range` is the word that accepting an item replaces, and `rect` is where that word starts, in the editor's own coordinates. `loading` is `true` while your provider works. |
+| `SnippetEvent` | `{ range: Range; hasPrevious: boolean; last: boolean }` | The placeholder the user is in. `range` grows with the text typed in it. `hasPrevious` is `false` on the first one. `last` is `true` when `nextSnippetStop()` goes to the end of the suggestion. |
 | `TokenStyle` | `string \| { color: string; bold?: boolean; italic?: boolean }` | A color string is the short form of `{ color }`. |
 | `Theme` | See [theme tokens](/reference/theme-tokens/). | |
 | `CodeEditorProps` | See [props](/reference/props/). | It extends React Native `ViewProps`. |
@@ -54,9 +55,32 @@ The `Codepad` object has one method, `availableLanguages(): string[]`, which ret
 | `sortText` | `string` | The text that orders items which match equally well. It's the label by default. |
 | `range` | `Range` | The text the item replaces. It's the typed word by default. The range must contain the caret of the request, or the typed word is replaced. |
 | `extraEdits` | `{ range: Range; text: string }[]` | Other changes made in the same undo step, such as an import line. A change that overlaps the word or another change is left out. |
+| `snippet` | `boolean` | Says that `insertText` holds [placeholders](#placeholders). It's `false` by default, and the text is then put in exactly as you wrote it. |
 | `data` | `unknown` | Your own data. The editor never reads it, and `onCompletionsChange` gives it back on the same item. |
 
 Give ranges as offsets in the text the request was made for. The editor moves them through what you typed since then.
+
+### Placeholders
+
+With `snippet: true`, `insertText` can mark the parts the user fills in. Accepting the item selects the first one, and Tab goes to the next:
+
+```ts
+const loop: Completion = {
+  label: 'for',
+  kind: 'snippet',
+  insertText: 'for (const ${1:item} of ${2:items}) {\n\t$0\n}',
+  snippet: true,
+};
+```
+
+| Syntax | Notes |
+| --- | --- |
+| `$1`, `${1:name}` | Marks a placeholder, which can start with a text. Tab follows the numbers. Placeholders with the same number change together as the user types. |
+| `${1\|one,two\|}` | Marks a placeholder that starts with the first text of the list. |
+| `$0` | Marks where the caret goes after the last placeholder. It's the end of the text by default. |
+| `\$` | Writes a dollar sign. |
+
+A new line takes the indentation of the line the item goes into, and a tab at its start becomes the editor's own indentation.
 
 ## Completion request
 

@@ -96,3 +96,34 @@ Set `keyboardShouldPersistTaps` on every `ScrollView` around your list. Without 
 
 - While your provider works, `loading` is `true` and `items` can be empty, from the first frame. Wait about 300 ms before you show a loading row, so it doesn't flash when the answer is fast.
 - When nothing was found, `loading` is `false` and `items` is empty. Show "No suggestions" or a similar text. The next key closes the list, unless it shortens the word, as Backspace does. The editor then asks your provider again.
+
+## `onSnippetChange`
+
+`(e: SnippetEvent | null) => void`. Called when the user accepts a suggestion with [placeholders](/reference/types/#placeholders), types in one or goes to another one, at most once per frame. It's called with `null` once, when the user is done with them. It needs the `completions` prop.
+
+With a hardware keyboard, Tab goes to the next placeholder, Shift+Tab goes back and Escape leaves them. For a phone, show a button while the event isn't `null`:
+
+```tsx
+const editor = useRef<CodeEditorRef>(null);
+const [snippet, setSnippet] = useState<SnippetEvent | null>(null);
+
+return (
+  <View style={{ flex: 1 }}>
+    <CodeEditor
+      ref={editor}
+      style={{ flex: 1 }}
+      completions={{ display: 'none', provider }}
+      onCompletionsChange={setList}
+      onSnippetChange={setSnippet}
+    />
+    {snippet && (
+      <Button
+        title={snippet.last ? 'Done' : 'Next'}
+        onPress={() => editor.current?.nextSnippetStop()}
+      />
+    )}
+  </View>
+);
+```
+
+The placeholders also end when the editor loses focus, when the caret goes outside of them, and when `setText()` replaces the document.

@@ -60,6 +60,8 @@ namespace margelo::nitro::codepad { struct NativeSearchHit; }
 namespace margelo::nitro::codepad { struct NativeSearchResult; }
 // Forward declaration of `NativeSelection` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeSelection; }
+// Forward declaration of `NativeSnippet` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeSnippet; }
 // Forward declaration of `NativeSuggestions` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeSuggestions; }
 // Forward declaration of `NativeTheme` to properly resolve imports.
@@ -104,6 +106,7 @@ namespace Codepad { class HybridCodepadSpec_cxx; }
 #include "NativeSearchHit.hpp"
 #include "NativeSearchResult.hpp"
 #include "NativeSelection.hpp"
+#include "NativeSnippet.hpp"
 #include "NativeSuggestions.hpp"
 #include "NativeTheme.hpp"
 #include "NativeTokenStyle.hpp"
@@ -671,6 +674,43 @@ namespace margelo::nitro::codepad::bridge::swift {
     return optional.has_value();
   }
   inline std::function<void(const NativeCompletions& /* e */)> get_std__optional_std__function_void_const_NativeCompletions_____e______(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const NativeSnippet& /* e */)>
+  /**
+   * Specialized version of `std::function<void(const NativeSnippet&)>`.
+   */
+  using Func_void_NativeSnippet = std::function<void(const NativeSnippet& /* e */)>;
+  /**
+   * Wrapper class for a `std::function<void(const NativeSnippet& / * e * /)>`, this can be used from Swift.
+   */
+  class Func_void_NativeSnippet_Wrapper final {
+  public:
+    explicit Func_void_NativeSnippet_Wrapper(std::function<void(const NativeSnippet& /* e */)>&& func): _function(std::make_unique<std::function<void(const NativeSnippet& /* e */)>>(std::move(func))) {}
+    inline void call(NativeSnippet e) const noexcept {
+      _function->operator()(e);
+    }
+  private:
+    std::unique_ptr<std::function<void(const NativeSnippet& /* e */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_NativeSnippet create_Func_void_NativeSnippet(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NativeSnippet_Wrapper wrap_Func_void_NativeSnippet(Func_void_NativeSnippet value) noexcept {
+    return Func_void_NativeSnippet_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(const NativeSnippet& /* e */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(const NativeSnippet& / * e * /)>>`.
+   */
+  using std__optional_std__function_void_const_NativeSnippet_____e______ = std::optional<std::function<void(const NativeSnippet& /* e */)>>;
+  inline std::optional<std::function<void(const NativeSnippet& /* e */)>> create_std__optional_std__function_void_const_NativeSnippet_____e______(const std::function<void(const NativeSnippet& /* e */)>& value) noexcept {
+    return std::optional<std::function<void(const NativeSnippet& /* e */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_const_NativeSnippet_____e______(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(const NativeSnippet& /* e */)> get_std__optional_std__function_void_const_NativeSnippet_____e______(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& optional) noexcept {
     return optional.value();
   }
   

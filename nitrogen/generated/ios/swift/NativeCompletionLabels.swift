@@ -18,7 +18,7 @@ public extension NativeCompletionLabels {
   /**
    * Create a new instance of `NativeCompletionLabels`.
    */
-  init(loading: String, empty: String, counts: [String], kinds: [String]) {
+  init(loading: String, empty: String, counts: [String], kinds: [String], next: String, done: String) {
     self.init(std.string(loading), std.string(empty), { () -> bridge.std__vector_std__string_ in
       var __vector = bridge.create_std__vector_std__string_(counts.count)
       for __item in counts {
@@ -31,7 +31,7 @@ public extension NativeCompletionLabels {
         __vector.push_back(std.string(__item))
       }
       return __vector
-    }())
+    }(), std.string(next), std.string(done))
   }
 
   @inline(__always)
@@ -52,5 +52,15 @@ public extension NativeCompletionLabels {
   @inline(__always)
   var kinds: [String] {
     return self.__kinds.map({ __item in String(__item) })
+  }
+  
+  @inline(__always)
+  var next: String {
+    return String(self.__next)
+  }
+  
+  @inline(__always)
+  var done: String {
+    return String(self.__done)
   }
 }

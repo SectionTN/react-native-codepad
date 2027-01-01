@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { div, put } from './dom';
 import { keepRules } from './suggestionSheet';
 
@@ -32,6 +33,11 @@ export function makeLayer(): HTMLDivElement {
   return layer;
 }
 
+// The dialog or popover around an editor, outside of which nothing can be clicked.
+export function placeOfLayers(editor: HTMLElement): Element {
+  return editor.closest('dialog[open], [popover], [aria-modal="true"]') ?? document.body;
+}
+
 // Into the top layer. Shown again, it is in front of what opened since.
 export function raiseLayer(layer: HTMLDivElement, around: Element): void {
   keepRules();
@@ -39,4 +45,9 @@ export function raiseLayer(layer: HTMLDivElement, around: Element): void {
   put(layer, 'display', 'block');
   layer.hidePopover?.();
   layer.showPopover?.();
+}
+
+export function hideLayer(layer: HTMLDivElement): void {
+  put(layer, 'display', 'none');
+  if (layer.isConnected) layer.hidePopover?.();
 }

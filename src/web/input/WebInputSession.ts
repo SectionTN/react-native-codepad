@@ -89,6 +89,7 @@ export class WebInputSession {
     }
     const composing = this.composed !== null || e.isComposing;
     const lengthBefore = this.core.length;
+    const { revision } = this.core;
     let coreCaret = false;
     this.apply(() => {
       const removed = this.core.text(start, end);
@@ -119,7 +120,13 @@ export class WebInputSession {
       }
       const caret = start + inserted.length;
       if (grown) this.select(caret, caret);
-      else if (!coreCaret) this.select(ws + ta.start, ws + ta.end);
+      else if (!coreCaret) {
+        // One edit is one revision, so more of them are the copies of a linked placeholder, and one in front moves the caret.
+        const alone = selEnd >= end ? selEnd + caret - end : Math.min(selEnd, caret);
+        const now = this.core.selection;
+        const by = this.core.revision - revision > 1 ? Math.max(now.anchor, now.head) - alone : 0;
+        this.select(ws + ta.start + by, ws + ta.end + by);
+      }
     });
     const coreWindow = this.core.text(ws, winEnd + this.core.length - lengthBefore);
     const caret = this.core.selection;
@@ -143,8 +150,12 @@ export class WebInputSession {
   }
 
   // The window stays as the textarea shows it, since a browser may still send the composition's last input.
-  compositionEnd(): void {
-    this.finishComposition();
+  compositionEnd(): TextareaState | null {
+    if (!this.composed) return null;
+    const { revision } = this.core;
+    this.apply(() => this.finishComposition());
+    // The copies of a linked placeholder in front of the caret went in, which the textarea does not show.
+    return this.core.revision === revision ? null : this.sync();
   }
 
   // After compositionend has settled: a new window when the caret left the window's middle line.

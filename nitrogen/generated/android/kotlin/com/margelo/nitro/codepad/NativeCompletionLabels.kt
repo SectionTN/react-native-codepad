@@ -29,7 +29,13 @@ data class NativeCompletionLabels(
   val counts: Array<String>,
   @DoNotStrip
   @Keep
-  val kinds: Array<String>
+  val kinds: Array<String>,
+  @DoNotStrip
+  @Keep
+  val next: String,
+  @DoNotStrip
+  @Keep
+  val done: String
 ) {
   /* primary constructor */
 
@@ -40,6 +46,8 @@ data class NativeCompletionLabels(
       && Objects.deepEquals(this.empty, other.empty)
       && Objects.deepEquals(this.counts, other.counts)
       && Objects.deepEquals(this.kinds, other.kinds)
+      && Objects.deepEquals(this.next, other.next)
+      && Objects.deepEquals(this.done, other.done)
   }
 
   override fun hashCode(): Int {
@@ -47,7 +55,9 @@ data class NativeCompletionLabels(
       loading,
       empty,
       counts,
-      kinds
+      kinds,
+      next,
+      done
     ).contentDeepHashCode()
   }
 
@@ -59,8 +69,8 @@ data class NativeCompletionLabels(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(loading: String, empty: String, counts: Array<String>, kinds: Array<String>): NativeCompletionLabels {
-      return NativeCompletionLabels(loading, empty, counts, kinds)
+    private fun fromCpp(loading: String, empty: String, counts: Array<String>, kinds: Array<String>, next: String, done: String): NativeCompletionLabels {
+      return NativeCompletionLabels(loading, empty, counts, kinds, next, done)
     }
   }
 }

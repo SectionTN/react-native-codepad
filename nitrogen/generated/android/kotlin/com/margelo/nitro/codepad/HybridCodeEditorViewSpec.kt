@@ -338,6 +338,20 @@ abstract class HybridCodeEditorViewSpec: HybridView() {
     set(value) {
       onCompletionsChange = value?.let { it }
     }
+  
+  abstract var onSnippetChange: ((e: NativeSnippet) -> Unit)?
+  
+  private var onSnippetChange_cxx: Func_void_NativeSnippet?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onSnippetChange?.let { Func_void_NativeSnippet_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onSnippetChange = value?.let { it }
+    }
 
   // Methods
   @DoNotStrip
@@ -523,6 +537,14 @@ abstract class HybridCodeEditorViewSpec: HybridView() {
   @DoNotStrip
   @Keep
   abstract fun acceptCompletion(index: Double): Promise<Boolean>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun nextSnippetStop(): Promise<Boolean>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun previousSnippetStop(): Promise<Boolean>
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

@@ -156,6 +156,8 @@ export interface Completion {
   filterText?: string;
   /** Orders items that match equally well, the label by default. */
   sortText?: string;
+  /** insertText holds placeholders: ${1:name}, ${1|one,two|}, and $0 for where the caret ends. Accepting selects the first one, and Tab goes to the next. Without this the text goes in to the letter. */
+  snippet?: boolean;
   /** Replaced when accepted, the typed word by default. Has to hold the caret of the request. */
   range?: Range;
   /** Other edits made in the same undo step, such as an import. */
@@ -222,6 +224,16 @@ export interface CompletionsEvent {
   loading: boolean;
 }
 
+/** The placeholders of an accepted suggestion, while the user fills them in. */
+export interface SnippetEvent {
+  /** The current placeholder. It grows with what is typed in it. */
+  range: Range;
+  /** False on the first one. */
+  hasPrevious: boolean;
+  /** True when the next move ends the snippet. */
+  last: boolean;
+}
+
 export interface CodeEditorProps extends ViewProps {
   initialValue?: string;
   language?: string;
@@ -273,6 +285,8 @@ export interface CodeEditorProps extends ViewProps {
   completions?: boolean | CompletionOptions;
   /** The list each time it changes, at most once per frame, and null once it closes. */
   onCompletionsChange?: (e: CompletionsEvent | null) => void;
+  /** The placeholder the user is in after accepting a suggestion with snippet, at most once per frame, and null once at the end. Needs the completions prop. */
+  onSnippetChange?: (e: SnippetEvent | null) => void;
 }
 
 export interface CodeEditorRef {
@@ -336,4 +350,8 @@ export interface CodeEditorRef {
   selectCompletion(index: number): Promise<void>;
   /** Puts an item of the last onCompletionsChange in, the highlighted one without an index. False when the list is closed. */
   acceptCompletion(index?: number): Promise<boolean>;
+  /** Goes to the next placeholder of the accepted suggestion and focuses the editor, as Tab does. After the last one the caret goes to $0 and the snippet ends. False without a snippet. */
+  nextSnippetStop(): Promise<boolean>;
+  /** Goes back to the placeholder before, as Shift and Tab do. On the first one it stays there. False without a snippet. */
+  previousSnippetStop(): Promise<boolean>;
 }

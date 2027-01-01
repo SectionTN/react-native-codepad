@@ -62,10 +62,15 @@ export class GestureMachine {
     this.taken = { x, y, time };
   }
 
+  // Whether a press or a click is the second half of that one.
+  tapRepeats(x: number, y: number, time: number): boolean {
+    return this.taken !== null && this.near(this.taken, x, y, time);
+  }
+
   down(x: number, y: number, time: number): void {
     this.downX = x;
     this.downY = y;
-    this.secondHalf = this.taken !== null && this.near(this.taken, x, y, time);
+    this.secondHalf = this.tapRepeats(x, y, time);
     this.handle = this.host.handleAt(x, y);
     if (this.handle) {
       this.state = 'handleDrag';

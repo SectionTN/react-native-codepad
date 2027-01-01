@@ -47,6 +47,7 @@ public protocol HybridCodeEditorViewSpec_protocol: HybridObject, HybridView {
   var completions: NativeCompletionOptions? { get set }
   var onCompletionRequest: ((_ r: NativeCompletionRequest) -> Void)? { get set }
   var onCompletionsChange: ((_ e: NativeCompletions) -> Void)? { get set }
+  var onSnippetChange: ((_ e: NativeSnippet) -> Void)? { get set }
 
   // Methods
   func getText() throws -> String
@@ -95,6 +96,8 @@ public protocol HybridCodeEditorViewSpec_protocol: HybridObject, HybridView {
   func hideCompletions() throws -> Promise<Void>
   func selectCompletion(index: Double) throws -> Promise<Void>
   func acceptCompletion(index: Double) throws -> Promise<Bool>
+  func nextSnippetStop() throws -> Promise<Bool>
+  func previousSnippetStop() throws -> Promise<Bool>
 }
 
 public extension HybridCodeEditorViewSpec_protocol {

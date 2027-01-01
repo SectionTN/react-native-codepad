@@ -28,6 +28,7 @@ export type {
   SearchQuery,
   Selection,
   SelectionChangeEvent,
+  SnippetEvent,
   Suggestions,
   Theme,
   TokenStyle,

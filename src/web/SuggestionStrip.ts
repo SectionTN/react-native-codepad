@@ -1,21 +1,19 @@
 /// <reference lib="dom" />
 import type { CompletionRow } from './core/Completions';
-import { div, put } from './dom';
+import { put } from './dom';
 import type { Box } from './input/PointerHost';
+import { StripFrame } from './StripFrame';
 import { SPARE_ROWS, type SuggestionFrame, SuggestionPanel } from './SuggestionPanel';
 import { CHIP_HEIGHT, SuggestionRow } from './SuggestionRow';
-import { Motion } from './suggestionMotion';
-import { labelWidth, type SuggestionStyle, toPixels } from './suggestionStyle';
+import { labelWidth, type SuggestionStyle } from './suggestionStyle';
 
-export const STRIP_HEIGHT = 42;
-const SLIDE_MS = 160;
-const CHIP_TOP = 5;
+export const CHIP_TOP = 5;
 const CHIP_GAP = 6;
-const MIN_CHIP = 44;
+export const MIN_CHIP = 44;
 // As wide as the popup gets.
 const MAX_CHIP = 420;
 // In front of the first chip and behind the last one, inside the safe area.
-const EDGE = 10;
+export const EDGE = 10;
 const FADE = 24;
 // The rows laid out at a time, and the width a chip counts for until it is.
 const BLOCK = 100;
@@ -23,11 +21,8 @@ const USUAL_CHIP = 100;
 
 // The list on top of the keyboard: one row of chips that scrolls sideways.
 export class SuggestionStrip extends SuggestionPanel {
-  // Cuts what slides, so that the strip never shows over the app's own bar under it.
-  readonly el = div(`position:fixed;overflow:hidden;height:${STRIP_HEIGHT}px;`);
-  // The line on top is part of the height.
-  private readonly slider = div('width:100%;height:100%;overflow:hidden;border-top:1px solid;');
-  private readonly motion = new Motion(this.slider);
+  private readonly frame = new StripFrame(this.scroller);
+  readonly el = this.frame.el;
   // Where each chip laid out so far ends, from the first one on.
   private ends: number[] = [];
   // Where the first one starts.
@@ -39,9 +34,6 @@ export class SuggestionStrip extends SuggestionPanel {
   constructor(name: string) {
     // Taller than the strip, which leaves a scrollbar outside.
     super(name, true, 'width:100%;height:calc(100% + 24px);overflow:auto hidden;');
-    this.slider.dataset.panel = '';
-    this.slider.append(this.scroller);
-    this.el.append(this.slider);
   }
 
   // enters: with the motion of a list that was not there.
@@ -51,8 +43,7 @@ export class SuggestionStrip extends SuggestionPanel {
     this.begin(style);
     put(this.content, 'height', `${CHIP_HEIGHT}px`);
     put(this.content, 'top', `${CHIP_TOP - 1}px`);
-    if (enters) this.motion.run({ transform: 'translateY(100%)' }, { transform: 'none' }, SLIDE_MS);
-    else this.motion.stop();
+    this.frame.open(enters);
   }
 
   // safe: what a notch takes at the left and the right, which the strip fills and its chips leave free.
@@ -62,7 +53,6 @@ export class SuggestionStrip extends SuggestionPanel {
     safe: { left: number; right: number },
     listName: string,
   ): void {
-    const { colors } = given.look;
     const width = free.right - free.left;
     this.place(free);
     const start = EDGE + safe.left;
@@ -72,8 +62,7 @@ export class SuggestionStrip extends SuggestionPanel {
     this.start = start;
     this.most = most;
     const frame = turned ? { ...given, changed: true } : given;
-    put(this.slider, 'background', colors.background);
-    put(this.slider, 'border-color', colors.border);
+    this.frame.paint(given.look.colors);
     this.describe(frame, listName, this.start, CHIP_HEIGHT);
     if (frame.changed) this.ends = [];
     if (frame.fresh) this.scrollTo(0);
@@ -97,19 +86,17 @@ export class SuggestionStrip extends SuggestionPanel {
     this.fade(this.at > 0, this.at + width < total - 1, FADE);
   }
 
-  // At the bottom of the free area. It follows the keyboard while it stays after the last match too.
+  // It follows the keyboard while it stays after the last match too.
   place(free: Box): void {
-    put(this.el, 'left', `${free.left}px`);
-    put(this.el, 'width', `${free.right - free.left}px`);
-    put(this.el, 'top', `${toPixels(free.bottom) - STRIP_HEIGHT}px`);
+    this.frame.place(free);
   }
 
   close(done: () => void): void {
-    this.motion.run({ transform: 'none' }, { transform: 'translateY(100%)' }, SLIDE_MS, done);
+    this.frame.close(done);
   }
 
   stop(): void {
-    this.motion.stop();
+    this.frame.stop();
   }
 
   // While it stays after its word it does not scroll, since only the chips in view are there.

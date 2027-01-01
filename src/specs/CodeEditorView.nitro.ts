@@ -182,6 +182,9 @@ export interface NativeCompletionLabels {
   counts: string[];
   // What it says for a kind, in the order of COMPLETION_KINDS.
   kinds: string[];
+  // The chip on the keyboard while a snippet goes on, done when the next move ends it.
+  next: string;
+  done: string;
 }
 
 export interface NativeCompletionOptions {
@@ -232,6 +235,15 @@ export interface NativeCompletions {
   loading: boolean;
 }
 
+// The current placeholder of an accepted suggestion. last: the next move ends the snippet. All is 0 or false once active is.
+export interface NativeSnippet {
+  active: boolean;
+  start: number;
+  end: number;
+  hasPrevious: boolean;
+  last: boolean;
+}
+
 export interface CodeEditorViewProps extends HybridViewProps {
   initialValue?: string;
   language?: string;
@@ -272,6 +284,7 @@ export interface CodeEditorViewProps extends HybridViewProps {
   completions?: NativeCompletionOptions;
   onCompletionRequest?: (r: NativeCompletionRequest) => void;
   onCompletionsChange?: (e: NativeCompletions) => void;
+  onSnippetChange?: (e: NativeSnippet) => void;
 }
 
 export interface CodeEditorViewMethods extends HybridViewMethods {
@@ -323,6 +336,9 @@ export interface CodeEditorViewMethods extends HybridViewMethods {
   selectCompletion(index: number): Promise<void>;
   // The row at index as last sent, or the highlighted one for -1. False when nothing was accepted.
   acceptCompletion(index: number): Promise<boolean>;
+  // As Tab and Shift+Tab do. False without a snippet.
+  nextSnippetStop(): Promise<boolean>;
+  previousSnippetStop(): Promise<boolean>;
 }
 
 export type CodeEditorView = HybridView<CodeEditorViewProps, CodeEditorViewMethods>;
