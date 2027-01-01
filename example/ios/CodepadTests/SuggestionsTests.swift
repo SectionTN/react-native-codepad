@@ -6,21 +6,6 @@ import XCTest
 /// The suggestion list the editor draws, in real windows with real frames.
 @MainActor
 final class SuggestionsTests: XCTestCase {
-  /// A finger or a mouse button that a test puts where it wants. UIKit makes no touches for others.
-  private final class Finger: UITouch {
-    var point = CGPoint.zero
-    var kind = UITouch.TouchType.direct
-
-    override var type: UITouch.TouchType { kind }
-
-    override func location(in view: UIView?) -> CGPoint { view?.convert(point, from: nil) ?? point }
-  }
-
-  private final class Press: UIEvent {
-    var buttons: UIEvent.ButtonMask = []
-    override var buttonMask: UIEvent.ButtonMask { buttons }
-  }
-
   private final class Mouse: UIHoverGestureRecognizer {
     var point = CGPoint.zero
     override var state: UIGestureRecognizer.State {
@@ -32,27 +17,11 @@ final class SuggestionsTests: XCTestCase {
 
   private let words = "console\ncontext\ncontinue\n"
 
-  private var theme: ThemeColors {
-    func color(_ css: String) -> CGColor { ThemeColors.parse(css: css)! }
-    let base = ThemeColors.default
-    let popup = PopupColors(
-      background: color("#f6f6f6"), foreground: color("#1f2328"), selectedForeground: color("#1f2328"),
-      detail: color("#6a727a"), selectedDetail: color("#595f67"), border: color("#d8d8d9"),
-      selected: color("#c7daf0"), match: color("#8250df"), selectedMatch: color("#8250df"),
-      badges: [KindBadge(letter: "", color: "#6a727a", selectedColor: "#6a727a", fill: "#00000000")])
-    return ThemeColors(
-      background: base.background, foreground: base.foreground, gutterBackground: base.gutterBackground,
-      gutterForeground: base.gutterForeground, gutterActiveForeground: base.gutterActiveForeground,
-      activeLine: base.activeLine, selection: base.selection, cursor: base.cursor,
-      matchingBracket: base.matchingBracket, searchMatch: base.searchMatch, searchMatchActive: base.searchMatchActive,
-      tokens: [:], popup: popup)
-  }
-
   private func prepare(
     _ editor: CodeEditorView, _ display: CompletionDisplay, text: String? = nil, provider: Bool = false
   ) {
     let text = text ?? words
-    editor.setTheme(theme)
+    editor.setTheme(.withPopup)
     editor.setInitialText(text)
     let labels = CompletionLabels(
       loading: "Loading", empty: "Nothing", counts: (1...100).map { "\($0) words" },

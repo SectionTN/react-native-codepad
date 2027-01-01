@@ -9,7 +9,7 @@ protocol SuggestionPressHost: AnyObject {
   func take(_ id: Int)
 }
 
-/// One finger or mouse button on the list. It takes the item that was under it when it went down.
+/// One finger or mouse button on the list or the bar. It takes the item that was under it when it went down.
 @MainActor
 final class SuggestionPress {
   /// Further is a scroll.
@@ -31,11 +31,11 @@ final class SuggestionPress {
   }
 
   /// `id` is the item under the pointer, -1 beside them. A press before it whose end got lost is over.
-  func down(_ pointer: Int, id: Int, at point: CGPoint, mouse: Bool) {
+  func down(_ pointer: Int, id: Int, at point: CGPoint, atOnce: Bool) {
     cancel()
     if id < 0 { return }
     touch = Touch(pointer: pointer, id: id, start: point)
-    if mouse { return host.showPressed(id) }
+    if atOnce { return host.showPressed(id) }
     // A finger that scrolls the list shows nothing.
     show = host.schedule(after: Self.showsAfterMillis) { [weak self] in self?.host.showPressed(id) }
   }

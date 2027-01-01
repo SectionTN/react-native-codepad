@@ -10,7 +10,7 @@ protocol SuggestionPanelHost: AnyObject {
   func accept(_ id: Int) -> Bool
 
   /// A tap at `point` of `panel` took a row, and its second half is not for the text.
-  func tapTaken(at point: CGPoint, of panel: SuggestionPanel)
+  func tapTaken(at point: CGPoint, of panel: OverlayPanel)
 
   /// A mouse moved over the row at `index`.
   func hover(_ index: Int)
@@ -28,9 +28,8 @@ private final class SuggestionList: UICollectionView {
   override var canBecomeFirstResponder: Bool { false }
 }
 
-/// What the popup and the strip share: a list that reuses its rows, every touch on it, and its motions. It never fades
-/// or moves itself but its `body`, since UIKit gives no touches to a view with an alpha of 0.
-class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate, SuggestionPressHost,
+/// What the popup and the strip share: a list that reuses its rows, and every touch on it.
+class SuggestionPanel: OverlayPanel, UICollectionViewDataSource, UICollectionViewDelegate, SuggestionPressHost,
   TouchWatchHost
 {
   private static let cell = "row"
@@ -38,8 +37,6 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
   // A finger that catches a list on the move takes nothing.
   private static let catchTime: CFTimeInterval = 0.05
 
-  /// What moves in and out.
-  let body = UIView()
   // Fades the edges with more behind them. The list scrolls inside of it.
   let shade = UIView()
   let list: UICollectionView
@@ -65,18 +62,12 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
   // Where the last finger or button went up.
   private var liftedAt = CGPoint.zero
 
-  // Counts the motions out, so the end of one that was cut short does nothing.
-  private var leaving = 0
-  private var leaves = false
-  private var end: (any CompletionTask)?
-
-  init(host: any SuggestionPanelHost, chips: Bool, layout: UICollectionViewLayout) {
+  init(host: any SuggestionPanelHost, chips: Bool, body: UIView = UIView(), layout: UICollectionViewLayout) {
     self.host = host
     self.chips = chips
     list = SuggestionList(frame: .zero, collectionViewLayout: layout)
-    super.init(frame: .zero)
-    isHidden = true
-    for view in [self, body, shade, list] { view.semanticContentAttribute = .forceLeftToRight }
+    super.init(body: body)
+    for view in [shade, list] { view.semanticContentAttribute = .forceLeftToRight }
     list.register(SuggestionRow.self, forCellWithReuseIdentifier: Self.cell)
     list.dataSource = self
     list.delegate = self
@@ -99,7 +90,6 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     list.accessibilityContainerType = .list
     shade.addSubview(list)
     body.addSubview(shade)
-    addSubview(body)
     addGestureRecognizer(TouchWatch(host: self))
     if !chips {
       let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovers(_:)))
@@ -121,22 +111,11 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
   /// The items that are laid out now.
   var laidOut: Int { count }
 
-  var leaveMillis: Int { 0 }
-
   /// The item under a point of the list.
   func index(at point: CGPoint) -> IndexPath? { list.indexPathForItem(at: point) }
 
   /// Another list takes its sizes.
   func styled(_ ink: SuggestionInk) {}
-
-  func moveIn(fromHere: Bool) {}
-  func moveOut(_ end: @escaping @MainActor () -> Void) {}
-
-  /// Cannot be seen any more, and still takes the touches.
-  func hide() {}
-
-  /// Ends a motion and looks as an open list does.
-  func rest() {}
 
   // The list
 
@@ -235,54 +214,12 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     CATransaction.commit()
   }
 
-  // Motion
-
-  /// Moves in, from where it is when it was on its way out.
-  func enter() {
-    let fromHere = leaves
-    stopLeaving()
-    if UIAccessibility.isReduceMotionEnabled { rest() } else { moveIn(fromHere: fromHere) }
-  }
-
-  /// Moves out, then calls `done`. It takes the touches until then, also when nothing moves.
-  func leave(_ done: @escaping () -> Void) {
-    press.cancel()
-    leaving += 1
-    leaves = true
-    let mine = leaving
-    let end: @MainActor () -> Void = { [weak self] in
-      guard let self, leaves, leaving == mine else { return }
-      done()
-    }
-    if !UIAccessibility.isReduceMotionEnabled { return moveOut(end) }
-    hide()
-    self.end = DispatchWorkItem.onMain(after: leaveMillis, end)
-  }
-
-  /// Off the screen at once.
-  func vanish() {
-    stopLeaving()
-    press.cancel()
+  override func vanish() {
     list.setContentOffset(list.contentOffset, animated: false)
-    isHidden = true
-    rest()
+    super.vanish()
   }
 
-  private func stopLeaving() {
-    leaves = false
-    end?.cancel()
-    end = nil
-  }
-
-  /// As the web's ease-out. An animation around the editor has no say in its time.
-  static func animate(_ millis: Int, _ change: @escaping () -> Void, done: (@MainActor () -> Void)? = nil) {
-    UIView.animate(
-      withDuration: Double(millis) / 1000, delay: 0,
-      options: [
-        .curveEaseOut, .beginFromCurrentState, .allowUserInteraction, .overrideInheritedDuration,
-        .overrideInheritedCurve,
-      ], animations: change, completion: { _ in done?() })
-  }
+  override func dropPress() { press.cancel() }
 
   // Touches
 
@@ -296,7 +233,7 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
       id = row(under: touch)?.item ?? -1
     }
     if id >= 0 { haptic.prepare() }
-    press.down(Self.pointer(touch), id: id, at: touch.location(in: nil), mouse: mouse)
+    press.down(Self.pointer(touch), id: id, at: touch.location(in: nil), atOnce: mouse)
   }
 
   func touchMoved(_ touch: UITouch) {
@@ -307,8 +244,6 @@ class SuggestionPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     liftedAt = touch.location(in: self)
     if cancelled { press.cancel() } else { press.up(Self.pointer(touch)) }
   }
-
-  private static func pointer(_ touch: UITouch) -> Int { Int(bitPattern: ObjectIdentifier(touch)) }
 
   private func row(under touch: UITouch) -> SuggestionRow? {
     index(at: touch.location(in: list)).flatMap { list.cellForItem(at: $0) as? SuggestionRow }

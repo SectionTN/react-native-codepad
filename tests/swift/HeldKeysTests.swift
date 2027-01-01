@@ -87,4 +87,42 @@ final class HeldKeysTests: XCTestCase {
     keys.press(c, [.shift, .option], at: 0)
     XCTAssertTrue(keys.sends(at: 0))
   }
+
+  // UIKit sends a key that is held again and again.
+  func testAKeyThatDidItsOneThingDoesNothingMoreUntilItComesUp() {
+    for (key, usage) in [(Key.tab, tab), (.enter, enter), (.escape, 0x29)] {
+      var keys = HardwareKeys()
+      keys.press(usage, [], at: 0)
+      XCTAssertFalse(keys.stillSpent(key))
+      keys.spend(key, at: 0)
+      XCTAssertTrue(keys.stillSpent(key), "\(key)")
+      keys.release(usage, at: 0.05)
+      // A fast second press.
+      keys.press(usage, [], at: 0.1)
+      XCTAssertFalse(keys.stillSpent(key), "the next press of \(key)")
+    }
+  }
+
+  // Else the Enter of the screen would do nothing once the end of a hardware one got lost.
+  func testAnotherKeyOrTextEndsTheHold() {
+    for other in [Key.down, .tab, nil] {
+      var keys = HardwareKeys()
+      keys.press(enter, [], at: 0)
+      keys.spend(.enter, at: 0)
+      XCTAssertFalse(keys.stillSpent(other))
+      XCTAssertFalse(keys.stillSpent(.enter), "after \(String(describing: other))")
+    }
+  }
+
+  // UIKit does not say which of the two it sends first.
+  func testTheCommandOfAKeyCanComeBeforeItsPress() {
+    var keys = HardwareKeys()
+    keys.spend(.escape, at: 1)
+    XCTAssertFalse(keys.stillSpent(.escape), "no press is known, so nothing would end it")
+    keys.press(0x29, [], at: 1.01)
+    XCTAssertTrue(keys.stillSpent(.escape))
+    // Its end got lost.
+    keys.press(0x29, [], at: 9)
+    XCTAssertFalse(keys.stillSpent(.escape))
+  }
 }

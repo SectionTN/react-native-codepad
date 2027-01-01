@@ -30,6 +30,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   private let emptyInputView = UIView(frame: .zero)
   private var loupe: UITextLoupeSession?
   private var dragFixed = -1
+  private var dragging = false
   private var grab = CGPoint.zero
   /// Where the recorder's JSON lines go: os_log under the ime category, or a test's capture.
   var recorderLog: (String) -> Void = { RecordingTextInput.log.info("\($0, privacy: .public)") }
@@ -37,7 +38,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   private var suggests = false
   private var offersCompletions = false
   private var hardware = HardwareKeys()
-  // The keys an open list took as presses, until they come up.
+  // The keys an open list or a snippet took as presses, until they come up.
   private var taken: Set<UIKeyboardHIDUsage> = []
 
   var isReadOnly = false {
@@ -68,6 +69,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     isOpaque = false
     for sublayer in decorations.layers { layer.addSublayer(sublayer) }
     layer.insertSublayer(decorationLayers.backgrounds, above: decorations.activeLine)
+    layer.insertSublayer(decorationLayers.stops, above: decorationLayers.backgrounds)
     selectionContainer.isUserInteractionEnabled = false
     addSubview(selectionContainer)
     layer.addSublayer(textHost)
@@ -163,8 +165,13 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     return state
   }
 
-  /// Routes a keyboard call through the recorder while codepad_debug is on: it opens on the first call after
-  /// focus and closes on blur, so each focus is one session.
+  /// Runs a keyboard call, through the recorder while codepad_debug is on.
+  private func fromKeyboard(_ call: String, _ args: [Any], _ block: () -> Void) {
+    recording(call, args, block)
+    if session.takeLost() { tellKeyboard() }
+  }
+
+  /// The recorder opens on the first call after focus and closes on blur, so each focus is one session.
   private func recording(_ call: String, _ args: [Any], _ block: () -> Void) {
     guard DebugSwitch.isOn else {
       recorder = nil
@@ -173,6 +180,23 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     }
     if recorder == nil { recorder = RecordingTextInput(view: self, ime: textInputMode?.primaryLanguage) }
     recorder?.record(call, args, block)
+  }
+
+  /// The keyboard reads the text and the selection again, and forgets the word it knew.
+  func tellKeyboard(selection: Bool = true, text: Bool = true) {
+    if selection {
+      inputDelegate?.selectionWillChange(self)
+      inputDelegate?.selectionDidChange(self)
+    }
+    if text {
+      inputDelegate?.textWillChange(self)
+      inputDelegate?.textDidChange(self)
+    }
+  }
+
+  /// After a frame, when the word is over. In the middle of the keyboard's calls it would drop what it still has to send.
+  func tellOfMoves() {
+    if session.marked == nil && session.takeMoved() { tellKeyboard() }
   }
 
   // Focus
@@ -302,23 +326,42 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     return commands
   }()
 
+  private static let composingTable = commandTable.filter { command in
+    guard let key = keyInputs.first(where: { $0.1 == command.input })?.0 else { return true }
+    return KeyCommands.snippetKey(key, modifiers(of: command.modifierFlags)) == nil
+  }
+
   override var keyCommands: [UIKeyCommand]? {
     guard let list = editor?.completions, list.enabled else { return TextInputView.commandTable }
-    let commands = TextInputView.commandTable + TextInputView.suggestCommands
-    return list.open && session.marked == nil ? commands + [TextInputView.enterCommand] : commands
+    let composes = session.marked != nil
+    // A keyboard that composes has to get the keys of a snippet first.
+    let table = composes && editor?.snippet.active == true ? TextInputView.composingTable : TextInputView.commandTable
+    let commands = table + TextInputView.suggestCommands
+    return list.open && !composes ? commands + [TextInputView.enterCommand] : commands
   }
 
   @objc private func handleKeyCommand(_ command: UIKeyCommand) {
     let inputs = TextInputView.keyInputs + TextInputView.listInputs
     guard let editor, let key = inputs.first(where: { $0.1 == command.input })?.0 else { return }
     let mods = TextInputView.modifiers(of: command.modifierFlags)
+    // One that is held did its one thing.
+    if hardware.stillSpent(key) { return }
     editor.markInputTime()
     editor.completions.onScreen = false
-    if key == .enter { _ = hardware.takeEnter(at: CACurrentMediaTime()) }
+    let time = CACurrentMediaTime()
+    if key == .enter { _ = hardware.takeEnter(at: time) }
     if KeyCommands.suggests(key, mods) { return editor.showCompletions() }
-    if let listKey = KeyCommands.completionKey(key, mods), editor.listTakes(listKey) { return }
+    if takes(key, mods) { return hardware.spend(key, at: time) }
     guard let mapped = KeyCommands.map(key, mods) else { return }
     editor.inputWork(mapped == .paste ? .paste : .text) { editor.perform(mapped) }
+  }
+
+  /// Asks an open list first, then the snippet.
+  private func takes(_ key: Key, _ mods: Modifiers) -> Bool {
+    guard let editor else { return false }
+    if let listKey = KeyCommands.completionKey(key, mods), editor.listTakes(listKey) { return true }
+    guard let stop = KeyCommands.snippetKey(key, mods, composing: session.marked != nil) else { return false }
+    return editor.stopTakes(stop)
   }
 
   /// Forward delete has no key command input, so it arrives as a press.
@@ -338,12 +381,15 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     if !released(presses) { super.pressesCancelled(presses, with: event) }
   }
 
-  /// True when the key goes no further. An Escape the list takes must not close a sheet around the editor too.
+  /// True when the key goes no further. An Escape that closes the list or ends a snippet must not close a sheet around the
+  /// editor too.
   func pressed(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags) -> Bool {
     if let editor, editor.completions.enabled {
       let mods = TextInputView.modifiers(of: modifiers)
-      hardware.press(usage.rawValue, mods, at: CACurrentMediaTime())
-      if usage == .keyboardEscape && mods.isEmpty && editor.listTakes(.escape) {
+      let time = CACurrentMediaTime()
+      hardware.press(usage.rawValue, mods, at: time)
+      if usage == .keyboardEscape && (hardware.stillSpent(.escape) || takes(.escape, mods)) {
+        hardware.spend(.escape, at: time)
         taken.insert(usage)
         return true
       }
@@ -351,7 +397,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     return handle(hidUsage: usage, modifiers: modifiers)
   }
 
-  /// True when the list took the press of this key.
+  /// True when the list or a snippet took the press of this key.
   func released(_ usage: UIKeyboardHIDUsage) -> Bool {
     hardware.release(usage.rawValue, at: CACurrentMediaTime())
     return taken.remove(usage) != nil
@@ -389,6 +435,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
       dragFixed = handle.map { $0.direction == .leading ? sel.max : sel.min } ?? -1
       let center = widget.convert(handle?.rowCenter ?? CGPoint(x: widget.bounds.midX, y: widget.bounds.midY), to: self)
       grab = CGPoint(x: point.x - center.x, y: point.y - center.y)
+      dragging = true
       menu.hide()
       loupe?.invalidate()
       loupe = UITextLoupeSession.begin(at: point, fromSelectionWidgetView: widget, in: self)
@@ -398,18 +445,33 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     case .ended:
       endLoupe()
       if handle != nil { showMenu() }
+      endDrag()
     case .cancelled, .failed:
       endLoupe()
+      endDrag()
     default:
       break
     }
+  }
+
+  private func endDrag() {
+    dragging = false
+    editor?.pressEnded()
+  }
+
+  /// A finger, a pen or a mouse button is down on the text, a handle or the caret.
+  var pressed: Bool { dragging || gestures.machine.pressed }
+
+  /// A drag goes on from where its fixed end is now.
+  func follow(_ change: Change) {
+    if dragFixed >= 0 { dragFixed = change.move.moved(dragFixed) }
   }
 
   private func moveDrag(to point: CGPoint) {
     guard let editor else { return }
     let offset = editor.offsetAt(contentPoint: CGPoint(x: point.x - grab.x, y: point.y - grab.y))
     editor.core.setSelection(anchor: dragFixed < 0 ? offset : dragFixed, head: offset)
-    loupe?.move(to: point, withCaretRect: editor.caretRect(offset: offset), trackingCaret: true)
+    loupe?.move(to: point, withCaretRect: editor.caretRect(offset: editor.core.selection.head), trackingCaret: true)
   }
 
   // UIKeyInput
@@ -422,9 +484,9 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
     noteKeyboard()
-    if listTakes(text) { return }
+    if takesText(text) { return }
     editor.inputWork(kind(of: text)) {
-      recording("insertText", [text]) {
+      fromKeyboard("insertText", [text]) {
         if text == "\t" && session.marked == nil { editor.core.tab() } else { session.insertText(text) }
       }
     }
@@ -437,12 +499,20 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     list.onScreen = !hardware.sends(at: CACurrentMediaTime())
   }
 
-  /// Tab of an iPad's keyboard on the screen and Enter of a hardware one. Enter on the screen is always a new line.
-  private func listTakes(_ text: String) -> Bool {
+  /// Tab of an iPad's keyboard on the screen, Enter of a hardware one, and a Tab that a keyboard in the middle of a word
+  /// passed on. Enter on the screen is always a new line.
+  private func takesText(_ text: String) -> Bool {
     guard let editor, editor.completions.enabled else { return false }
+    let keys: [String: Key] = ["\n": .enter, "\t": .tab]
+    if hardware.stillSpent(keys[text]) { return true }
+    guard let key = keys[text] else { return false }
     let time = CACurrentMediaTime()
-    let plain = text == "\n" ? hardware.takeEnter(at: time) : text == "\t" && !hardware.sendsChangedTab(at: time)
-    return plain && session.marked == nil && editor.listTakes(text == "\n" ? .enter : .tab)
+    let plain = key == .enter ? hardware.takeEnter(at: time) : !hardware.sendsChangedTab(at: time)
+    if !plain { return false }
+    let listed = session.marked == nil && editor.listTakes(key == .enter ? .enter : .tab)
+    if !listed && !(key == .tab && editor.stopTakes(.next)) { return false }
+    hardware.spend(key, at: time)
+    return true
   }
 
   /// Several lines at once are a paste of the keyboard's. What it still sends after a blur opens no list.
@@ -455,7 +525,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
     noteKeyboard()
-    editor.inputWork(.edit) { recording("deleteBackward", []) { session.deleteBackward() } }
+    editor.inputWork(.edit) { fromKeyboard("deleteBackward", []) { session.deleteBackward() } }
     editor.revealAfterInput()
   }
 
@@ -465,7 +535,17 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
 
   private func offsets(_ range: UITextRange) -> (Int, Int)? {
     guard let r = range as? CPTextRange else { return nil }
-    return (r.startOffset, r.endOffset)
+    return (session.now(r.startOffset, since: r.stamp), session.now(r.endOffset, since: r.stamp))
+  }
+
+  private func offset(_ position: UITextPosition) -> Int? {
+    (position as? CPTextPosition).map { session.now($0.offset, since: $0.stamp) }
+  }
+
+  private func position(_ offset: Int) -> CPTextPosition { CPTextPosition(offset: offset, stamp: session.stamp) }
+
+  private func range(_ start: Int, _ end: Int) -> CPTextRange {
+    CPTextRange(start: start, end: end, stamp: session.stamp)
   }
 
   func text(in range: UITextRange) -> String? {
@@ -477,7 +557,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     guard let editor, !editor.isReadOnly, let (start, end) = offsets(range) else { return }
     editor.markInputTime()
     editor.inputWork(.edit) {
-      recording("replace", [[start, end], text]) { session.replace(TextRange(start: start, end: end), with: text) }
+      fromKeyboard("replace", [[start, end], text]) { session.replace(TextRange(start: start, end: end), with: text) }
     }
     editor.revealAfterInput()
   }
@@ -486,25 +566,25 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
     get {
       guard let editor else { return nil }
       let sel = editor.core.selection
-      return CPTextRange(start: sel.min, end: sel.max)
+      return range(sel.min, sel.max)
     }
     set {
       guard let editor, let (start, end) = newValue.flatMap({ offsets($0) }) else { return }
       editor.inputWork(.edit) {
-        recording("setSelection", [[start, end]]) { session.setSelection(Selection(anchor: start, head: end)) }
+        fromKeyboard("setSelection", [[start, end]]) { session.setSelection(Selection(anchor: start, head: end)) }
       }
     }
   }
 
   var markedTextRange: UITextRange? {
-    session.marked.map { CPTextRange(start: $0.start, end: $0.end) }
+    session.marked.map { range($0.start, $0.end) }
   }
 
   func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
     guard let editor, !editor.isReadOnly else { return }
     editor.markInputTime()
     editor.inputWork(.edit) {
-      recording("setMarkedText", [markedText ?? "", [selectedRange.location, selectedRange.length]]) {
+      fromKeyboard("setMarkedText", [markedText ?? "", [selectedRange.location, selectedRange.length]]) {
         session.setMarkedText(markedText ?? "", selectedRange: selectedRange)
       }
     }
@@ -513,59 +593,60 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
 
   func unmarkText() {
     guard let editor else { return }
-    editor.inputWork(.edit) { recording("unmarkText", []) { session.unmarkText() } }
+    editor.inputWork(.edit) { fromKeyboard("unmarkText", []) { session.unmarkText() } }
     editor.setNeedsLayout()
   }
 
+  // No edit moves it.
   var beginningOfDocument: UITextPosition { CPTextPosition(offset: 0) }
-  var endOfDocument: UITextPosition { CPTextPosition(offset: length) }
+  var endOfDocument: UITextPosition { position(length) }
 
   func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
-    guard let a = fromPosition as? CPTextPosition, let b = toPosition as? CPTextPosition else { return nil }
-    return CPTextRange(start: a.offset, end: b.offset)
+    guard let a = offset(fromPosition), let b = offset(toPosition) else { return nil }
+    return range(a, b)
   }
 
   func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-    guard let p = position as? CPTextPosition else { return nil }
-    let target = p.offset + offset
-    return target >= 0 && target <= length ? CPTextPosition(offset: target) : nil
+    guard let from = self.offset(position) else { return nil }
+    let target = from + offset
+    return target >= 0 && target <= length ? self.position(target) : nil
   }
 
   func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
-    guard let p = position as? CPTextPosition, let editor else { return nil }
+    guard let from = self.offset(position), let editor else { return nil }
     switch direction {
-    case .left: return self.position(from: p, offset: -offset)
-    case .right: return self.position(from: p, offset: offset)
-    case .up: return CPTextPosition(offset: editor.verticalMove(from: p.offset, rows: -offset))
-    case .down: return CPTextPosition(offset: editor.verticalMove(from: p.offset, rows: offset))
+    case .left: return self.position(from: position, offset: -offset)
+    case .right: return self.position(from: position, offset: offset)
+    case .up: return self.position(editor.verticalMove(from: from, rows: -offset))
+    case .down: return self.position(editor.verticalMove(from: from, rows: offset))
     @unknown default: return nil
     }
   }
 
   func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
-    guard let a = position as? CPTextPosition, let b = other as? CPTextPosition else { return .orderedSame }
-    if a.offset < b.offset { return .orderedAscending }
-    return a.offset > b.offset ? .orderedDescending : .orderedSame
+    guard let a = offset(position), let b = offset(other) else { return .orderedSame }
+    if a < b { return .orderedAscending }
+    return a > b ? .orderedDescending : .orderedSame
   }
 
   func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
-    guard let a = from as? CPTextPosition, let b = toPosition as? CPTextPosition else { return 0 }
-    return b.offset - a.offset
+    guard let a = offset(from), let b = offset(toPosition) else { return 0 }
+    return b - a
   }
 
   func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
     guard let (start, end) = offsets(range) else { return nil }
     switch direction {
-    case .left, .up: return CPTextPosition(offset: start)
-    default: return CPTextPosition(offset: end)
+    case .left, .up: return position(start)
+    default: return position(end)
     }
   }
 
   func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
-    guard let p = position as? CPTextPosition else { return nil }
+    guard let at = offset(position) else { return nil }
     switch direction {
-    case .left, .up: return CPTextRange(start: max(0, p.offset - 1), end: p.offset)
-    default: return CPTextRange(start: p.offset, end: min(length, p.offset + 1))
+    case .left, .up: return range(max(0, at - 1), at)
+    default: return range(at, min(length, at + 1))
     }
   }
 
@@ -581,8 +662,8 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   }
 
   func caretRect(for position: UITextPosition) -> CGRect {
-    guard let editor, let p = position as? CPTextPosition else { return .zero }
-    return editor.caretRect(offset: p.offset)
+    guard let editor, let at = offset(position) else { return .zero }
+    return editor.caretRect(offset: at)
   }
 
   func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
@@ -592,23 +673,26 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
 
   func closestPosition(to point: CGPoint) -> UITextPosition? {
     guard let editor else { return nil }
-    return CPTextPosition(offset: editor.offsetAt(contentPoint: point))
+    return position(editor.offsetAt(contentPoint: point))
   }
 
   func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
     guard let editor, let (start, end) = offsets(range) else { return nil }
-    return CPTextPosition(offset: max(start, min(editor.offsetAt(contentPoint: point), end)))
+    return position(max(start, min(editor.offsetAt(contentPoint: point), end)))
   }
 
   func characterRange(at point: CGPoint) -> UITextRange? {
     guard let editor else { return nil }
     let offset = editor.offsetAt(contentPoint: point)
-    return offset < length ? CPTextRange(start: offset, end: offset + 1) : nil
+    return offset < length ? range(offset, offset + 1) : nil
   }
 }
 
 /// The machine's decisions, in content view coordinates.
 extension TextInputView: @MainActor GestureHost {
+  func pressBegan() { editor?.pressBegan() }
+  func pressEnded() { editor?.pressEnded() }
+
   func offsetAt(x: CGFloat, y: CGFloat) -> Int {
     editor?.offsetAt(contentPoint: CGPoint(x: x, y: y)) ?? 0
   }
@@ -672,9 +756,13 @@ extension TextInputView: @MainActor GestureHost {
     gestures.yield()
   }
 
-  /// The suggestion list took a tap at this point.
+  /// The suggestion list or the bar of a snippet took a tap at this point.
   func tapTaken(at point: CGPoint) {
     gestures.machine.tapTaken(x: point.x, y: point.y, time: ProcessInfo.processInfo.systemUptime)
+  }
+
+  func tapRepeats(at point: CGPoint) -> Bool {
+    gestures.machine.tapRepeats(x: point.x, y: point.y, time: ProcessInfo.processInfo.systemUptime)
   }
 
   func postLongPress(delay: TimeInterval) {

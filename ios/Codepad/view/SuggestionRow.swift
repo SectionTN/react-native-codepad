@@ -74,8 +74,8 @@ final class SuggestionRow: UICollectionViewCell {
   private static let chipGap: CGFloat = 5
   private static let chipStart: CGFloat = 12
   private static let chipEnd: CGFloat = 13
-  private static let chipRound: CGFloat = 9
-  private static let minChip: CGFloat = 44
+  static let chipRound: CGFloat = 9
+  static let minChip: CGFloat = 44
 
   /// The item's id in the core, -1 for a message, which nobody can take.
   private(set) var item = -1

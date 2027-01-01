@@ -64,6 +64,31 @@ struct Change: Hashable, Sendable {
   var end: Int { start + removed.utf16.count }
   var newEnd: Int { start + inserted.utf16.count }
   var delta: Int { inserted.utf16.count - removed.utf16.count }
+  var move: TextMove { TextMove(start: start, end: end, newEnd: newEnd) }
+}
+
+/// What a change does to the offsets of the text before it.
+struct TextMove: Hashable, Sendable {
+  let start: Int
+  let end: Int
+  let newEnd: Int
+
+  /// Where an offset is now. One in the text that went away stays inside the new one.
+  func moved(_ offset: Int) -> Int {
+    if offset >= end { return offset + newEnd - end }
+    return offset > start ? min(offset, newEnd) : offset
+  }
+}
+
+/// A change and the side of the caret it was made on, which decides what a place right at it means.
+struct SidedChange: Sendable {
+  let change: Change
+  let beforeCaret: Bool
+}
+
+extension [Change] {
+  /// Where an offset is after all of them, in the order they were made.
+  func moved(_ offset: Int) -> Int { reduce(offset) { $1.move.moved($0) } }
 }
 
 struct EditorSettings: Hashable, Sendable {

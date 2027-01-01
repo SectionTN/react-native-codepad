@@ -120,6 +120,8 @@ final class CodeEditorView: UIScrollView {
     var keyboard: Keyboard { view.keyboard }
     var keyboardOffset: CGFloat { view.keyboardOffset }
 
+    var snippet: SnippetState { view.snippet.current }
+
     var bottomBar: CGFloat {
       guard let window = view.window else { return 0 }
       return max(0, window.bounds.height - view.restingTop(of: window))
@@ -145,7 +147,11 @@ final class CodeEditorView: UIScrollView {
     }
 
     func accept(_ id: Int) -> Bool { view.finishAccept(view.completions.accept(id: id)) }
-    func tapTaken(at point: CGPoint, of list: UIView) { view.textInput.tapTaken(at: list.convert(point, to: view.textInput)) }
+    func nextStop() -> Bool { view.moveStop(forward: true) }
+    func tapTaken(at point: CGPoint, of panel: UIView) { view.textInput.tapTaken(at: panel.convert(point, to: view.textInput)) }
+    func tapRepeats(at point: CGPoint, of panel: UIView) -> Bool {
+      view.textInput.tapRepeats(at: panel.convert(point, to: view.textInput))
+    }
     func listOpens() { view.textInput.menu.hide() }
   }
 
@@ -169,6 +175,7 @@ final class CodeEditorView: UIScrollView {
   var onScroll: ((FrameInfo) -> Void)?
   var onSelectionChange: ((Selection) -> Void)?
   var onChange: ((Change, ChangeOrigin) -> Void)?
+  /// Once after each edit, which can be several changes. No text is made without a listener.
   var onChangeText: ((String) -> Void)?
   var onContentSizeChange: ((CGSize) -> Void)?
   var onGapLayout: (([GapRect]) -> Void)?
@@ -178,6 +185,8 @@ final class CodeEditorView: UIScrollView {
   var onCompletions: ((CompletionList) -> Void)?
   /// The provider's work with the line up to the caret, nil when nobody waits for the last one any more.
   var onCompletionRequest: ((CompletionRequest?, String) -> Void)?
+  /// Where the user is in an accepted suggestion with placeholders, nil once it is over.
+  var onSnippet: ((SnippetEvent?) -> Void)?
   private(set) var isReadOnly = false
 
   let textInput: TextInputView
@@ -187,6 +196,17 @@ final class CodeEditorView: UIScrollView {
   private var search: SearchController?
   private(set) lazy var completions = CompletionController(core: core, host: ListHost(self))
   private var completionConfig = CompletionConfig()
+  private(set) lazy var snippet = SnippetController(
+    source: { [unowned self] in core.snippets }, listener: { [unowned self] in onSnippet })
+  // The selection is a stop that the editor chose, which shows no handles until a finger touches the text.
+  private var choseStop = false
+  // The selection moved in the call that is under way.
+  private var selectionMoved = false
+  // What the keyboard did not do itself in that call. It hears of it once, since each time costs it milliseconds.
+  private var unheardSelection = false
+  private var unheardText = false
+  // Whether the strip's room counts the bar of a snippet.
+  private var barHasRoom = false
   /// The list the editor draws, with the presses that hold the room of its strip. Nil while it draws none.
   private(set) var suggestionOverlay: SuggestionOverlay?
   private var touchWatch: TouchWatch?
@@ -206,11 +226,7 @@ final class CodeEditorView: UIScrollView {
   private var snapshot: Snapshot?
   // The revision of the last snapshot prepare consumed; a snapshot based on it re-queries only the lines it changed.
   private var appliedRevision = -1
-  // The dropped entry's spans moved along a one line change, painted until the snapshot lands.
-  private var pendingSpans: [Int]?
-  private var pendingTail: [Int]?
-  private var pendingLine = -1
-  private var pendingRevision = -1
+  private let kept = KeptSpans()
   private var highlighter: Highlighter?
   private(set) var engine: SyntaxEngine?
   private let frameReader = FrameReader()
@@ -257,6 +273,7 @@ final class CodeEditorView: UIScrollView {
   private var lineScroll: LineScroll?
   private var selectionDirty = false
   private var selectionViewsDirty = false
+  private var drawsStops = false
   private var contentDirty = false
   private var gapsDirty = false
   private var revealPending = false
@@ -314,8 +331,10 @@ final class CodeEditorView: UIScrollView {
   }
 
   func setText(_ text: String, keepHistory: Bool) {
-    textInput.session.reset()
-    core.setText(text, keepHistory: keepHistory)
+    core.edit {
+      textInput.session.reset()
+      core.setText(text, keepHistory: keepHistory)
+    }
     completions.touch()
     stopLineScroll()
     viewport.scrollTo(0, 0)
@@ -331,6 +350,7 @@ final class CodeEditorView: UIScrollView {
     // The old grammar's tree would paint garbage under the new query until the next snapshot lands.
     snapshot = nil
     completions.touch()
+    kept.clear()
     cache.clear()
     setNeedsLayout()
   }
@@ -342,7 +362,7 @@ final class CodeEditorView: UIScrollView {
     textInput.decorations.setTheme(colors)
     textInput.apply(theme: colors)
     placeholderLayout = nil
-    cache.clear()
+    dropLayouts()
     selectionViewsDirty = true
     setNeedsLayout()
   }
@@ -424,9 +444,11 @@ final class CodeEditorView: UIScrollView {
   private func configureCompletions() {
     var config = completionConfig
     config.enabled = config.enabled && !isReadOnly
+    if !config.enabled { endSnippet() }
     drawList(config.enabled && config.display != .app)
     completions.configure(config)
     textInput.setOffersCompletions(config.enabled)
+    suggestionOverlay?.wake()
   }
 
   private func drawList(_ on: Bool) {
@@ -804,15 +826,34 @@ final class CodeEditorView: UIScrollView {
   }
 
   func cut(origin: ChangeOrigin = .input) {
-    if !isReadOnly { clipboard.cut(core, origin: origin) }
+    if !isReadOnly { fromOutside { _ in clipboard.cut(core, origin: origin) } }
   }
 
   func paste(origin: ChangeOrigin = .input) {
-    if !isReadOnly && inputWork(.paste, { clipboard.paste(core, origin: origin) }) { revealAfterInput() }
+    if isReadOnly { return }
+    let pasted = inputWork(.paste) { fromOutside { _ in clipboard.paste(core, origin: origin) } }
+    if pasted { revealAfterInput() }
   }
 
   func selectAll() {
     core.selectAll()
+  }
+
+  func insertText(_ text: String) {
+    fromOutside { _ in core.insertText(text) }
+  }
+
+  func replaceRange(_ start: Int, _ end: Int, _ text: String) {
+    fromOutside { at in _ = core.replace(at(start), at(end), text) }
+  }
+
+  /// Runs an edit the keyboard did not make, whose offsets go through `at`: copies that waited for the keyboard's word go
+  /// in first, and the app hears of them first. For a move of the caret the core does the same.
+  private func fromOutside<T>(_ block: (_ at: (Int) -> Int) -> T) -> T {
+    core.edit {
+      let copies = snippet.active ? textInput.session.endStep() : []
+      return block { copies.moved($0) }
+    }
   }
 
   // Commands
@@ -820,7 +861,15 @@ final class CodeEditorView: UIScrollView {
   /// Runs a hardware key or toolbar command; editing commands end a composition first and read only drops them.
   func perform(_ command: KeyCommand) {
     if command.edits && isReadOnly { return }
-    if command.edits && textInput.session.marked != nil { textInput.session.unmarkText() }
+    // The end of the keyboard's word and the command are one edit for the app.
+    core.edit {
+      if command.edits && textInput.session.marked != nil { textInput.session.unmarkText() }
+      run(command)
+    }
+    revealAfterInput()
+  }
+
+  private func run(_ command: KeyCommand) {
     switch command {
     case .vertical(let direction, let page, let extend): moveVertically(direction: direction, page: page, extend: extend)
     case .copy: copySelection()
@@ -830,7 +879,6 @@ final class CodeEditorView: UIScrollView {
     case .redo: redo()
     default: CoreCommands.run(core, command)
     }
-    revealAfterInput()
   }
 
   /// Types through the keyboard path: auto closing, the indenter on a newline, typing coalescing.
@@ -843,14 +891,18 @@ final class CodeEditorView: UIScrollView {
     revealAfterInput()
   }
 
-  func undo() {
-    textInput.session.reset()
-    if core.undo() { revealAfterInput() }
-  }
+  func undo() { travel { core.undo() } }
+  func redo() { travel { core.redo() } }
 
-  func redo() {
-    textInput.session.reset()
-    if core.redo() { revealAfterInput() }
+  private func travel(_ step: () -> Bool) {
+    let done = core.edit {
+      textInput.session.reset()
+      return step()
+    }
+    if !done { return }
+    // A stop that comes back selected is the editor's choice again, and any other text the user's own.
+    choseStop = !core.selection.isEmpty && snippet.active && core.selection.range == snippet.current.range
+    revealAfterInput()
   }
 
   private func moveVertically(direction: Int, page: Bool, extend: Bool) {
@@ -887,9 +939,60 @@ final class CodeEditorView: UIScrollView {
 
   private func finishAccept(_ accepted: Bool) -> Bool {
     if !accepted { return false }
+    snippet.accepted()
+    // A plain item leaves a caret, which is no choice.
+    choseStop = !core.selection.isEmpty
     if !hasFocus { focus() }
     revealAfterInput()
     return true
+  }
+
+  // The stops of a snippet
+
+  /// A key of the snippet, once an open list passed on it. False when it does what it does without one.
+  func stopTakes(_ key: SnippetKey) -> Bool {
+    if !snippet.active { return false }
+    roomHold?.typed()
+    if key != .end { return moveStop(forward: key == .next) }
+    endSnippet()
+    return true
+  }
+
+  /// Selects the next stop of a snippet, or the one before, and takes the focus as Tab does. False without a snippet.
+  func moveStop(forward: Bool) -> Bool {
+    if !snippet.active { return false }
+    textInput.menu.hide()
+    let composed = textInput.session.marked != nil
+    if composed { textInput.session.unmarkText() }
+    let moved = core.snippets.move(forward: forward)
+    snippet.touch()
+    // A keyboard that still holds the word would go on with it in the next stop.
+    if composed { textInput.tellKeyboard() }
+    if !moved { return false }
+    choseStop = true
+    if !hasFocus { focus() }
+    revealAfterInput()
+    return true
+  }
+
+  // The text and the selection stay.
+  private func endSnippet() {
+    if !snippet.active { return }
+    core.snippets.end()
+    snippet.touch()
+    setNeedsLayout()
+  }
+
+  /// A finger, a pen or a mouse goes down on the text, which shows the handles of its selection.
+  func pressBegan() {
+    if !choseStop { return }
+    choseStop = false
+    setNeedsLayout()
+  }
+
+  /// A focus that was lost during the press and did not come back ends the snippet.
+  func pressEnded() {
+    if !hasFocus { endSnippet() }
   }
 
   /// Asks an open list first. False when the key does what it does without one.
@@ -911,8 +1014,11 @@ final class CodeEditorView: UIScrollView {
 
   /// Unmount: JavaScript is gone, so the list and its requests end without a word.
   func close() {
+    // The app's text gets the copies that wait for the end of a composed word.
+    textInput.session.reset()
     dropList()
     completions.close()
+    snippet.close()
     watchList()
   }
 
@@ -997,13 +1103,13 @@ final class CodeEditorView: UIScrollView {
   }
 
   func replaceCurrent(_ text: String) -> Bool {
-    let replaced = core.replaceCurrent(text)
+    let replaced = fromOutside { _ in core.replaceCurrent(text) }
     afterSearchMove()
     return replaced
   }
 
   func replaceAll(_ text: String) -> Int {
-    let count = core.replaceAll(text)
+    let count = fromOutside { _ in core.replaceAll(text) }
     afterSearchMove()
     return count
   }
@@ -1182,7 +1288,7 @@ final class CodeEditorView: UIScrollView {
       list.endInput(input)
       if inputTime != 0 { inputWork += CACurrentMediaTime() - started }
     }
-    return try block()
+    return try core.edit(block)
   }
 
   /// The content view became or stopped being first responder.
@@ -1194,6 +1300,8 @@ final class CodeEditorView: UIScrollView {
     } else {
       textInput.menu.hide()
       completions.hide()
+      // A long press can lose the focus for a moment.
+      if !textInput.pressed { endSnippet() }
     }
     watchPage()
     updateStripRoom()
@@ -1211,6 +1319,7 @@ final class CodeEditorView: UIScrollView {
       stopLineScroll()
       textInput.menu.hide()
       textInput.endLoupe()
+      endSnippet()
       search?.close()
       search = nil
       engine?.close()
@@ -1231,9 +1340,10 @@ final class CodeEditorView: UIScrollView {
   private func leaveList() {
     if !completions.enabled { return }
     DispatchQueue.main.async { [weak self] in
-      guard let self, window == nil else { return }
+      guard let self, window == nil, completions.enabled else { return }
       completions.hide()
       completions.report()
+      snippet.report()
       watchList()
     }
   }
@@ -1246,6 +1356,11 @@ final class CodeEditorView: UIScrollView {
     if completions.stale { listMayOpen() }
     // UIKit's calls since the last frame are one batch. The sync reads the document, which the draw must not.
     completions.flush()
+    // Before the caret is brought into view, so the text moves once.
+    if barHasRoom != snippet.active {
+      barHasRoom.toggle()
+      updateStripRoom()
+    }
     let w = Int(bounds.width.rounded())
     let h = Int(bounds.height.rounded())
     if w != viewport.width || h != viewport.height { sizeChanged(w, h) }
@@ -1335,18 +1450,23 @@ final class CodeEditorView: UIScrollView {
     }
     suggestionOverlay?.frame()
     completions.report()
+    snippet.report()
     watchList()
+    textInput.tellOfMoves()
     if inputTime != 0 { logPaint() } else if scrolled { logFrame() }
   }
 
   private func wire(_ core: EditorCore) {
     viewport.attach(core)
     core.onChange = { [weak self] change, origin in self?.onDocumentChange(change, origin) }
-    core.onSelectionChange = { [weak self] _ in self?.onSelectionMoved() }
+    core.onSelectionChange = { [weak self] in self?.onSelectionMoved($0) }
+    core.onEdit = { [weak self] changedText in self?.onEdited(changedText) }
+    snippet.reset()
+    choseStop = false
     let enabled = brackets.enabled
     brackets = BracketHighlight(core: core)
     brackets.enabled = enabled
-    textInput.session = MarkedTextSession(core: core)
+    textInput.session = MarkedTextSession(core: core) { [weak self] in self?.snippet.active ?? false }
     search?.close()
     search = nil
     dropList()
@@ -1360,26 +1480,40 @@ final class CodeEditorView: UIScrollView {
     focus()
   }
 
-  private func onSelectionMoved() {
+  private func onSelectionMoved(_ selection: Selection) {
     completions.touch()
+    snippet.touch()
+    selectionMoved = true
+    if selection.isEmpty { choseStop = false }
     if !movingVertically { goalX = nil }
     selectionDirty = true
     selectionViewsDirty = true
-    if !textInput.session.applying {
-      textInput.inputDelegate?.selectionWillChange(textInput)
-      textInput.inputDelegate?.selectionDidChange(textInput)
-    }
+    if !textInput.session.applying { unheardSelection = true }
     setNeedsLayout()
+  }
+
+  private func onEdited(_ changedText: Bool) {
+    // An edit that keeps text selected, such as a bracket around a stop, is no move by hand.
+    if selectionMoved && !changedText { choseStop = false }
+    selectionMoved = false
+    let (selection, text) = (unheardSelection, unheardText)
+    unheardSelection = false
+    unheardText = false
+    textInput.tellKeyboard(selection: selection, text: text)
+    if !changedText { return }
+    textInput.cursorView.resetBlinkAnimation()
+    textInput.menu.hide()
+    if let onChangeText { onChangeText(core.document.text()) }
   }
 
   private func onDocumentChange(_ change: Change, _ origin: ChangeOrigin) {
     completions.touch()
+    snippet.touch()
     let doc = core.document
     let first = doc.lineAt(change.start)
-    let oldCount = lineSpan(change.removed)
-    let newCount = lineSpan(change.inserted)
-    keepSpans(first, oldCount, newCount, change)
-    cache.shift(first: first, oldCount: oldCount, newCount: newCount)
+    kept.edited(first, change.start - doc.lineStart(first), change) { cache[$0]?.spans }
+    cache.shift(first: first, oldCount: lineSpan(change.removed), newCount: lineSpan(change.inserted))
+    textInput.follow(change)
     search?.onChange(change)
     // The core already moved the rows and gaps with the edit and clamped the scroll.
     if updateGutter() {
@@ -1390,14 +1524,10 @@ final class CodeEditorView: UIScrollView {
     }
     if origin != .api { revealPending = true }
     // A change the keyboard did not make: it ends a composition it touched and the keyboard hears of it.
-    let session = textInput.session
-    if !session.applying {
-      textInput.inputDelegate?.textWillChange(textInput)
-      _ = session.onExternalChange(change)
-      textInput.inputDelegate?.textDidChange(textInput)
+    if !textInput.session.applying {
+      _ = textInput.session.onExternalChange(change)
+      unheardText = true
     }
-    textInput.cursorView.resetBlinkAnimation()
-    textInput.menu.hide()
     selectionViewsDirty = true
     // An edit that shortens the content under the offset clamped the core scroll. The scroll view and the scroll
     // listener take it here, since the next draw's clamp would see no move.
@@ -1409,7 +1539,6 @@ final class CodeEditorView: UIScrollView {
     }
     setNeedsLayout()
     onChange?(change, origin)
-    onChangeText?(doc.text())
   }
 
   private func lineSpan(_ text: String) -> Int {
@@ -1437,6 +1566,7 @@ final class CodeEditorView: UIScrollView {
   }
 
   private func resetDocument() {
+    kept.clear()
     cache.clear()
     updateGutter()
     stopLineScroll()
@@ -1450,7 +1580,7 @@ final class CodeEditorView: UIScrollView {
   private func relayout(keepsSizes: Bool = false) {
     let anchor = viewport.anchor()
     viewport.rowHeight = rowMetrics().rowHeight
-    cache.clear()
+    dropLayouts()
     if !keepsSizes { viewport.resetRows() }
     updateGutter()
     viewport.restore(anchor)
@@ -1459,6 +1589,14 @@ final class CodeEditorView: UIScrollView {
     pushScroll()
     selectionViewsDirty = true
     setNeedsLayout()
+  }
+
+  // The lines keep their colors, since a parse can be under way when they are laid out again.
+  private func dropLayouts() {
+    cache.forEachEntry { line, entry in
+      if let spans = entry.spans { kept.keep(line, spans) }
+    }
+    cache.clear()
   }
 
   private func layoutVisibleLines() {
@@ -1575,7 +1713,7 @@ final class CodeEditorView: UIScrollView {
 
   /// A plain layout put in the cache and not yet measured.
   private func plainEntry(_ line: Int) -> Entry {
-    let spans = keptSpans(line, revision: drawFrame?.revision)
+    let spans = kept[line]
     let text = drawFrame?.text(line) ?? core.document.lineOutsideFrame(line)
     let entry = Entry(id: takeEntryId(), layout: makeLayout(text, spans: spans, rowMetrics()), spans: spans, revision: -1)
     cache.put(line, entry)
@@ -1651,7 +1789,7 @@ final class CodeEditorView: UIScrollView {
   /// measure call and returns true when it moved the scroll.
   private func prepare(_ frame: EditorFrame, _ m: RowMetrics) -> Bool {
     // The core paints from the snapshot only when it is at the frame's revision. Otherwise its runs are the lines
-    // with no layout, and those take the spans keepSpans kept.
+    // with no layout, and those take the spans an edit kept for them.
     let consistent = highlighter != nil && snapshot?.revision == frame.revision
     let revision = consistent ? frame.revision : -1
     let runs = frame.runs
@@ -1685,7 +1823,7 @@ final class CodeEditorView: UIScrollView {
           continue
         }
       } else {
-        fresh = keptSpans(line, revision: frame.revision)
+        fresh = kept[line]
       }
       let layout = makeLayout(frame.text(line) ?? [], spans: fresh, m)
       cache.put(line, Entry(id: takeEntryId(), layout: layout, spans: fresh, revision: consistent ? revision : -1))
@@ -1693,47 +1831,17 @@ final class CodeEditorView: UIScrollView {
     }
     if revision >= 0 {
       appliedRevision = revision
-      pendingSpans = nil
-      pendingTail = nil
+      kept.clear()
     }
     // The handles' lines too, so placeHandles finds their layouts without a measurement inside the draw.
     let sel = core.selection
-    if hasFocus && !sel.isEmpty {
+    if hasFocus && !sel.isEmpty && !choseStop {
       for offset in [sel.min, sel.max] {
         let line = docLineAt(offset)
         if cache[line] == nil { measured(line, plainEntry(line).layout) }
       }
     }
     return viewport.measure(lines: lines, first: frame.first, last: frame.last)
-  }
-
-  /// The spans keepSpans kept for a line of the current revision, or nil.
-  private func keptSpans(_ line: Int, revision: Int? = nil) -> [Int]? {
-    guard pendingRevision == (revision ?? core.document.revision) else { return nil }
-    if line == pendingLine { return pendingSpans }
-    if line == pendingLine + 1 { return pendingTail }
-    return nil
-  }
-
-  /// The edited line's previous spans moved along a change that stays inside it, or split by a typed newline.
-  private func keepSpans(_ first: Int, _ oldCount: Int, _ newCount: Int, _ change: Change) {
-    pendingSpans = nil
-    pendingTail = nil
-    guard oldCount == 1, let spans = cache[first]?.spans else { return }
-    let doc = core.document
-    let column = change.start - doc.lineStart(first)
-    let removed = change.removed.utf16.count
-    if newCount == 1 {
-      pendingSpans = shiftSpans(spans, start: column, removed: removed, inserted: change.inserted.utf16.count)
-    } else if newCount == 2, removed == 0, change.inserted.hasPrefix("\n") {
-      let added = change.inserted.utf16.count - 1
-      pendingTail = shiftSpans(spans, start: 0, removed: column, inserted: added)
-      pendingSpans = shiftSpans(spans, start: column, removed: doc.lineLength(first + 1) - added, inserted: 0)
-    } else {
-      return
-    }
-    pendingLine = first
-    pendingRevision = doc.revision
   }
 
   /// The visible rect grown by half a screen each way, in content view coordinates: a line layer never
@@ -1813,7 +1921,8 @@ final class CodeEditorView: UIScrollView {
     gutter.update(rows)
   }
 
-  /// Fills under the text: the active line, the search matches with the selected one apart, and the bracket pair.
+  /// Fills under the text: the active line, the boxes of a snippet, the search matches with the selected one apart, and
+  /// the bracket pair.
   private func placeDecorations(_ frame: EditorFrame, _ first: Int, _ lastLine: Int, _ caretLine: Int, _ m: RowMetrics) {
     let d = textInput.decorations
     let sel = Selection(anchor: frame.anchor, head: frame.head)
@@ -1852,6 +1961,34 @@ final class CodeEditorView: UIScrollView {
       d.setBrackets(nil)
     }
     placeAppDecorations(first, lastLine, m)
+    placeStops(first, lastLine, m)
+  }
+
+  private func placeStops(_ first: Int, _ lastLine: Int, _ m: RowMetrics) {
+    if !snippet.active && !drawsStops { return }
+    drawsStops = snippet.active
+    var batch = DecorationLayers.Batch()
+    let window = TextRange(start: docLineStart(first), end: docLineStart(lastLine) + docLineLength(lastLine))
+    let rowEnd = viewport.wrap ? textPadding + CGFloat(viewport.wrapWidth) : .greatestFiniteMagnitude
+    StopBoxes.forEach(
+      snippet.stops, geometry, m, firstLine: first, window: window, rowEnd: rowEnd, scale: displayScale(),
+      foreground: ThemeColors.argb(theme.foreground)
+    ) { box in
+      if box.fill != 0 {
+        addBox(box.rect, to: batch.path(DecorationLayers.Paint(color: box.fill, width: 0, depth: box.depth)))
+      }
+      if box.line != 0 {
+        let width = StopBoxes.lineWidth
+        let path = batch.path(DecorationLayers.Paint(color: box.line, width: width, depth: box.depth))
+        addBox(box.rect.insetBy(dx: width / 2, dy: width / 2), to: path, round: StopBoxes.round - width / 2)
+      }
+    }
+    textInput.decorationLayers.set(stops: batch)
+  }
+
+  private func addBox(_ rect: CGRect, to path: CGMutablePath, round: CGFloat = StopBoxes.round) {
+    let corner = min(round, rect.width / 2, rect.height / 2)
+    path.addRoundedRect(in: rect, cornerWidth: corner, cornerHeight: corner)
   }
 
   /// The app's line backgrounds and underlines over the visible lines, in content coordinates like the fills.
@@ -1924,7 +2061,7 @@ final class CodeEditorView: UIScrollView {
   /// The handles wrap the caret rects of a ranged selection while the editor has focus.
   private func placeHandles() {
     let sel = core.selection
-    let shown = hasFocus && !sel.isEmpty
+    let shown = hasFocus && !sel.isEmpty && !choseStop
     for (handle, offset) in zip(textInput.handleViews, [sel.min, sel.max]) {
       handle.isHidden = !shown
       if !shown { continue }

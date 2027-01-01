@@ -27,6 +27,11 @@ final class LayoutCache<T> {
     trim()
   }
 
+  func remove(_ line: Int) {
+    if map.removeValue(forKey: line) == nil { return }
+    if let i = order.firstIndex(of: line) { order.remove(at: i) }
+  }
+
   /// Every entry in no particular order. The eviction order stays as it is.
   func forEachEntry(_ body: (Int, T) -> Void) {
     for (line, value) in map { body(line, value) }
@@ -41,6 +46,11 @@ final class LayoutCache<T> {
   func shift(first: Int, oldCount: Int, newCount: Int) {
     if map.isEmpty { return }
     let delta = newCount - oldCount
+    // An edit inside its lines moves no other one.
+    if delta == 0 && oldCount <= map.count {
+      for line in first..<first + oldCount { remove(line) }
+      return
+    }
     var kept: [(Int, T)] = []
     for line in order {
       guard let value = map[line] else { continue }

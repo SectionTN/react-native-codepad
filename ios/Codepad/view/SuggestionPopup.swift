@@ -152,7 +152,7 @@ final class SuggestionPopup: SuggestionPanel {
     })
   }
 
-  override func moveOut(_ end: @escaping @MainActor () -> Void) {
+  override func moveOut(_ end: @escaping () -> Void) {
     Self.animate(Self.closeMillis, { [body] in body.alpha = 0 }, done: end)
   }
 

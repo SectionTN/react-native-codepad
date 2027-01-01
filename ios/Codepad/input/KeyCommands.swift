@@ -58,6 +58,11 @@ enum KeyCommand: Hashable, Sendable {
   }
 }
 
+/// What a key does to the stops of a snippet.
+enum SnippetKey: Sendable {
+  case next, previous, end
+}
+
 enum KeyCommands {
   /// Open the suggestion list. An iPad and a Mac can use Control and Space to switch keyboards, so there are two.
   static let suggest: [(key: Key, modifiers: Modifiers)] = [(.space, .control), (.escape, .option)]
@@ -77,6 +82,17 @@ enum KeyCommands {
     case .tab: return .tab
     case .enter: return .enter
     case .escape: return .escape
+    default: return nil
+    }
+  }
+
+  /// The key as a snippet takes it once an open list passed on it, or nil. A keyboard that composes has to get it first.
+  static func snippetKey(_ key: Key, _ modifiers: Modifiers, composing: Bool = false) -> SnippetKey? {
+    if composing || !modifiers.isSubset(of: .shift) { return nil }
+    let shift = !modifiers.isEmpty
+    switch key {
+    case .tab: return shift ? .previous : .next
+    case .escape: return shift ? nil : .end
     default: return nil
     }
   }

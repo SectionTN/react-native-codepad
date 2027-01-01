@@ -30,7 +30,7 @@ final class SuggestionPressTests: XCTestCase {
   private lazy var press = SuggestionPress(host: host)
 
   private func finger(_ pointer: Int = 0, id: Int = 7) {
-    press.down(pointer, id: id, at: CGPoint(x: 50, y: 50), mouse: false)
+    press.down(pointer, id: id, at: CGPoint(x: 50, y: 50), atOnce: false)
   }
 
   func testATapTakesTheItemThatWasUnderTheFingerWhenItWentDown() {
@@ -46,7 +46,7 @@ final class SuggestionPressTests: XCTestCase {
     host.task?()
     XCTAssertEqual(host.log, ["in 60", "show 7"])
     host.log = []
-    press.down(0, id: 9, at: .zero, mouse: true)
+    press.down(0, id: 9, at: .zero, atOnce: true)
     XCTAssertEqual(host.log, ["show -1", "show 9"])
   }
 

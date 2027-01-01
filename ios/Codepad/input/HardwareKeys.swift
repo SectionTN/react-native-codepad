@@ -13,6 +13,7 @@ struct HardwareKeys {
   // USB usages. The silent ones are Caps Lock and the modifiers, which put in no text.
   private static let enters: Set<Int> = [0x28, 0x58]
   private static let tab = 0x2B
+  private static let escape = 0x29
   private static let silent = Set(0xE0...0xE7).union([0x39])
 
   private var down: Set<Int> = []
@@ -20,9 +21,14 @@ struct HardwareKeys {
   private var lastEnter: Press?
   private var lastTab: Press?
 
+  // The keys that did their one thing, with the time of it, until they come up.
+  private var spent: [Int: TimeInterval] = [:]
+
   mutating func press(_ usage: Int, _ modifiers: Modifiers, at time: TimeInterval) {
     // A shortcut sends no text, and its end can get lost when it leaves the app.
     let shortcut = !modifiers.isDisjoint(with: [.command, .control])
+    // The command of a key can come before its press. An older one is from a press whose end got lost.
+    if let last = spent[usage], time - last >= Self.delay { spent[usage] = nil }
     if !shortcut && !Self.silent.contains(usage) { down.insert(usage) }
     let press = Press(time: time, plain: modifiers.isEmpty)
     if Self.enters.contains(usage) { lastEnter = press }
@@ -30,11 +36,34 @@ struct HardwareKeys {
   }
 
   mutating func release(_ usage: Int, at time: TimeInterval) {
+    spent[usage] = nil
     if down.remove(usage) != nil { lastUp = time }
   }
 
   mutating func reset() {
     self = HardwareKeys()
+  }
+
+  /// The key took an item of the list or moved through a snippet. Held on, it does nothing more.
+  mutating func spend(_ key: Key, at time: TimeInterval) {
+    for usage in Self.usages(key) { spent[usage] = time }
+  }
+
+  /// Whether the key is still down since then. Any other key or text, which is nil, ends that, since only the last key
+  /// that went down repeats. The end of a press can get lost.
+  mutating func stillSpent(_ key: Key?) -> Bool {
+    let mine = key.map(Self.usages) ?? []
+    spent = spent.filter { mine.contains($0.key) }
+    return spent.keys.contains(where: down.contains)
+  }
+
+  private static func usages(_ key: Key) -> Set<Int> {
+    switch key {
+    case .enter: return enters
+    case .tab: return [tab]
+    case .escape: return [escape]
+    default: return []
+    }
   }
 
   /// Whether text that arrives now is from a hardware key.

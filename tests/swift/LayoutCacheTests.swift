@@ -58,4 +58,29 @@ final class LayoutCacheTests: XCTestCase {
     XCTAssertNil(c[0])
     XCTAssertEqual(c[3], "x")
   }
+
+  // A letter with a hundred copies shifts the cache a hundred times.
+  func testAnEditInsideItsLinesDropsOnlyThose() {
+    let c = LayoutCache<String>(capacity: 4)
+    for i in 0..<4 { c.put(i, "l\(i)") }
+    c.shift(first: 1, oldCount: 2, newCount: 2)
+    XCTAssertEqual((0..<4).map { c[$0] }, ["l0", nil, nil, "l3"])
+    c.put(5, "l5")
+    c.put(6, "l6")
+    c.put(7, "l7")
+    XCTAssertNil(c[0], "the order of the others is as it was")
+    XCTAssertEqual(c[3], "l3")
+    c.remove(3)
+    c.remove(3)
+    XCTAssertEqual(c.size, 3)
+    c.put(8, "l8")
+    XCTAssertEqual(c[5], "l5", "a line that was taken out leaves room")
+    c.remove(6)
+    c.put(6, "new")
+    c.put(9, "l9")
+    XCTAssertEqual(c[6], "new", "one that comes back is the newest")
+    XCTAssertNil(c[7])
+    c.shift(first: 0, oldCount: 100, newCount: 100)
+    XCTAssertEqual(c.size, 0)
+  }
 }
