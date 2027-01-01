@@ -194,6 +194,27 @@ class SuggestionControllerTest {
     assertFalse("the place never changes while it is open", popup.frame()!!.strip)
   }
 
+  // The room over the keyboard is that of the new font at once, and a strip of the old one would cover the caret's line.
+  @Test
+  fun anotherFontGivesTheOpenListItsSizesAnewAndEndsAStripThatOnlyStays() {
+    val s = Screen()
+    s.stripStands = true
+    s.t.type("co")
+    s.frame()
+    assertEquals(false, s.frame()?.opens)
+    s.controller.fontChanged()
+    assertEquals("with no motion", true to false, s.frame()?.let { it.opens to it.enters })
+    assertEquals("once", false, s.frame()?.opens)
+    s.t.type(" ")
+    s.frame()
+    assertEquals(Phase.Staying, s.controller.phase)
+    s.controller.fontChanged()
+    assertEquals(Phase.Closing, s.controller.phase)
+    s.t.type("co")
+    assertEquals(true, s.frame()?.opens)
+    assertEquals("nothing is left of it", false, s.frame()?.opens)
+  }
+
   @Test
   fun aListWithNoRoomOrWithItsWordOutOfViewClosesSoNoKeyTakesAHiddenRow() {
     for ((name, hide) in mapOf<String, (Screen) -> Unit>("no room" to { it.room = false }, "out of view" to { it.inView = false })) {

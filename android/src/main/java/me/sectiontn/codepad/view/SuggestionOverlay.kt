@@ -93,6 +93,8 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   fun keyMoves() = controller.keyMoves()
 
+  fun fontChanged() = controller.fontChanged()
+
   /** The room in px that a strip which any letter can bring takes over the keyboard, or over the navigation bar. */
   fun room(): Int {
     val height = styleNow().stripHeight

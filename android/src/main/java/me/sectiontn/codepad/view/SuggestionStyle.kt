@@ -5,7 +5,7 @@ import me.sectiontn.codepad.core.CompletionRow
 import me.sectiontn.codepad.core.Range
 import kotlin.math.roundToInt
 
-/** The sizes of the suggestion list in px, the same as long as it is open. */
+/** The sizes of the suggestion list in px. An open list keeps them unless the editor's font changes. */
 internal data class SuggestionStyle(
   val labelSize: Float,
   /** Of the detail and of the letter in the badge. */

@@ -1248,6 +1248,20 @@ for (const engine of [chromium, webkit]) {
         }
       });
 
+      test('an open list takes another font size of the editor at once', async () => {
+        const { page } = await open('', { items: words(6) });
+        await page.keyboard.type('co');
+        await opened(page);
+        const size = () =>
+          page.evaluate(() => getComputedStyle(document.querySelector('[data-label]')).fontSize);
+        const before = await size();
+        await page.evaluate(() => window.view.setOptions({ fontSize: 19 }));
+        await opened(page);
+        assert.notEqual(before, '19px');
+        assert.equal(await size(), '19px');
+        await page.close();
+      });
+
       test('a press that ends beside the list leaves no hidden row in it', async () => {
         const { page } = await open('', {
           items: [...words(30), { label: 'cou' }, { label: 'coun' }, { label: 'count' }],

@@ -15,7 +15,7 @@ internal data class SuggestionFrame(
   val selected: Int,
   /** The text of the only row a list opened by hand has while there is nothing to take, null with items. */
   val message: String?,
-  /** Another list than in the last frame, which takes its sizes and its side anew. */
+  /** Another list than in the last frame, or another font, so it takes its sizes and its side anew. */
   val opens: Boolean,
   /** It was not on the screen, so it comes with its motion. */
   val enters: Boolean,
@@ -92,6 +92,9 @@ internal class SuggestionController(private val list: CompletionController, priv
   private var movedByKey = false
   private var movedByMouse = false
 
+  // The open list still has the sizes of the font before.
+  private var resized = false
+
   private val loading = Runnable {
     slow = true
     screen.wake()
@@ -101,6 +104,11 @@ internal class SuggestionController(private val list: CompletionController, priv
   /** A key moves the highlight, so its row is said. */
   fun keyMoves() {
     movedByKey = true
+  }
+
+  /** The editor has another font, which an open list takes in the next frame. */
+  fun fontChanged() {
+    if (phase == Phase.Open) resized = true else if (phase == Phase.Staying) close()
   }
 
   /** A mouse is over the row at [index]. */
@@ -142,7 +150,7 @@ internal class SuggestionController(private val list: CompletionController, priv
     // An edit in front of the word moves it, another word brings other items.
     val other = state.start != start && ids.none { it in before }
     // The keyboard can go and the list be asked for again in one frame, which turns a strip into a popup.
-    val opens = phase != Phase.Open || other || state.strip != strip
+    val opens = phase != Phase.Open || other || state.strip != strip || resized
     val longer = state.count >= count && ids.size >= before.size && ids.subList(0, before.size) == before
     val enters = phase != Phase.Open && phase != Phase.Staying
     val highlighted = state.selected != selected
@@ -164,6 +172,7 @@ internal class SuggestionController(private val list: CompletionController, priv
     }
     if (opens) {
       phase = Phase.Open
+      resized = false
       screen.cancel(stay)
       counted = false
       said = ""

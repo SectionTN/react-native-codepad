@@ -404,9 +404,12 @@ class CodeEditorView(context: Context) : View(context) {
     val oldSize = paint.textSize
     applyFont(typeface ?: Typeface.MONOSPACE, sizeDp)
     // A line height alone changes no width and no wrapped row.
-    relayout(keepsSizes = paint.typeface == oldTypeface && paint.textSize == oldSize)
+    val keepsSizes = paint.typeface == oldTypeface && paint.textSize == oldSize
+    relayout(keepsSizes)
+    val overlay = suggestionOverlay ?: return
+    if (!keepsSizes) overlay.fontChanged()
     // The chips of a strip are as high as the font needs.
-    if (suggestionOverlay != null) updateStripRoom()
+    updateStripRoom()
   }
 
   fun setLineNumbers(enabled: Boolean) {
