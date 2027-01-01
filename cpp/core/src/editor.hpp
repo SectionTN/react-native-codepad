@@ -101,6 +101,8 @@ class Editor {
   bool accept_matches(int32_t revision, const int32_t *pairs, uint32_t count, bool limited);
   std::shared_ptr<const Search> search_query() const { return search_ ? search_->search : nullptr; }
   const cp_indent_stats &indent_stats() const { return indent_stats_; }
+  // What one more level at line, which starts with own, adds to it.
+  std::u16string one_level(int32_t line, std::u16string_view own);
   // The host's clock in milliseconds.
   int64_t now() const;
 
