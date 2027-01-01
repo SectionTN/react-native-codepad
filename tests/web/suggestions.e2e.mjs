@@ -3069,6 +3069,68 @@ for (const engine of [chromium, webkit]) {
           }
         });
 
+      // Above what the textarea holds, so the browser sees no change and goes on composing.
+      if (engine === chromium)
+        test('a composition goes on in its place after a click at its end or an edit of the app, with its copy far above', async () => {
+          const lines = '() {\n  one;\n  two;\n  three;\n  return ';
+          const far = {
+            label: 'fo',
+            insertText: `function \${1:aa}${lines}$1;\n}`,
+            snippet: true,
+          };
+          const ways = {
+            'a click': async (page, caret) => {
+              const behind = await letterAt(page, caret);
+              await page.mouse.click(behind.left + 1, behind.top + 8);
+              return '';
+            },
+            'an edit of the app': async (page) => {
+              await page.evaluate(() =>
+                window.view.apply(() => window.view.core.replace(0, 0, '/**/ ')),
+              );
+              return '/**/ ';
+            },
+          };
+          for (const [how, act] of Object.entries(ways)) {
+            const { page, errors } = await accepted('', {}, far);
+            const cdp = await page.context().newCDPSession(page);
+            const compose = (text) =>
+              cdp.send('Input.imeSetComposition', {
+                text,
+                selectionStart: text.length,
+                selectionEnd: text.length,
+              });
+            const at = `function aa${lines}`.length;
+            await page.evaluate((at) => {
+              window.view.apply(() => window.view.core.setSelection(at, at + 2));
+            }, at);
+            for (const text of ['c', 'co']) await compose(text);
+            await settled(page);
+            const front = await act(page, at + 2);
+            await settled(page);
+            const upToCaret = () =>
+              page.evaluate(() => {
+                const { core } = window.view;
+                const ta = document.querySelector('#a textarea');
+                const shown = ta.value.slice(0, ta.selectionStart);
+                return [core.text(0, core.selection.head), shown].map(
+                  (text) => text.split('return ')[1],
+                );
+              });
+            for (const text of ['cou', 'count', 'counts']) {
+              await compose(text);
+              await settled(page);
+              assert.deepEqual(await upToCaret(), [text, text], how);
+            }
+            await cdp.send('Input.insertText', { text: 'counts' });
+            await page.keyboard.type('Q');
+            await settled(page);
+            assert.equal(await textOf(page), `${front}function countsQ${lines}countsQ;\n}`, how);
+            assert.deepEqual(errors, []);
+            await page.close();
+          }
+        });
+
       test('a tap into another box makes that one the current one, and a finger that holds a word in one does not end it', async () => {
         const { page } = await accepted('', { page: phone, layout: phoneLayout });
         await told(page);
@@ -3228,6 +3290,30 @@ for (const engine of [chromium, webkit]) {
         });
         assert.equal(await firstLine(page), 'f(count, count, b); // and a note');
         assert.deepEqual(place, { line: 1, column: 11 });
+        await page.close();
+      });
+
+      test('an editor that goes away in the middle of a composition tells the app of its copies', async () => {
+        const { page, errors } = await inCopy();
+        const rebuilt = await page.evaluate(() => {
+          const { view } = window;
+          let text = view.core.text();
+          view.setOptions({
+            onChange: (c) => {
+              text = text.slice(0, c.start) + c.inserted + text.slice(c.start + c.removedLength);
+            },
+          });
+          const ta = document.querySelector('#a textarea');
+          const init = { inputType: 'insertCompositionText', data: 'count', isComposing: true };
+          ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+          ta.dispatchEvent(new InputEvent('beforeinput', init));
+          ta.setRangeText('count', 6, 8, 'end');
+          ta.dispatchEvent(new InputEvent('input', init));
+          view.destroy();
+          return text.split('\n')[0];
+        });
+        assert.equal(rebuilt, 'f(count, count, b); // and a note');
+        assert.deepEqual(errors, []);
         await page.close();
       });
 

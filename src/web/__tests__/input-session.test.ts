@@ -218,7 +218,7 @@ run(
 
 describe('in a linked placeholder behind one with the same number', () => {
   // f(aa, aa) with the caret behind the second aa, whose letters go into the first too.
-  async function inCopy() {
+  async function accepted(insertText: string) {
     const { core, s } = await open('', 0);
     core.completions.configure({
       enabled: true,
@@ -230,12 +230,15 @@ describe('in a linked placeholder behind one with the same number', () => {
     core.typeText('f');
     const { request } = core.completions.sync(0, CompletionFlags.Typed);
     core.completions.request(request);
-    const { items, text } = packAnswer([
-      { label: 'f', insertText: `f(\${1:aa}, $1);`, snippet: true },
-    ]);
+    const { items, text } = packAnswer([{ label: 'f', insertText, snippet: true }]);
     core.completions.answer(request, items, text, false);
     core.completions.sync(0, 0);
     expect(core.completions.accept()).toBe(true);
+    return { core, s };
+  }
+
+  async function inCopy() {
+    const { core, s } = await accepted(`f(\${1:aa}, $1);`);
     core.setSelection(8, 8);
     expect(s.sync()).toEqual(ta('f(aa, aa);', 8));
     return { core, s };
@@ -344,6 +347,37 @@ describe('in a linked placeholder behind one with the same number', () => {
     expect(core.text()).toBe('f(bcd, bcd);');
     expect(s.leave()).toBeNull();
   });
+
+  // The copy above is outside of what the textarea holds, so the browser sees nothing change and goes on composing.
+  for (const [what, act] of [
+    ['a tap', (core: EditorCore, caret: number) => core.setSelection(caret, caret)],
+    ['an edit of the app', (core: EditorCore) => core.replace(0, 0, '/**/ ')],
+  ] as const)
+    run(`a composition goes on in its place after ${what} in the middle of it`, async () => {
+      const lines = '() {\n  one;\n  two;\n  three;\n  return ';
+      const { core, s } = await accepted(`function \${1:aa}${lines}$1;\n}`);
+      const at = core.text().indexOf('return ') + 7;
+      core.setSelection(at, at + 2);
+      const from = s.sync() as TextareaState;
+      const show = (word: string) => ta(from.value.replace('aa', word), from.start + word.length);
+      s.compositionStart(from);
+      s.beforeInput(from);
+      expect(s.input(composed('co'), show('co'))).toBeNull();
+      s.external();
+      act(core, core.selection.head);
+      expect(s.sync()?.value).toBe(show('co').value);
+      const upToCaret = () => core.text(0, core.selection.head).split('return ')[1];
+      s.beforeInput(show('co'));
+      expect(s.input(composed('cou'), show('cou'))).toBeNull();
+      expect(upToCaret()).toBe('cou');
+      s.beforeInput(show('cou'));
+      expect(s.input(composed('counts'), show('counts'))).toBeNull();
+      expect(upToCaret()).toBe('counts');
+      s.compositionEnd();
+      s.settle(show('counts'));
+      type(s, show('counts'), show('countsQ'), 'Q');
+      expect(core.text()).toContain(`function countsQ${lines}countsQ;\n}`);
+    });
 
   run('with no copy in front the group ends with the composition', async () => {
     const { s } = await open('ab', 2);

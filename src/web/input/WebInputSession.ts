@@ -95,6 +95,8 @@ export class WebInputSession {
       end = Math.max(end, selEnd);
     }
     const composing = this.composed !== null || e.isComposing;
+    // A tap or an edit of the app ended the composition here, and the browser goes on with it.
+    if (composing) this.hold();
     const lengthBefore = this.core.length;
     const { revision } = this.core;
     let coreCaret = false;
@@ -153,7 +155,11 @@ export class WebInputSession {
   compositionStart(ta: TextareaState): void {
     const ws = this.win.start;
     this.composed = { start: ws + ta.start, end: ws + ta.end };
-    // One that follows at once goes on in the group of the last.
+    this.hold();
+  }
+
+  // One that follows at once goes on in the group of the last.
+  private hold(): void {
     if (!this.grouped) this.core.beginGroup();
     this.grouped = true;
   }

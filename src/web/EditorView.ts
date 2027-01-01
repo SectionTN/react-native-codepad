@@ -2388,6 +2388,8 @@ export class EditorView {
 
   destroy(): void {
     if (this.destroyed) return;
+    // The copies that wait for the end of a composition, which the app would miss.
+    if (this.session.holds) this.apply(() => {});
     this.destroyed = true;
     this.unregister();
     this.offRegistered();
