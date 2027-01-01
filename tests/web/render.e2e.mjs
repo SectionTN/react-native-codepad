@@ -278,6 +278,55 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('the last onSelectionChange is the newest when a listener edits', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'one one\n');
+      const out = await page.evaluate(async () => {
+        const view = window.views.a;
+        const { core } = view;
+        const seen = [];
+        const edit = (text) => view.apply(() => core.replace(0, 0, text));
+        let first = core.revision;
+        let edits = 1;
+        view.setOptions({
+          onChange: (c) => {
+            seen.push(`change ${c.revision - first}`);
+            if (edits-- > 0) edit('>>');
+          },
+          onSelection: (_anchor, head, revision) => {
+            seen.push(`caret ${head} ${revision - first}`);
+            if (head === 4) edit('#');
+          },
+        });
+        view.apply(() => core.setSelection(1, 1));
+        view.apply(() => core.insertText('q'));
+        const one = seen.splice(0);
+        await view.setSearch({ text: 'one', regex: false, caseSensitive: true, wholeWord: false });
+        first = core.revision;
+        edits = 1;
+        await view.replaceAll('three');
+        const batch = seen.filter((event) => event.startsWith('caret'));
+        return {
+          one,
+          last: batch.at(-1),
+          head: core.selection.head,
+          revision: core.revision - first,
+        };
+      });
+      assert.deepEqual(out.one, [
+        'caret 1 0',
+        'change 1',
+        'caret 2 1',
+        'change 2',
+        'caret 4 2',
+        'change 3',
+        'caret 5 3',
+      ]);
+      assert.equal(out.last, `caret ${out.head} ${out.revision}`);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('many edits in one turn keep no lines without a language, and with one only those that show colors', async () => {
       const { page } = await open();
       await editor(page, 'a', 'const a = 1;\n'.repeat(3000));

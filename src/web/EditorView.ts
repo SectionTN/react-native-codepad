@@ -206,6 +206,8 @@ type Kept = { revision: number; spans: Map<number, Int32Array> };
 
 // Takes the offsets it comes with through at, since the end of a composed word can move the text before it runs.
 type Edit = (at: (offset: number) => number) => void;
+// The events of one edit, and how many of them went out. select: the one of its selection, which comes after all of its own.
+type Batch = { events: (() => void)[]; sent: number; select: (() => void) | null };
 
 // One editor drawn as DOM lines from the core, outside React's render. The web twin of CodeEditorView.swift.
 export class EditorView {
@@ -292,7 +294,7 @@ export class EditorView {
   // An edit whose listeners still run, which can edit again.
   private applying = false;
   // The events of that edit, with those of the edits its listeners made since, and how many of them went out.
-  private batch: { events: (() => void)[]; sent: number } = { events: [], sent: 0 };
+  private batch: Batch = { events: [], sent: 0, select: null };
   // The scroll at the last frame, and whether something around the editor scrolled since.
   private listScroll = { x: 0, y: 0 };
   private listMoved = false;
@@ -718,19 +720,25 @@ export class EditorView {
     this.invalidate();
     const { revision } = this.core;
     const events = changes.map((change) => () => this.o.onChange?.(change));
-    const select = () => this.o.onSelection?.(s.anchor, s.head, revision);
-    // A listener made this edit, and the batch it heard of has changes left, which come first.
-    if (this.batch.sent < this.batch.events.length) {
-      for (const event of moved ? [...events, select] : events) this.batch.events.push(event);
+    const select = moved ? () => this.o.onSelection?.(s.anchor, s.head, revision) : null;
+    // A listener made this edit. What is left of the batch it heard of comes first, its selection too.
+    const outer = this.batch;
+    const before = outer.select;
+    outer.select = null;
+    if (outer.sent < outer.events.length) {
+      if (before) outer.events.push(before);
+      for (const event of events) outer.events.push(event);
+      if (select) outer.events.push(select);
       return;
     }
-    const batch = { events, sent: 0 };
+    if (before) events.unshift(before);
+    const batch: Batch = { events, sent: 0, select };
     this.batch = batch;
     // Listeners run last, so one that throws leaves the editor and the textarea in step.
     while (batch.sent < events.length) this.safely(events[batch.sent++] as () => void);
     // Or the texts of the changes would stay in memory until the next edit.
-    this.batch = { events: [], sent: 0 };
-    if (moved) this.safely(select);
+    this.batch = { events: [], sent: 0, select: null };
+    if (batch.select) this.safely(batch.select);
   }
 
   focus(): void {
