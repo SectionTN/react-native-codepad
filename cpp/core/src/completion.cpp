@@ -12,7 +12,6 @@
 
 #include "editor.hpp"
 #include "engine.hpp"
-#include "indenter.hpp"
 #include "language.hpp"
 #include "snapshot.hpp"
 #include "snippet.hpp"
@@ -293,7 +292,11 @@ bool Completion::accept(int32_t id) {
     }
   }
   std::optional<snippet::Read> read;
-  if (item->snippet) read = snippet::read(item->insert, indent_at(doc, main.start), indenter::unit(editor_.settings));
+  if (item->snippet) {
+    std::u16string own = indent_at(doc, main.start);
+    bool deeper = item->insert.find(u'\t') != std::u16string::npos;
+    read = snippet::read(item->insert, own, deeper ? editor_.one_level(doc.line_at(static_cast<uint32_t>(main.start)), own) : u"");
+  }
   edits.push_back({static_cast<uint32_t>(main.start), static_cast<uint32_t>(main.end),
                    read ? read->text : indented(insert_of(*item, *word), doc, main.start), true});
   std::stable_sort(edits.begin(), edits.end(), [](const TextEdit &a, const TextEdit &b) {

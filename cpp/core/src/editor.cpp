@@ -407,6 +407,13 @@ std::optional<int32_t> Editor::line_indent(const IndentTree &tree, const Documen
   return limit.over ? std::nullopt : columns;
 }
 
+std::u16string Editor::one_level(int32_t line, std::u16string_view own) {
+  IndentTree tree = indent_tree(doc, line, nullptr);
+  const Document &read = tree.finished ? *tree.finished : doc;
+  indent::Limit limit{std::chrono::steady_clock::now() + std::chrono::microseconds(int64_t(indent_cap))};
+  return indent::unit(tree.language, tree.tree.get(), read, line, own, settings, indent_cap > 0 ? &limit : nullptr);
+}
+
 void Editor::spend(const IndentTree &tree) {
   indent_stats_.overruns += tree.over ? 1 : 0;
   indent_stats_.micros += tree.micros;

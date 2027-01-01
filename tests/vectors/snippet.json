@@ -51,6 +51,35 @@
     { "name": "a tab at the start of a line stays with a tab as the unit", "text": "", "ops": [
       {"op": "config", "insertSpaces": false},
       {"op": "snippet", "text": "\t$1\n\t\t$2", "expect": {"text": "\t\n\t\t", "stops": ["1 1 c", "4 4", "4 4 0"]}}] },
+    { "name": "a tab at the start of a line is as wide as a level of the file", "text": "a {\n  b\n}\nc {\n  d\n}\n", "ops": [
+      {"op": "setSelection", "anchor": 20, "head": 20},
+      {"op": "snippet", "text": "if (${1:a}) {\n\t$0\n\t\tx\n}", "expect": {"text": "a {\n  b\n}\nc {\n  d\n}\nif (a) {\n  \n    x\n}"}}] },
+    { "name": "one block in the file is enough to tell its width", "text": "function f() {\n  \n}\n", "ops": [
+      {"op": "language", "grammar": "javascript"},
+      {"op": "setSelection", "anchor": 17, "head": 17},
+      {"op": "snippet", "text": "for (;;) {\n\t$0\n}", "expect": {"text": "function f() {\n  for (;;) {\n    \n  }\n}\n"}}] },
+    { "name": "one block is enough in a language without brackets", "text": "def f():\n  \n", "ops": [
+      {"op": "language", "grammar": "python"},
+      {"op": "setSelection", "anchor": 11, "head": 11},
+      {"op": "snippet", "text": "for x in y:\n\t$0", "expect": {"text": "def f():\n  for x in y:\n    \n"}}] },
+    { "name": "one block is enough without a grammar", "text": "a {\n  \n}\n", "ops": [
+      {"op": "setSelection", "anchor": 6, "head": 6},
+      {"op": "snippet", "text": "for (;;) {\n\t$0\n}", "expect": {"text": "a {\n  for (;;) {\n    \n  }\n}\n"}}] },
+    { "name": "a level of the file can be wider than the setting", "text": "function f() {\n    a();\n    \n}\n", "ops": [
+      {"op": "config", "tabSize": 2},
+      {"op": "language", "grammar": "javascript"},
+      {"op": "setSelection", "anchor": 28, "head": 28},
+      {"op": "snippet", "text": "for (;;) {\n\t$0\n}", "expect": {"text": "function f() {\n    a();\n    for (;;) {\n        \n    }\n}\n"}}] },
+    { "name": "spaces in a comment do not stand for the tabs of the code", "text": "package a\n\nfunc f() {\n\tx()\n}\n\n/*\n  Usage: text\n*/\n\n", "ops": [
+      {"op": "language", "grammar": "go"},
+      {"op": "setSelection", "anchor": 50, "head": 50},
+      {"op": "snippet", "text": "func g() {\n\t$0\n}", "expect": {"text": "package a\n\nfunc f() {\n\tx()\n}\n\n/*\n  Usage: text\n*/\nfunc g() {\n\t\n}\n"}}] },
+    { "name": "a tab at the start of a line stays one where the lines around have tabs", "text": "a {\n\tb\n}\n", "ops": [
+      {"op": "setSelection", "anchor": 10, "head": 10},
+      {"op": "snippet", "text": "x {\n\t$1\n}", "expect": {"text": "a {\n\tb\n}\nx {\n\t\n}"}}] },
+    { "name": "the tabs or spaces of its own line win over those around", "text": "\ta\n  b", "ops": [
+      {"op": "setSelection", "anchor": 5, "head": 5},
+      {"op": "snippet", "text": "x {\n\t$1\n}", "expect": {"text": "\ta\n  x {\n      \n  }"}}] },
     { "name": "a tab inside a line stays", "text": "", "ops": [
       {"op": "snippet", "text": "a\t$1", "expect": {"text": "a\t"}}] },
     { "name": "linked stops of two lines stay equal", "text": "  ", "ops": [
