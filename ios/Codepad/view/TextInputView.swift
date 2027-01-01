@@ -243,6 +243,7 @@ final class TextInputView: UIView, UITextInput, UITextSelectionDisplayInteractio
   /// Presents the menu at the visible selection rows, or at the caret when the selection is collapsed.
   func showMenu() {
     guard let editor else { return }
+    editor.menuOpens()
     let sel = editor.core.selection
     var rect = editor.caretRect(offset: sel.head)
     if !sel.isEmpty {
@@ -669,6 +670,11 @@ extension TextInputView: @MainActor GestureHost {
 
   func yieldToScroll() {
     gestures.yield()
+  }
+
+  /// The suggestion list took a tap at this point.
+  func tapTaken(at point: CGPoint) {
+    gestures.machine.tapTaken(x: point.x, y: point.y, time: ProcessInfo.processInfo.systemUptime)
   }
 
   func postLongPress(delay: TimeInterval) {

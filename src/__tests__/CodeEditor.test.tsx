@@ -545,24 +545,24 @@ describe('CodeEditor', () => {
     }
   });
 
-  it.each<['android' | 'ios', boolean]>([
-    ['android', true],
-    ['ios', false],
-  ])('without a listener on %s, completions with a popup are on: %p', async (os, enabled) => {
-    const platform = jest.replaceProperty(Platform, 'OS', os);
-    const completions: StyledCompletionOptions = { display: 'popup' };
-    try {
-      const api = await render(
-        <CodeEditor completions={completions as CodeEditorProps['completions']} />,
-      );
-      expect(host(api).completions).toMatchObject({ enabled });
-      expect(host(api).theme.popup === undefined).toBe(!enabled);
-    } finally {
-      platform.restore();
-    }
-  });
+  it.each<'android' | 'ios'>(['android', 'ios'])(
+    'has completions with a popup on without a listener on %s',
+    async (os) => {
+      const platform = jest.replaceProperty(Platform, 'OS', os);
+      const completions: StyledCompletionOptions = { display: 'popup' };
+      try {
+        const api = await render(
+          <CodeEditor completions={completions as CodeEditorProps['completions']} />,
+        );
+        expect(host(api).completions).toMatchObject({ enabled: true });
+        expect(host(api).theme.popup).toBeDefined();
+      } finally {
+        platform.restore();
+      }
+    },
+  );
 
-  it('keeps completions off on native while nobody listens, since nobody would see the list', async () => {
+  it('keeps completions without a display off while nobody listens, since nobody would see the list', async () => {
     const api = await render(<CodeEditor completions />);
     expect(host(api).completions).toMatchObject({ enabled: false });
     await api.rerender(<CodeEditor completions onCompletionsChange={listen} />);

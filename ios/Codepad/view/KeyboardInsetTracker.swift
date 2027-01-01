@@ -1,25 +1,41 @@
 import UIKit
 
-/// Follows the window's keyboard for one view and reports the top of its keyboard layout guide in window points.
+/// Follows the window's keyboard for one view and reports the top of its keyboard layout guide in window points, as it
+/// is in this frame and as it will be once the keyboard rests.
 /// UIKit lays the guide out after the keyboard's animation, so a probe animated with the keyboard's curve rides along.
 @MainActor
 final class KeyboardInsetTracker {
+  /// Hears when the guide moved. A finger that pulls the keyboard down sends no notification before it lifts.
+  private final class GuideView: UIView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      onLayout?()
+    }
+  }
+
   private weak var view: UIView?
   private weak var host: UIView?
-  private let apply: (CGFloat) -> Void
-  private let trackingView = UIView()
+  private let apply: (_ top: CGFloat, _ rest: CGFloat) -> Void
+  private let trackingView = GuideView()
   private let probe = UIView()
   private var link: CADisplayLink?
   private var deadline: CFTimeInterval = 0
   private var riding = false
+  private var guide = KeyboardGuide()
   private(set) var isTracking = false
 
-  init(view: UIView, apply: @escaping (CGFloat) -> Void) {
+  /// Also reports a keyboard that a finger pulls down.
+  var followsFinger = false
+
+  init(view: UIView, apply: @escaping (_ top: CGFloat, _ rest: CGFloat) -> Void) {
     self.view = view
     self.apply = apply
     trackingView.isUserInteractionEnabled = false
     trackingView.translatesAutoresizingMaskIntoConstraints = false
     probe.isUserInteractionEnabled = false
+    trackingView.onLayout = { [weak self] in self?.guideMoved() }
   }
 
   /// Pins the tracking view in the view's window and applies the current top; nothing happens outside a window.
@@ -34,7 +50,7 @@ final class KeyboardInsetTracker {
       trackingView.topAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor),
       trackingView.leadingAnchor.constraint(equalTo: window.leadingAnchor),
       trackingView.trailingAnchor.constraint(equalTo: window.trailingAnchor),
-      trackingView.heightAnchor.constraint(equalToConstant: 0),
+      trackingView.bottomAnchor.constraint(equalTo: window.bottomAnchor),
     ])
     let center = NotificationCenter.default
     for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
@@ -42,6 +58,13 @@ final class KeyboardInsetTracker {
     }
     window.layoutIfNeeded()
     applyCurrent()
+  }
+
+  /// Reads the guide as it is now, for a list that opens. A keyboard that was up before, or one whose notification went
+  /// to nobody, counts too.
+  func refresh() {
+    guard isTracking, link == nil, let window = trackingView.window else { return }
+    if guide.refresh(at: trackingView.frame.minY, windowHeight: window.bounds.height) { report() }
   }
 
   /// Stops following and reports no keyboard.
@@ -54,7 +77,8 @@ final class KeyboardInsetTracker {
     probe.layer.removeAllAnimations()
     probe.removeFromSuperview()
     trackingView.removeFromSuperview()
-    apply(.greatestFiniteMagnitude)
+    guide = KeyboardGuide()
+    report()
   }
 
   /// Where the guide's top sits with the keyboard down: the host's safe area bottom, in window points.
@@ -70,7 +94,9 @@ final class KeyboardInsetTracker {
     let settled = trackingView.frame.minY
     let from = riding ? probe.layer.presentation()?.frame.minY ?? settled : settled
     riding = false
-    if duration > 0, let end = endTop(info) {
+    let end = endTop(info)
+    guide.willRest(at: end ?? restingTop())
+    if duration > 0, let end {
       let curve =
         info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int ?? UIView.AnimationCurve.easeInOut.rawValue
       UIView.performWithoutAnimation {
@@ -88,17 +114,16 @@ final class KeyboardInsetTracker {
       link.add(to: .main, forMode: .common)
       self.link = link
     }
+    report()
   }
 
-  // The guide's top once a keyboard docked at the bottom settles: its end frame in window points, never below where
-  // the guide rests. nil for a floating keyboard, which the guide does not follow.
+  // The guide's top once a keyboard docked at the bottom settles, nil for a floating one.
   private func endTop(_ info: [AnyHashable: Any]?) -> CGFloat? {
     guard let window = trackingView.window, let space = window.windowScene?.screen.coordinateSpace,
       let end = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
     else { return nil }
-    let frame = window.convert(end, from: space)
-    if frame.maxY < window.bounds.maxY - 0.5 { return nil }
-    return min(frame.minY, restingTop())
+    return KeyboardInset.endTop(
+      of: window.convert(end, from: space), windowHeight: window.bounds.height, restingTop: restingTop())
   }
 
   /// Applies the in-flight edge while the keyboard animates. The last tick applies the guide's end value.
@@ -106,7 +131,10 @@ final class KeyboardInsetTracker {
     if CACurrentMediaTime() < deadline {
       // A riding tick never falls back to the guide, which already holds the end value.
       let layer = riding ? probe.layer.presentation() : trackingView.layer.presentation()
-      if let layer { apply(layer.frame.minY) }
+      if let layer {
+        guide.rides(at: layer.frame.minY)
+        report()
+      }
       return
     }
     stopLink()
@@ -115,7 +143,17 @@ final class KeyboardInsetTracker {
   }
 
   private func applyCurrent() {
-    apply(trackingView.frame.minY)
+    guide.settle(at: trackingView.frame.minY, windowHeight: trackingView.window?.bounds.height ?? 0)
+    report()
+  }
+
+  private func report() {
+    apply(guide.top, guide.rest)
+  }
+
+  private func guideMoved() {
+    guard followsFinger, isTracking, link == nil, let window = trackingView.window else { return }
+    if guide.moved(to: trackingView.frame.minY, windowHeight: window.bounds.height) { report() }
   }
 
   private func stopLink() {

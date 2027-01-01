@@ -220,6 +220,19 @@ final class VectorRunner {
       var counts = template.map { t in (1...100).map { t.replacingOccurrences(of: "#", with: String($0)) } } ?? []
       if let own = op["own"] as? String { counts[min(n, 100) - 1] = own }
       lastResult = CompletionLabels(counts: counts).count(n)
+    case "labelRuns":
+      let label = string(op, "label")
+      var drawn = Array(label.utf16)
+      for run in SuggestionText.matchedRuns(label, op["matched"] as? [Int] ?? []).reversed() {
+        drawn.insert(contentsOf: "]".utf16, at: run.end)
+        drawn.insert(contentsOf: "[".utf16, at: run.start)
+      }
+      lastResult = String(decoding: drawn, as: UTF16.self)
+    case "scrollToRow":
+      lastResult = Int(
+        SuggestionLayout.scrollToRow(
+          at: CGFloat(int(op, "at")), row: int(op, "row"), from: int(op, "from"), rows: int(op, "rows"),
+          rowHeight: CGFloat(int(op, "rowHeight")), height: CGFloat(int(op, "height"))))
     case "kindLabel":
       let all = (Int32(0)...10).compactMap(CompletionKind.init(rawValue:))
       let kind = all.first { "\($0)" == string(op, "kind") }!
