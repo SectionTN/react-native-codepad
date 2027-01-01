@@ -269,8 +269,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     return () => {
       alive = false;
       gone.current = true;
-      viewRef.current = null;
       created?.destroy();
+      viewRef.current = null;
       requests.close();
       // A StrictMode remount runs the effect again before this fires and keeps the waiting writes.
       setTimeout(() => gone.current && drop(), 0);

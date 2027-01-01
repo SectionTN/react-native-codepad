@@ -141,6 +141,25 @@ test('a handle kept after unmount neither reads nor writes the closed editor', a
   expect(view.core.text).not.toHaveBeenCalled();
 });
 
+// The copies of a placeholder that wait for the end of a composed word go in as the editor closes.
+test('sends onChangeText what the editor writes while it unmounts', async () => {
+  const texts: string[] = [];
+  const api = await render(
+    <CodeEditor initialValue="f(aa, count)" onChangeText={(text) => texts.push(text)} />,
+  );
+  await act(async () => {
+    mockCore.resolve({});
+    await tick();
+  });
+  const view = mockViews[0] as MockView;
+  view.destroy = () => {
+    view.core.text.mockReturnValue('f(count, count)');
+    view.options.onText?.();
+  };
+  await api.unmount();
+  expect(texts).toEqual(['f(count, count)']);
+});
+
 test('settles a write made after the core failed to load', async () => {
   const ref = createRef<CodeEditorRef>();
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
