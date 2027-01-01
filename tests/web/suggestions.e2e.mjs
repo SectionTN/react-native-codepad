@@ -1380,6 +1380,7 @@ for (const engine of [chromium, webkit]) {
           }, options);
         const [, family] = await change({});
         assert.deepEqual(await change({ fontSize: 19 }), ['19px', family]);
+        assert.match((await change({ fontFamily: 'Georgia' }))[1], /^Georgia/);
         await page.close();
       });
 

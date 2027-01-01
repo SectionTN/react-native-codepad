@@ -85,8 +85,8 @@ export class SuggestionsView {
   private count = 0;
   private selected = -1;
   private ids: number[] = [];
-  // The editor's font size that its sizes are for.
-  private fontSize = 0;
+  // The editor's font that its sizes are for.
+  private font = '';
   private counted = false;
   private look: SuggestionLook | null = null;
   // The last list that opened, and whether its answer takes long.
@@ -250,8 +250,9 @@ export class SuggestionsView {
     // An edit in front of the word moves it, another word brings other items.
     const other = state.start !== this.start && !ids.some((id) => this.ids.includes(id));
     const shown = this.phase === 'open';
-    const opens = !shown || other || fontSize !== this.fontSize;
-    this.fontSize = fontSize;
+    const font = `${fontSize} ${this.root.style.fontFamily}`;
+    const opens = !shown || other || font !== this.font;
+    this.font = font;
     const longer = state.count >= this.count && this.ids.every((id, i) => id === ids[i]);
     if (opens) this.begin(state.strip, fontSize);
     if (looks || !this.look) {
