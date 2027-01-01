@@ -2,6 +2,7 @@ package me.sectiontn.codepad.core
 
 import me.sectiontn.codepad.input.acceptSnippet
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -98,6 +99,30 @@ class EditorCoreCallbackTest {
     core.onChange = null
     core.typeText("z")
     assertEquals(core.document.text(), texts.last())
+    core.close()
+  }
+
+  @Test
+  fun aChangeIsKnownWhileItIsToldAndNotKeptAfter() {
+    val core = EditorCore("one")
+    var made: SidedChange? = null
+    core.onChange = { _, _ -> made = core.made }
+    core.setText("two", keepHistory = false)
+    assertEquals("one", made?.change?.removed)
+    assertNull(core.made)
+    core.close()
+  }
+
+  // The view counts each call of the app as one edit, also one from a listener in the middle of another.
+  @Test
+  fun aCallThatAListenerMakesTellsNoHalfChangedText() {
+    val core = EditorCore("")
+    core.acceptSnippet("f(\${1:a}, \$1, \$1)")
+    val texts = ArrayList<String>()
+    core.onTextChange = { texts.add(core.document.text()) }
+    core.onChange = { _, _ -> core.asOneEdit { core.document.length } }
+    core.typeText("x")
+    assertEquals(listOf("f(x, x, x)"), texts)
     core.close()
   }
 

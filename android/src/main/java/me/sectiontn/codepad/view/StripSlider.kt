@@ -5,10 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.roundToInt
 
-/**
- * What stands on top of the keyboard and slides in from under it: the chips of a list, or the one of a snippet. The
- * panel around it cuts it, so it never shows over the app's own bar under it.
- */
+/** What slides in on top of the keyboard. The panel around it cuts it, so it never shows over the app's own bar under it. */
 internal class StripSlider(context: Context, content: View) : FrameLayout(context) {
   private val line = View(context)
 

@@ -17,6 +17,18 @@ class ImeSessionTest {
     return core to ImeSession(core)
   }
 
+  // A typed letter beside one like it fits in two places. The copies of a placeholder need the one at the caret.
+  @Test
+  fun aLetterBesideOneLikeItGoesBehindItWithoutASnippet() {
+    val (core, ime) = session("ball")
+    ime.setComposingRegion(0, 4)
+    ime.setSelection(3, 3)
+    val changes = ArrayList<Change>()
+    core.onChange = { c, _ -> changes.add(c) }
+    ime.setComposingText("balll", 1)
+    assertEquals(listOf(4), changes.map { it.start })
+  }
+
   @Test
   fun sessionEditsAreMinimalDiffs() {
     val (core, ime) = session()
@@ -194,6 +206,49 @@ class ImeSessionTest {
     assertTrue(ime.onExternalChange(core.replace(4, 4, "!")))
     assertNull(ime.composing)
     assertFalse(ime.onExternalChange(core.replace(0, 0, "q")))
+  }
+
+  // A keyboard that deletes the letters it composes still composes at that place.
+  @Test
+  fun anEmptiedCompositionStaysBehindAnEditAtItsPlace() {
+    fun after(edit: (EditorCore) -> Change): String {
+      val (core, ime) = session("x = ")
+      ime.setComposingText("k", 1)
+      ime.setComposingText("", 1)
+      assertFalse(ime.onExternalChange(edit(core)))
+      ime.setComposingText("か", 1)
+      return core.document.text()
+    }
+    assertEquals("x = (か", after { it.replace(4, 4, "(") })
+    assertEquals("y = か", after { it.replace(0, 1, "y") })
+    val (core, ime) = session("x = abc", 4)
+    ime.setComposingText("k", 1)
+    ime.setComposingText("", 1)
+    assertFalse(ime.onExternalChange(core.replace(4, 7, "")))
+    ime.setComposingText("か", 1)
+    assertEquals("the text behind it went away", "x = か", core.document.text())
+  }
+
+  // The keyboard takes both halves for its own letter, and its next places count from the text with them.
+  @Test
+  fun aPairAroundASelectionMovesNoPlaceOfTheKeyboard() {
+    val (core, ime) = session("one two", 0)
+    core.setSelection(0, 3)
+    ime.commitText("(", 1)
+    assertEquals("(one) two", core.document.text())
+    ime.setSelection(6, 9)
+    assertEquals(Selection(6, 9), core.selection)
+  }
+
+  @Test
+  fun aLetterWithACaretOfItsOwnJoinsTheOneBeforeInTheHistory() {
+    val (core, ime) = session()
+    ime.commitText("a", 1)
+    ime.commitText("b", 2)
+    ime.commitText("c", 1)
+    assertEquals("abc", core.document.text())
+    assertTrue(core.undo())
+    assertEquals("", core.document.text())
   }
 
   @Test

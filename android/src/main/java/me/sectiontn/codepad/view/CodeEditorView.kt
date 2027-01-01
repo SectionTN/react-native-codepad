@@ -273,7 +273,7 @@ class CodeEditorView(context: Context) : View(context) {
   var onFocusListener: ((Boolean) -> Unit)? = null
   var onChangeListener: ((Change, ChangeOrigin) -> Unit)? = null
 
-  /** Once after each edit, which can be several changes. */
+  /** Once after each edit of the app, call of the keyboard or key, when all of its changes are in. */
   var onTextListener: (() -> Unit)? = null
 
   // Read on the JS thread by isFocused().
@@ -384,8 +384,10 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   fun setText(text: String, keepHistory: Boolean) {
-    ime.reset()
-    core.setText(text, keepHistory)
+    core.asOneEdit {
+      ime.reset()
+      core.setText(text, keepHistory)
+    }
     completions.touch()
     scroller.abort()
     viewport.scrollTo(0, 0)
@@ -571,13 +573,10 @@ class CodeEditorView(context: Context) : View(context) {
     invalidate()
   }
 
-  /**
-   * Runs what the app or a finger asks for. In a snippet the word the keyboard composes ends its undo step first. Copies
-   * of its stop that waited for that go in now, and the offsets [block] brings along go through `at`.
-   */
-  private inline fun <T> fromOutside(block: (at: (Int) -> Int) -> T): T {
+  /** Runs what the app or a finger asks for, whose offsets go through `at`: copies that waited for the keyboard go in first. */
+  private inline fun <T> fromOutside(block: (at: (Int) -> Int) -> T): T = core.asOneEdit {
     val copies = if (snippet.active) ime.endStep() else emptyList()
-    return block { copies.moved(it) }
+    block { copies.moved(it) }
   }
 
   fun setSelection(anchor: Int, head: Int) = fromOutside { at -> core.setSelection(at(anchor), at(head)) }
@@ -587,10 +586,6 @@ class CodeEditorView(context: Context) : View(context) {
   fun replaceRange(start: Int, end: Int, text: String) {
     fromOutside { at -> core.replace(at(start), at(end), text) }
   }
-
-  fun indent() = fromOutside { core.indent() }
-
-  fun outdent() = fromOutside { core.outdent() }
 
   fun answerCompletions(id: Int, items: IntArray, text: String, incomplete: Boolean) =
     completions.answer(id, items, text, incomplete)
@@ -621,20 +616,21 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   fun undo() {
-    ime.reset()
-    val chosen = choseStop
-    if (!core.undo()) return
-    choseStop = chosen
-    restartInput()
-    revealPending = true
-    invalidate()
+    val done = core.asOneEdit {
+      ime.reset()
+      core.undo()
+    }
+    if (done) afterHistory()
   }
 
   fun redo() {
     ime.reset()
-    val chosen = choseStop
-    if (!core.redo()) return
-    choseStop = chosen
+    if (core.redo()) afterHistory()
+  }
+
+  private fun afterHistory() {
+    // A stop that comes back selected is the editor's choice again, and any other text the user's own.
+    choseStop = core.selection.range == snippet.current.range
     restartInput()
     revealPending = true
     invalidate()
@@ -978,7 +974,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   fun selectAll() {
-    fromOutside { core.selectAll() }
+    core.selectAll()
     menu.invalidateContentRect()
   }
 
@@ -1016,12 +1012,12 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun wire(core: EditorCore) {
     core.onChange = { change, origin -> onDocumentChange(change, origin) }
-    core.onSelectionChange = { onSelectionMoved() }
+    core.onSelectionChange = { onSelectionMoved(it) }
     core.onTextChange = { onTextListener?.invoke() }
     viewport.attach(core)
     snippet.reset()
     seenRevision = 0
-    ime = ImeSession(core)
+    ime = ImeSession(core) { snippet.active }
     brackets = BracketHighlight(core).also { it.enabled = brackets.enabled }
     search?.close()
     search = null
@@ -1039,11 +1035,11 @@ class CodeEditorView(context: Context) : View(context) {
     search = controller
   }
 
-  private fun onSelectionMoved() {
+  private fun onSelectionMoved(selection: Selection) {
     completions.touch()
     snippet.touch()
-    // An edit tells of its selection first, and that one is no move by hand.
-    if (choseStop && core.document.revision == seenRevision) choseStop = false
+    // An edit that keeps text selected, such as a bracket around it, can tell of the selection before or after its change.
+    if (choseStop && (selection.isEmpty || !(core.textChanged || core.document.revision != seenRevision))) choseStop = false
     if (!movingVertically) goalX = null
     selectionDirty = true
     if (!ime.applying) externalSelection = true
@@ -1325,7 +1321,7 @@ class CodeEditorView(context: Context) : View(context) {
   internal fun dispatchKeyFromKeyboard(event: KeyEvent): Boolean {
     keyFromKeyboard = true
     try {
-      return dispatchKeyEvent(event)
+      return ime.key { dispatchKeyEvent(event) }
     } finally {
       keyFromKeyboard = false
     }
@@ -1339,7 +1335,7 @@ class CodeEditorView(context: Context) : View(context) {
     val list = completions
     list.beginInput()
     try {
-      return block()
+      return core.asOneEdit(block)
     } finally {
       list.endInput(typed)
       if (inputTime != 0L) inputWork += SystemClock.uptimeMillis() - started
@@ -1393,7 +1389,8 @@ class CodeEditorView(context: Context) : View(context) {
       if (isFocused) bridge.updateSelection(core.selection, ime.composing)
       ime.told()
     }
-    if (cursorUpdateOnce || (anchorDirty && bridge.monitorsCursor)) {
+    // It tells where the selection is, which the keyboard has to hear at the end of its batch and not in it.
+    if (ime.batchDepth == 0 && (cursorUpdateOnce || (anchorDirty && bridge.monitorsCursor))) {
       cursorUpdateOnce = false
       anchorDirty = false
       if (isFocused) sendCursorAnchorInfo(m)
@@ -1941,15 +1938,17 @@ class CodeEditorView(context: Context) : View(context) {
 
   fun perform(command: KeyCommand) {
     if (command.edits && isReadOnly) return
-    if (command.edits) ime.finishComposingText() else if (snippet.active) ime.endStep()
-    when (command) {
-      is KeyCommand.Vertical -> moveVertically(command)
-      KeyCommand.Copy -> copy()
-      KeyCommand.Cut -> cut()
-      KeyCommand.Paste -> paste()
-      KeyCommand.Undo -> undo()
-      KeyCommand.Redo -> redo()
-      else -> CoreCommands.run(core, command)
+    core.asOneEdit {
+      if (command.edits) ime.finishComposingText() else if (snippet.active) ime.endStep()
+      when (command) {
+        is KeyCommand.Vertical -> moveVertically(command)
+        KeyCommand.Copy -> copy()
+        KeyCommand.Cut -> cut()
+        KeyCommand.Paste -> paste()
+        KeyCommand.Undo -> undo()
+        KeyCommand.Redo -> redo()
+        else -> CoreCommands.run(core, command)
+      }
     }
     revealPending = true
     invalidate()
@@ -1969,7 +1968,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
     if (isReadOnly) return null
-    bridge.fillEditorInfo(outAttrs, suggestions, placeholder, core.selection, ime.window(EDITOR_INFO_WINDOW, EDITOR_INFO_WINDOW))
+    bridge.fillEditorInfo(outAttrs, suggestions, placeholder, core.selection, ime.surroundings(EDITOR_INFO_WINDOW, EDITOR_INFO_WINDOW))
     lastInputType = outAttrs.inputType
     recording = debugSwitch()
     val connection = EditorInputConnection(this)

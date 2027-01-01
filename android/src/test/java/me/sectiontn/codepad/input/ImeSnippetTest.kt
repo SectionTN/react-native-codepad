@@ -2,9 +2,12 @@ package me.sectiontn.codepad.input
 
 import android.view.KeyEvent
 import java.io.File
+import kotlin.random.Random
+import me.sectiontn.codepad.core.EditorCore
 import me.sectiontn.codepad.core.Range
 import me.sectiontn.codepad.core.moved
 import me.sectiontn.codepad.core.Selection
+import me.sectiontn.codepad.core.TextMovement
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -83,6 +86,295 @@ class ImeSnippetTest {
     s.ime.setSelection(8, 8)
     assertEquals("f(rs, rs, b); // and a note", s.text)
     assertEquals("behind rs", 8, s.caret)
+  }
+
+  // The copies behind the first stop come with each letter, and the word grows over the place the first of them had.
+  @Test
+  fun aPlaceNamedAfterAnyNumberOfLettersInTheFirstStopIsWhereItWas() {
+    for (word in listOf("co", "count", "counter", "aVeryLongNameThatGoesOn")) {
+      val s = SnippetHarness("f(\${1:x}, \$1);")
+      for (letter in word) s.ime.commitText(letter.toString(), 1)
+      s.ime.setComposingRegion(2, 2 + word.length)
+      s.ime.commitText(word + "s", 1)
+      assertEquals("f(${word}s, ${word}s);", s.text)
+      assertEquals(2 + word.length + 1, s.caret)
+      val batch = SnippetHarness("f(\${1:x}, \$1);")
+      batch.ime.beginBatchEdit()
+      for (letter in word) batch.ime.commitText(letter.toString(), 1)
+      batch.ime.setSelection(2 + word.length, 2 + word.length)
+      assertTrue("$word ended the snippet", batch.core.snippets.state.active)
+      assertEquals(2 + word.length, batch.caret)
+    }
+  }
+
+  @Test
+  fun aPlaceTheKeyboardWorkedOutFromWhatItReadIsNotMovedAgain() {
+    val s = inCopy()
+    s.ime.beginBatchEdit()
+    s.ime.commitText("count", 1)
+    val read = s.ime.surroundings(50, 50)
+    val caret = read.offset + read.selStart
+    assertEquals(14, caret)
+    s.ime.setComposingRegion(caret - 5, caret)
+    s.ime.commitText("total", 1)
+    assertEquals("f(total, total, b); // and a note", s.text)
+    assertEquals(14, s.caret)
+  }
+
+  // The app edits in the middle of a batch, whose later places know neither that edit nor the copy before it.
+  @Test
+  fun anEditOfTheAppBetweenTwoCallsMovesThePlacesBehindIt() {
+    val s = inCopy()
+    s.ime.commitText("count", 1)
+    s.core.replace(0, 0, "// ")
+    s.ime.setComposingRegion(6, 11)
+    assertEquals(Range(12, 17), s.ime.composing)
+    s.ime.commitText("total", 1)
+    assertEquals("// f(total, total, b); // and a note", s.text)
+  }
+
+  // A key runs outside of the session. Its first change is the keyboard's own and the next ones are not.
+  @Test
+  fun aKeyTheKeyboardSendsIsItsOwnEditAndItsCopiesAreNot() {
+    val s = inCopy()
+    s.ime.commitText("count", 1)
+    s.ime.told()
+    s.ime.key { s.core.backspace() }
+    assertEquals("f(coun, coun, b); // and a note", s.text)
+    s.ime.setSelection(15, 16)
+    assertEquals("the b, which the keyboard has at 15", "b", s.core.document.text(s.core.selection.min, s.core.selection.max))
+  }
+
+  // The view ends the step of a word before such a key, which lets its waiting copies in.
+  @Test
+  fun aKeyThatOnlyMovesTheCaretCountsTheCopiesItLetsInOnce() {
+    val s = inCopy()
+    s.ime.setComposingText("total", 1)
+    s.ime.finishComposingText()
+    s.ime.setSelection(6, 7)
+    s.ime.setComposingText("", 1)
+    s.ime.key {
+      s.ime.endStep()
+      s.core.move(TextMovement.Unit.Char, forward = true, extend = false)
+    }
+    assertEquals("f(otal, otal, b); // and a note", s.text)
+    s.ime.setComposingRegion(6, 10)
+    assertEquals(Range(8, 12), s.ime.composing)
+  }
+
+  @Test
+  fun aKeyThatEmptiesAStopRightBehindItsCopyLeavesTheCopyInFront() {
+    val s = SnippetHarness("\${1:word}\$1")
+    s.core.setSelection(4, 8)
+    s.ime.commitText("y", 1)
+    s.ime.key { s.core.backspace() }
+    s.ime.setComposingText("yzx", 0)
+    s.ime.finishComposingText()
+    assertEquals("yzxyzx", s.text)
+    s.ime.setComposingRegion(4, 6)
+    assertEquals(Range(3, 5), s.ime.composing)
+  }
+
+  // Both halves of the pair are what was typed, and the copies are not.
+  @Test
+  fun aBracketAroundASelectedStopMovesThePlacesBehindItsFirstHalf() {
+    for (snippet in listOf("f(\${1:aaa}, \${2:b})", "f(\${1:aaa}, \$1)")) {
+      for (type in listOf<(SnippetHarness) -> Unit>({ it.ime.commitText("(", 1) }, { s -> s.ime.key { s.core.typeText("(") } })) {
+        val s = SnippetHarness(snippet)
+        type(s)
+        assertEquals("f((aaa), ", s.text.take(9))
+        s.ime.setSelection(3, 3)
+        assertEquals(s.text, 3, s.caret)
+      }
+    }
+  }
+
+  @Test
+  fun aCopyThatGrowsRightAtTheCaretStandsInFrontOfIt() {
+    val s = SnippetHarness("\${1:a}\$1;")
+    s.core.setSelection(1, 2)
+    s.ime.setComposingText("ab", 0)
+    s.ime.finishComposingText()
+    assertEquals("abab;", s.text)
+    assertEquals(2, s.caret)
+    s.ime.setComposingRegion(1, 3)
+    assertEquals(Range(2, 4), s.ime.composing)
+  }
+
+  // The keyboard knows the text of its stop and where it was told that it begins, and names its places from there.
+  @Test
+  fun anyCallsOfAKeyboardMeanTheTextItKnows() {
+    val layouts = listOf("f(\${1:x}, \$1, \$1);", "\$1 = [\$1 \$1]", "\${1:word}\$1", "a\$1b\$1")
+    for (seed in 0 until 3000) {
+      val random = Random(seed)
+      val s = SnippetHarness(layouts[seed % layouts.size], before = "in front ", after = " behind")
+      fun stop() = s.core.snippets.state.range
+      val copies = s.core.snippets.stops.count { it.current || it.copy }
+      repeat(random.nextInt(copies)) { s.core.selectStop(random.nextInt(copies)) }
+      val model = Typed(s.core.document.text(stop().start, stop().end), stop().start)
+      val log = StringBuilder("seed $seed")
+      repeat(1 + random.nextInt(25)) {
+        val restarts = s.restarts
+        val edits = random.nextInt(8) == 0
+        when {
+          edits -> {
+            s.ime.endStep()
+            s.core.replace(0, random.nextInt(3), "app")
+            log.append("\n  an edit of the app in front")
+          }
+          random.nextInt(8) == 0 -> {
+            s.ime.endStep()
+            log.append("\n  a tap where the caret is")
+          }
+          else -> log.append("\n  ").append(model.call(random, s.ime, s.core))
+        }
+        // The view starts the keyboard again when a copy is a part of its word.
+        if (s.ime.lost || s.restarts > restarts) {
+          s.ime.reset()
+          model.mark = null
+          model.start = stop().start
+        }
+        if (edits || random.nextInt(3) == 0) {
+          s.ime.told()
+          model.start = stop().start
+          log.append(", told")
+        }
+        assertTrue("$log: the snippet is over in ${s.text}", s.core.snippets.state.active)
+        val at = stop()
+        assertEquals("$log: the text in ${s.text}", model.text, s.core.document.text(at.start, at.end))
+        assertEquals("$log: the selection in ${s.text}", Selection(at.start + model.anchor, at.start + model.head), s.core.selection)
+        assertEquals("$log: the mark in ${s.text}", model.mark?.let { Range(at.start + it.start, at.start + it.end) }, s.ime.composing)
+      }
+      s.ime.finishComposingText()
+      for (stop in s.core.snippets.stops) {
+        if (stop.current || stop.copy) assertEquals("$log: a copy in ${s.text}", model.text, s.core.document.text(stop.range.start, stop.range.end))
+      }
+      s.core.close()
+    }
+  }
+
+  private fun EditorCore.selectStop(n: Int) {
+    val range = snippets.stops.filter { it.current || it.copy }[n].range
+    setSelection(range.start, range.end)
+  }
+
+  /** What a keyboard believes of the stop it types in: its text, and where it begins as far as it was told. */
+  private class Typed(var text: String, var start: Int) {
+    var anchor = 0
+    var head = text.length
+    var mark: Range? = null
+    private val low get() = minOf(anchor, head)
+    private val high get() = maxOf(anchor, head)
+
+    // Its second half goes with the first.
+    private fun emptyPair() = low == high && text.getOrNull(low - 1) == '(' && text.getOrNull(low) == ')'
+
+    private fun put(from: Int, to: Int, with: String, position: Int) {
+      text = text.replaceRange(from, to, with)
+      anchor = if (position > 0) from + with.length else from
+      head = anchor
+    }
+
+    /** Makes one call at random, and the same in its own text. */
+    fun call(random: Random, ime: ImeSession, core: EditorCore): String {
+      fun place() = random.nextInt(text.length + 1)
+      val word = List(random.nextInt(4)) { "abc"[random.nextInt(3)] }.joinToString("")
+      val position = if (random.nextInt(6) == 0) 0 else 1
+      when (random.nextInt(14)) {
+        10 -> if (high > 0) {
+          ime.key {
+            ime.finishComposingText()
+            core.backspace()
+          }
+          mark = null
+          put(if (low == high) low - 1 else low, if (emptyPair()) high + 1 else high, "", 1)
+          return "the Backspace key"
+        }
+        11 -> if (high < text.length || low < high) {
+          ime.key {
+            ime.endStep()
+            core.move(TextMovement.Unit.Char, forward = true, extend = false)
+          }
+          head = if (low == high) head + 1 else high
+          anchor = head
+          return "the Right key"
+        }
+        12 -> {
+          ime.key {
+            ime.finishComposingText()
+            core.typeText("d")
+          }
+          mark = null
+          put(low, high, "d", 1)
+          return "the D key"
+        }
+        13 -> if (low < high) {
+          ime.finishComposingText()
+          mark = null
+          if (random.nextBoolean()) ime.commitText("(", 1) else ime.key { core.typeText("(") }
+          val (from, to) = low to high
+          text = text.substring(0, from) + "(" + text.substring(from, to) + ")" + text.substring(to)
+          anchor = from + 1
+          head = to + 1
+          return "a bracket around the selection"
+        }
+        0, 1, 2 -> {
+          ime.commitText(word, position)
+          val region = mark ?: Range(low, high)
+          mark = null
+          // Nothing to put in and nothing to take away leaves the caret where it is.
+          put(region.start, region.end, word, position)
+          return "commitText($word, $position)"
+        }
+        3, 4 -> {
+          ime.setComposingText(word, position)
+          val region = mark ?: Range(low, high)
+          put(region.start, region.end, word, position)
+          mark = Range(region.start, region.start + word.length)
+          return "setComposingText($word, $position)"
+        }
+        5 -> {
+          val (a, b) = place() to place()
+          ime.setComposingRegion(start + a, start + b)
+          mark = if (a == b) null else Range(minOf(a, b), maxOf(a, b))
+          return "setComposingRegion($a, $b)"
+        }
+        6 -> {
+          ime.finishComposingText()
+          mark = null
+          return "finishComposingText()"
+        }
+        7 -> {
+          val (a, b) = place() to place()
+          ime.setSelection(start + a, start + b)
+          anchor = a
+          head = b
+          return "setSelection($a, $b)"
+        }
+        8 -> {
+          val (a, b) = place() to place()
+          ime.replaceText(start + a, start + b, word, position)
+          mark = null
+          put(minOf(a, b), maxOf(a, b), word, position)
+          return "replaceText($a, $b, $word, $position)"
+        }
+        else -> {
+          val from = minOf(low, mark?.start ?: low)
+          val to = maxOf(high, mark?.end ?: high)
+          val before = random.nextInt(from + 1)
+          // One letter in front of the caret is a Backspace.
+          val pair = before == 1 && mark == null && emptyPair()
+          val after = if (pair) 1 else random.nextInt(text.length - to + 1)
+          ime.deleteSurroundingText(before, if (pair) 0 else after)
+          text = text.removeRange(to, to + after).removeRange(from - before, from)
+          anchor -= before
+          head -= before
+          mark = mark?.let { Range(it.start - before, it.end - before) }
+          return "deleteSurroundingText($before, $after)"
+        }
+      }
+      return "nothing"
+    }
   }
 
   @Test
@@ -250,6 +542,25 @@ class ImeSnippetTest {
     assertNull(s.ime.composing)
     s.ime.reset()
     assertEquals(false, s.ime.lost)
+  }
+
+  @Test
+  fun oneCallOfAKeyboardGivesTheAppOneText() {
+    val calls = mapOf<String, (ImeSession) -> Unit>(
+      "deletes on both sides" to { it.deleteSurroundingText(1, 1) },
+      "a marked word that is replaced" to { it.commitText("row", 1) },
+      "a word by its place" to { it.replaceText(9, 11, "row", 1) },
+    )
+    for ((how, call) in calls) {
+      val s = inCopy("f(\${1:abcd}, \$1, \${2:b})", "abcd")
+      s.selectAt(10)
+      if (how.startsWith("a marked")) s.ime.setComposingRegion(8, 12)
+      val texts = ArrayList<String>()
+      s.core.onTextChange = { texts.add(s.text) }
+      call(s.ime)
+      assertEquals(how, listOf(s.text), texts)
+      assertTrue("$how: ${s.changes.size}", s.changes.size > 1)
+    }
   }
 
   @Test

@@ -37,6 +37,9 @@ data class Change(val start: Int, val removed: String, val inserted: String, val
 /** Where an offset is after all of them, in the order they were made. */
 fun List<Change>.moved(offset: Int): Int = fold(offset) { at, change -> change.moved(at) }
 
+/** A change and the side of the caret it was made on, which decides what a place right at it means. */
+internal class SidedChange(val change: Change, val beforeCaret: Boolean)
+
 data class EditorSettings(
   val tabSize: Int = 4,
   val insertSpaces: Boolean = true,

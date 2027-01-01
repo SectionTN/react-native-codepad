@@ -129,10 +129,7 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   fun fontChanged() = controller.fontChanged()
 
-  /**
-   * The room in px that a strip which any letter can bring takes over the keyboard, or over the navigation bar. With a
-   * popup only the bar of a snippet needs it.
-   */
+  /** The room in px for a strip, which any letter can bring. With a popup only the bar of a snippet needs it. */
   fun room(): Int {
     val display = host.config.display
     if (display == CompletionDisplay.App || (display == CompletionDisplay.Popup && !host.snippet.active)) return 0

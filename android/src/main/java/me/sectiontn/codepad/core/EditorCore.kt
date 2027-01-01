@@ -32,24 +32,42 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
   var onChange: ((Change, ChangeOrigin) -> Unit)? = null
   var onSelectionChange: ((Selection) -> Unit)? = null
 
-  /** Once after each call that changed the text, when the copies of a linked stop are in it too. */
+  /** Once after each call, or each [asOneEdit], that changed the text. All of its changes are in by then. */
   var onTextChange: (() -> Unit)? = null
-  private var textChanged = false
+
+  // The text changed since the call, or the calls that count as one, began.
+  internal var textChanged = false
+    private set
+  private var joined = 0
 
   // The first change the edit in progress reported, so it can return it. A nested edit from a listener gets its own.
   private var changeSlot: Array<Change?>? = null
 
   // Where the block of changesOf that runs now has its changes noted.
-  private var noted: ArrayList<Change>? = null
+  private var noted: ArrayList<SidedChange>? = null
+
+  // The caret after the last change or move, and the revision of that change.
+  private var caret = 0
+  private var told = 0
+
+  /** The change that [onChange] tells of now. */
+  internal var made: SidedChange? = null
+    private set
 
   init {
     host.onChange = { change, origin ->
       changeSlot?.let { if (it[0] == null) it[0] = change }
-      noted?.add(change)
+      made = sided(change).also { noted?.add(it) }
       textChanged = true
       onChange?.invoke(change, origin)
+      // It holds the removed text, which can be a whole file.
+      made = null
     }
-    host.onSelection = { onSelectionChange?.invoke(it) }
+    host.onSelection = {
+      // The core tells of a caret that an edit moves before it tells of the edit, which still needs the old one.
+      if (document.revision == told) caret = it.head
+      onSelectionChange?.invoke(it)
+    }
     settings = settings
   }
 
@@ -100,27 +118,60 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
     } finally {
       changeSlot = outer
     }
-    if (outer == null && textChanged) {
-      textChanged = false
-      onTextChange?.invoke()
-    }
+    tellText()
     return result
   }
 
+  // Not in the middle of a call, where a listener can make another one before all the copies are in.
+  private fun tellText() {
+    if (!textChanged || joined > 0 || changeSlot != null) return
+    textChanged = false
+    onTextChange?.invoke()
+  }
+
+  internal fun join(by: Int) {
+    joined += by
+    tellText()
+  }
+
+  /** What [block] calls counts as one edit for [onTextChange]. */
+  internal inline fun <T> asOneEdit(block: () -> T): T {
+    join(1)
+    try {
+      return block()
+    } finally {
+      join(-1)
+    }
+  }
+
   /** Runs [block] and returns every change made meanwhile, for the offsets that were worked out before it. */
-  internal inline fun changesOf(block: () -> Unit): List<Change> {
-    val own = ArrayList<Change>()
-    val outer = note(own)
+  internal inline fun changesOf(block: () -> Unit): List<SidedChange> {
+    val own = ArrayList<SidedChange>()
+    val outer = noteIn(own)
     try {
       block()
     } finally {
-      note(outer)
+      noteIn(outer)
       outer?.addAll(own)
     }
     return own
   }
 
-  internal fun note(list: ArrayList<Change>?): ArrayList<Change>? = noted.also { noted = list }
+  internal fun noteIn(list: ArrayList<SidedChange>?): ArrayList<SidedChange>? {
+    if (list != null) {
+      caret = selection.head
+      told = document.revision
+    }
+    return noted.also { noted = list }
+  }
+
+  private fun sided(change: Change): SidedChange {
+    val before = caret
+    caret = selection.head
+    told = change.revision
+    // One that only puts text in right at the caret was made in front of it when it moved it.
+    return SidedChange(change, change.end <= before && (change.start < before || caret != before))
+  }
 
   fun replace(start: Int, end: Int, text: String, origin: ChangeOrigin = ChangeOrigin.Api): Change =
     applyChange(start, end, text, origin, typing = false, caretAfter = false)

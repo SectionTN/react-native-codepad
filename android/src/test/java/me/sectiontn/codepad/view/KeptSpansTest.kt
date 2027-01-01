@@ -1,6 +1,7 @@
 package me.sectiontn.codepad.view
 
 import kotlin.random.Random
+import me.sectiontn.codepad.core.Change
 import me.sectiontn.codepad.core.EditorCore
 import me.sectiontn.codepad.input.acceptSnippet
 import org.junit.Assert.assertArrayEquals
@@ -116,13 +117,28 @@ class KeptSpansTest {
     assertEquals("lines without colors keep nothing", 0, plain.kept.size)
   }
 
+  // Each edit goes through all the spans of its line, so a replace all in a minified file would take seconds.
+  @Test
+  fun aLongLineGivesItsColorsUpAfterSomeEditsAndAnOrdinaryOneDoesNot() {
+    fun edited(spans: Int, edits: Int): IntArray? {
+      val kept = KeptSpans()
+      val line = IntArray(spans * 3) { if (it % 3 == 2) 7 else it / 3 * 3 + it % 3 }
+      for (i in 0 until edits) kept.edited(0, 0, Change(0, "", "x", i)) { line.takeIf { i == 0 } }
+      return kept[0]
+    }
+    assertNull(edited(spans = 20_000, edits = 4000))
+    assertEquals("a letter in a linked stop with 100 copies on one line", 300 * 3, edited(spans = 300, edits = 101)?.size)
+    assertEquals("a few letters in a long one", 20_000 * 3, edited(spans = 20_000, edits = 10)?.size)
+  }
+
   @Test
   fun aLineThatLosesAllItsColorsIsForgotten() {
     val kept = KeptSpans()
     kept.keep(3, intArrayOf(0, 2, 5))
     assertArrayEquals(intArrayOf(0, 2, 5), kept[3])
-    kept.keep(3, IntArray(0))
+    kept.edited(3, 0, Change(0, "ab", "", 1)) { null }
     assertNull(kept[3])
+    assertEquals(0, kept.size)
   }
 
   private companion object {

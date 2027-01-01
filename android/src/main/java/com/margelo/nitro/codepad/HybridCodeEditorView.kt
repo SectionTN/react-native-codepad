@@ -370,9 +370,9 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun redo(): Promise<Unit> = onMain { editor.redo() }
 
-  override fun indent(): Promise<Unit> = onMain { editor.indent() }
+  override fun indent(): Promise<Unit> = onMain { editor.core.indent() }
 
-  override fun outdent(): Promise<Unit> = onMain { editor.outdent() }
+  override fun outdent(): Promise<Unit> = onMain { editor.core.outdent() }
 
   override fun cut(): Promise<Unit> = onMain { editor.cut(ChangeOrigin.Api) }
 

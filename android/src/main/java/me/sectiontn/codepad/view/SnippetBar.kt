@@ -132,8 +132,9 @@ internal class SnippetBar(context: Context, private val host: Host) : OverlayPan
     return true
   }
 
-  // The wheel scrolls nothing under it.
-  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)
+  // A screen reader finds the chip by the hover of a finger. The wheel scrolls nothing under the bar.
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+    super.dispatchGenericMotionEvent(event) || event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)
 
   override fun dropPress() = press.cancel()
 
