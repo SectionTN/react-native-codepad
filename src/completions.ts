@@ -1,9 +1,4 @@
 import type {
-  CompletionDisplay,
-  CompletionLabels,
-  StyledCompletionOptions,
-} from './completionStyle';
-import type {
   NativeCompletionLabels,
   NativeCompletionOptions,
   NativeCompletionRequest,
@@ -14,7 +9,10 @@ import type {
 import type {
   Completion,
   CompletionAnswer,
+  CompletionDisplay,
   CompletionKind,
+  CompletionLabels,
+  CompletionOptions,
   CompletionProvider,
   CompletionsEvent,
   Range,
@@ -29,14 +27,6 @@ const DEFAULT_MIN_LENGTH = 2;
 // The most letters the core waits for.
 const MAX_MIN_LENGTH = 20;
 const DISPLAYS: readonly unknown[] = ['auto', 'popup', 'strip', 'none'];
-// Until the editor draws a list, one that says nothing is for the app to draw.
-const DEFAULT_DISPLAY = 'none';
-// The values of display with which the editor draws the list itself, by platform.
-const DRAWN: Record<'web' | 'android' | 'ios', readonly CompletionDisplay[]> = {
-  web: ['auto', 'popup', 'strip'],
-  android: ['auto', 'popup', 'strip'],
-  ios: ['auto', 'popup', 'strip'],
-};
 // The most suggestions with a text of their own.
 export const COUNTED = 100;
 const NO_LABELS: NativeCompletionLabels = {
@@ -139,18 +129,17 @@ function kindsOf(kinds: CompletionLabels['kinds']): string[] {
 
 /** The prop with its defaults filled in. Plain data, so two renders compare by what it holds. */
 export function completionOptions(
-  prop: boolean | StyledCompletionOptions | undefined,
+  prop: boolean | CompletionOptions | undefined,
   listens: boolean,
-  platform: keyof typeof DRAWN = 'ios',
 ): NativeCompletionOptions {
   const asked = prop === true || (typeof prop === 'object' && prop !== null);
   const options = typeof prop === 'object' && prop !== null ? prop : {};
   const { builtIn, provider, triggerCharacters, minLength, labels } = options;
   const display: CompletionDisplay =
-    options.display && DISPLAYS.includes(options.display) ? options.display : DEFAULT_DISPLAY;
+    options.display && DISPLAYS.includes(options.display) ? options.display : 'auto';
   const length = typeof minLength === 'number' ? Math.trunc(minLength) : Number.NaN;
   // The keys of a list nobody sees would put in words nobody chose.
-  const enabled = asked && (listens || DRAWN[platform].includes(display));
+  const enabled = asked && (listens || display !== 'none');
   return {
     enabled,
     builtIn: builtIn !== false,
@@ -179,7 +168,7 @@ export function completionOptions(
 }
 
 export function providerOf(
-  prop: boolean | StyledCompletionOptions | undefined,
+  prop: boolean | CompletionOptions | undefined,
 ): CompletionProvider | undefined {
   return typeof prop === 'object' ? prop?.provider : undefined;
 }

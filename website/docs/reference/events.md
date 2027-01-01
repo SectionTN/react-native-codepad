@@ -40,9 +40,9 @@ The component wraps each callback once, so an inline arrow function is fine. The
 
 ## `onCompletionsChange`
 
-`(e: CompletionsEvent | null) => void`. Called when the list of suggestions opens, changes or moves, at most once per frame, and with `null` when it closes. It needs the `completions` prop, and the list opens only while this handler is set.
+`(e: CompletionsEvent | null) => void`. Called when the list of suggestions opens, changes or moves, at most once per frame, and with `null` when it closes. It needs the [`completions`](/reference/props/#completions) prop.
 
-The editor doesn't draw the list yet, so your app does. A later version draws it by default, so set `display` to `none` when your app draws its own. This example shows the list under the word:
+Use it to draw the list yourself. Set `display` to `none`, so the editor doesn't draw its own. The list then opens only while this handler is set. This example shows it under the word:
 
 ```tsx
 const editor = useRef<CodeEditorRef>(null);
@@ -86,7 +86,7 @@ return (
 
 `rect` is where the word starts, in the editor's own coordinates, the same as `getCursorRect()`. The list in the example uses it as is because the editor fills their shared parent. The event comes again when the word moves on the screen, for example when the user scrolls. `items` is then the same array as before, so a memoized list doesn't render its rows again.
 
-`items` holds at most 100 suggestions, and `total` says how many there are. The keys move the highlight inside these 100.
+`items` holds at most 100 suggestions, and `total` says how many there are. With `display: 'none'` the keys move the highlight inside these 100. In a list the editor draws, they reach every suggestion.
 
 An item from your provider is the same object it returned. Put what you need later in its `data` field, such as an id or a link to the documentation, and read it back from the item.
 
@@ -101,7 +101,7 @@ Set `keyboardShouldPersistTaps` on every `ScrollView` around your list. Without 
 
 `(e: SnippetEvent | null) => void`. Called when the user accepts a suggestion with [placeholders](/reference/types/#placeholders), types in one or goes to another one, at most once per frame. It's called with `null` once, when the user is done with them. It needs the `completions` prop.
 
-With a hardware keyboard, Tab goes to the next placeholder, Shift+Tab goes back and Escape leaves them. For a phone, show a button while the event isn't `null`:
+With a hardware keyboard, Tab goes to the next placeholder, Shift+Tab goes back and Escape leaves them. Above the on-screen keyboard, the editor shows a button that goes to the next one. With `display: 'none'` it shows no button, so show your own while the event isn't `null`:
 
 ```tsx
 const editor = useRef<CodeEditorRef>(null);
@@ -127,3 +127,11 @@ return (
 ```
 
 The placeholders also end when the editor loses focus, when the caret goes outside of them, and when `setText()` replaces the document.
+
+An edit in a placeholder can change others with the same number, which moves the text behind them. When a toolbar button puts text in and then moves the caret, wait for the edit and count from the new selection:
+
+```ts
+await editor.current.insertText('()');
+const { head } = editor.current.getSelection();
+await editor.current.setSelection({ anchor: head - 1, head: head - 1 });
+```

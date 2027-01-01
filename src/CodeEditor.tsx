@@ -6,9 +6,9 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { type HostInstance, Platform } from 'react-native';
+import type { HostInstance } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
-import { popupColors, type StyledTheme } from './completionStyle';
+import { popupColors } from './completionStyle';
 import {
   CompletionRequests,
   completionOptions,
@@ -46,6 +46,7 @@ import type {
   ContentInsets,
   Decoration,
   SearchHit,
+  Theme,
 } from './types';
 
 const NativeCodeEditor = getHostComponent<CodeEditorViewProps, CodeEditorViewMethods>(
@@ -95,7 +96,7 @@ export function toNativeDecorations(decorations: Decoration[]): NativeDecoration
 const toHit = (hit: NativeSearchHit): SearchHit | null => (hit.total === 0 ? null : hit);
 
 /** Every token crosses to native as a full struct. The string shorthand exists only in TypeScript. */
-export function normalizeTheme(theme: StyledTheme, popup?: NativePopupColors): NativeTheme {
+export function normalizeTheme(theme: Theme, popup?: NativePopupColors): NativeTheme {
   const tokens: Record<string, NativeTokenStyle> = {};
   for (const [name, style] of Object.entries(theme.tokens)) {
     tokens[name] =
@@ -248,10 +249,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
 
   const listener = listenerOf(onCompletionsChange);
   // Compared by content, so inline options and an inline count do not send the prop at each render.
-  const platform = Platform.OS === 'android' ? 'android' : 'ios';
-  const completionsKey = JSON.stringify(
-    completionOptions(completions, listener !== undefined, platform),
-  );
+  const completionsKey = JSON.stringify(completionOptions(completions, listener !== undefined));
   const nativeCompletions = useMemo<NativeCompletionOptions>(
     () => JSON.parse(completionsKey),
     [completionsKey],

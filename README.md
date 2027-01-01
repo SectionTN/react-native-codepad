@@ -17,6 +17,7 @@ A native code editor for React Native. It runs one C++ core on Android, iOS and 
 
 - Tree-sitter highlighting with one npm package per language, nineteen to pick from
 - Selection handles, the edit menu, undo and redo, indentation from each language's grammar and auto closing brackets
+- Autocomplete with the names in the file, the language's words and your own suggestions, as a strip above the keyboard or a popup at the word
 - Find and replace with literal or regular expression queries and every match painted
 - Hardware keyboards, a toolbar API and three themes that set a color for each kind of code, such as `keyword` or `string`
 - An editor that follows the keyboard animation frame by frame
@@ -96,6 +97,7 @@ export function Screen() {
 | `keyboardOffset` | `number` | `0` | Raises the keyboard's top by this much while the keyboard is up, to keep the caret above a toolbar that rides on the keyboard. It needs `avoidKeyboard`. |
 | `decorations` | `Decoration[]` | undefined | Underlines, gaps under lines and line backgrounds. They follow every edit until you pass a new array. |
 | `decorationsRevision` | `number` | undefined | The revision the decorations were computed for, from `getRevision()`. The editor moves them through the edits made since then. |
+| `completions` | `boolean \| CompletionOptions` | `false` | Suggests words while the user types. Pass options to add your own suggestions, as the [autocomplete guide](https://reactnativecodepad.pages.dev/guides/autocomplete/) shows. |
 | `onReady` | `() => void` | | Called once after the first draw. Ref methods are valid from here. |
 | `onChange` | `(event) => void` | | Called after every edit with the replaced range, the new text and its origin. |
 | `onChangeText` | `(text) => void` | | Called with the full text after every edit. Prefer `onChange` on large documents. |
@@ -104,6 +106,8 @@ export function Screen() {
 | `onScroll` | `(event) => void` | | Called with the scroll offset and the content size, at most once per frame. |
 | `onContentSizeChange` | `(event) => void` | | Called when the content size changes, insets included. |
 | `onGapLayout` | `(event) => void` | | Called with the position of every gap after a gap appears, moves or goes away. |
+| `onCompletionsChange` | `(event) => void` | | Called with the list of suggestions when it changes, and with `null` when it closes. Use it to draw the list yourself. |
+| `onSnippetChange` | `(event) => void` | | Called with the placeholder the user is in after accepting a suggestion that has some, and with `null` at the end. |
 
 ### Methods
 
@@ -119,6 +123,8 @@ export function Screen() {
 | `undo()`, `redo()`, `indent()`, `outdent()`, `cut()`, `copy()`, `paste()` | The edit menu, from JavaScript. |
 | `moveCaret(direction)`, `typeText(text)`, `deleteBackward()`, `deleteForward()` | The toolbar API. Each goes through the same path as the keyboard. |
 | `setSearch(query)`, `findNext()`, `findPrevious()`, `replaceCurrent(text)`, `replaceAll(text)`, `clearSearch()` | Search, with the match count and the painted matches. |
+| `showCompletions()`, `hideCompletions()`, `selectCompletion(index)`, `acceptCompletion(index)` | Open, close and use the list of suggestions. |
+| `nextSnippetStop()`, `previousSnippetStop()` | Move between the placeholders of an accepted suggestion. |
 | `focus()`, `blur()` | Show or hide the keyboard. |
 
 ## Coding agents

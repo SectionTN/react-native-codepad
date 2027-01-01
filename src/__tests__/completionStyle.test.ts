@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { type PopupColors, popupColors } from '../completionStyle';
+import { popupColors } from '../completionStyle';
 import { COMPLETION_KINDS } from '../completions';
 import { githubDark } from '../themes/githubDark';
 import { githubLight } from '../themes/githubLight';
 import { oneDark } from '../themes/oneDark';
-import type { CompletionKind, Theme } from '../types';
+import type { CompletionKind, PopupColors, Theme } from '../types';
 
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 beforeEach(() => {

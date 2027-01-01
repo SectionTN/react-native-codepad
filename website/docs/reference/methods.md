@@ -68,13 +68,13 @@ The editor keeps the query and paints the matches itself. The [search guide](/gu
 
 ## Completions
 
-These methods open, close and use the list of the [`completions`](/reference/props/#completions) prop. They do nothing when the prop is off or `onCompletionsChange` isn't set. An index counts the items of the last `onCompletionsChange` event.
+These methods open, close and use the list of the [`completions`](/reference/props/#completions) prop. They do nothing when the prop is off. An index counts the items of the last `onCompletionsChange` event, so the methods that take one need that handler.
 
 | Method | Returns | Notes |
 | --- | --- | --- |
-| `showCompletions()` | `Promise<void>` | Scrolls the caret into view and opens the list there, on an empty word too. It focuses the editor first when it isn't focused. On iOS that opens the keyboard, on Android it doesn't, and on the web the browser decides. |
+| `showCompletions()` | `Promise<void>` | Scrolls the editor to the caret and opens the list there, on an empty word too. It focuses the editor first when it isn't focused. On iOS that opens the keyboard, on Android it doesn't, and on the web the browser decides. |
 | `hideCompletions()` | `Promise<void>` | Closes the list until the next word. |
-| `selectCompletion(index)` | `Promise<void>` | Highlights an item, which Enter and Tab then put in. `-1` removes the highlight. |
+| `selectCompletion(index)` | `Promise<void>` | Highlights an item, which Enter and Tab then put in. `-1` removes the highlight. It does nothing on a strip. |
 | `acceptCompletion(index?)` | `Promise<boolean>` | Puts an item in, together with its extra edits, as one undo step. Without an index it takes the highlighted item, or the first one. It resolves with `false` when the list is closed or the index isn't one of its items. |
 | `nextSnippetStop()` | `Promise<boolean>` | Selects the next [placeholder](/reference/types/#placeholders) of the accepted suggestion, as Tab does, and focuses the editor. After the last one it puts the caret at the end of the suggestion, or at its `$0`. It resolves with `false` when no placeholder is left to fill in. |
 | `previousSnippetStop()` | `Promise<boolean>` | Selects the placeholder before, as Shift+Tab does, and focuses the editor. On the first one nothing moves. It resolves with `false` when no placeholder is left to fill in. |

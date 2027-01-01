@@ -58,17 +58,17 @@ sidebar_position: 1
 
 ## Completions
 
-The editor suggests words while you type. It keeps the list, its order and its keys, but it doesn't draw the list yet. Your app draws it from [`onCompletionsChange`](/reference/events/#oncompletionschange). Without that handler the list never opens, because nobody would see it.
+The editor suggests words while you type. The [autocomplete guide](/guides/autocomplete/) shows how to add your own suggestions and how to change the list.
 
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `completions` | `boolean \| CompletionOptions` | `false` | Turns suggestions on, as long as `onCompletionsChange` is set. `true` suggests the names used in the file and the language's own words. Pass options to add your own suggestions or to change when the list opens. |
+| `completions` | `boolean \| CompletionOptions` | `false` | Turns suggestions on. `true` suggests the names used in the file and the language's own words. Pass options to add your own suggestions, or to change how the list looks and when it opens. |
 
 The list opens after two letters of a word, and closes when the word ends, when the editor loses focus and when the word scrolls out of view. The built-in words show only in code, never in a comment, a string or the text between two tags. A paste, an undo and a change your app makes never open the list. The editor suggests nothing when `readOnly` is on.
 
 These keys work on the open list:
 
-- Up, Down, Page Up and Page Down move the highlight.
+- Up, Down, Page Up and Page Down move the highlight. A strip has no highlight, so there these keys and Enter go to the text.
 - Tab puts the highlighted item in, or the first item when none is highlighted.
 - Enter on a hardware keyboard puts the highlighted item in, or makes a new line when you already typed that word in full. Enter on the on-screen keyboard always makes a new line. A browser on an iPhone or an iPad doesn't tell which keyboard is in use. There, Enter puts an item in only after you moved the highlight with the arrow keys.
 - Escape closes the list until the next word.
@@ -83,7 +83,8 @@ Ctrl+Space opens the list at the caret. On a Mac, Option+Escape does the same.
 | `builtIn` | `boolean` | `true` | Suggests the names used in the file and the language's words. Turn it off to show only what `provider` returns. |
 | `triggerCharacters` | `string[]` | `[]` | Lists single characters that ask `provider` right after they're typed, such as `'.'`. Right after one, the list shows only your provider's items. The built-in words join when the next word is long enough. A space counts only when it's typed on its own, and a newline never counts. |
 | `minLength` | `number` | `2` | Sets how many letters open the list, from 1 to 20. |
-| `display` | `'none'` | `'none'` | Says who draws the list. `none` leaves it to your app, and it's the only value for now. A later version draws the list by default, so set `none` when your app draws its own. |
+| `display` | `CompletionDisplay` | `'auto'` | Chooses how the list shows. `strip` is a row of chips above the on-screen keyboard, or at the bottom of the window without one. `popup` is a list at the word. `auto` shows the strip while an on-screen keyboard is docked at the bottom, and the popup the rest of the time. With `none` the editor draws nothing, and your app draws the list from [`onCompletionsChange`](/reference/events/#oncompletionschange). |
+| `labels` | `CompletionLabels` | English texts | Replaces the texts of the list and what a screen reader says about it. See [completion labels](/reference/types/#completion-labels). |
 
 ### Provider
 
@@ -91,7 +92,6 @@ The editor calls `provider` 100 ms after a word is long enough, and right away a
 
 ```tsx
 const completions: CompletionOptions = {
-  display: 'none',
   triggerCharacters: ['.'],
   provider: async ({ textBefore, signal }) => {
     const response = await fetch(`https://example.com/complete?text=${encodeURIComponent(textBefore)}`, { signal });

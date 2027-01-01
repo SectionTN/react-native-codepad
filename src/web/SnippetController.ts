@@ -1,5 +1,4 @@
-import type { CompletionDisplay } from '../completionStyle';
-import type { SnippetEvent } from '../types';
+import type { CompletionDisplay, SnippetEvent } from '../types';
 import type { EditorCore } from './core/EditorCore';
 import type { SnippetState, SnippetStop } from './core/Snippets';
 

@@ -4,7 +4,7 @@ description: Every value of the three shipped themes.
 sidebar_position: 5
 ---
 
-A `Theme` holds eleven editor colors plus `tokens`, which maps the names the highlighter gives each piece of code, such as `keyword` or `string`, to a `TokenStyle`. CodePad ships with three themes: `githubLight` (the default), `githubDark` and `oneDark`. The [themes guide](/guides/themes/) explains the lookup and shows a custom theme.
+A `Theme` holds eleven editor colors plus `tokens`, which maps the names the highlighter gives each piece of code, such as `keyword` or `string`, to a `TokenStyle`. An optional `popup` changes the colors of the suggestion list. CodePad ships with three themes: `githubLight` (the default), `githubDark` and `oneDark`. The [themes guide](/guides/themes/) explains the lookup and shows a custom theme.
 
 ## Editor colors
 
@@ -23,6 +23,22 @@ A `Theme` holds eleven editor colors plus `tokens`, which maps the names the hig
 | `searchMatchActive` | #ffb70099 | #d2992299 | #e5c07b99 |
 
 The editor draws `selection`, `matchingBracket`, `searchMatch` and `searchMatchActive` under the text, and the selection over the search matches. `cursor` colors the caret and the selection handles on both platforms.
+
+## Popup colors
+
+The list of the [`completions`](/reference/props/#completions) prop, as a strip or as a popup, takes its colors from the theme. The `popup` key replaces some of them. Every key is optional.
+
+| Key | Notes |
+| --- | --- |
+| `background` | Fills the list. By default it's the editor's `background`, a little closer to `foreground`. |
+| `foreground` | Colors the names. |
+| `detail` | Colors the note at the end of a row. |
+| `border` | Colors the edge of the list. |
+| `match` | Colors the letters the user typed, which are also bold. By default it's the color of functions. |
+| `selected` | Fills the highlighted row. By default it's `selection`. |
+| `selectedForeground` | Colors the names on the highlighted row. |
+
+When a default color is hard to read on its row, the editor picks one that isn't. A color you give is used as it is. Only on the highlighted row, `foreground`, `detail` and `match` give way to a color that can be read there.
 
 ## Token keys
 

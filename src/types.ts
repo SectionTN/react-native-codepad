@@ -16,6 +16,23 @@ export interface Theme {
   searchMatchActive: string;
   /** Keys are tree-sitter capture names; lookup falls back along dotted prefixes. */
   tokens: Record<string, TokenStyle>;
+  /** The list of the completions prop. */
+  popup?: PopupColors;
+}
+
+/** Colors of the suggestion list. Each one that is missing comes from the theme's other colors. */
+export interface PopupColors {
+  background?: string;
+  foreground?: string;
+  /** The names on the highlighted row, the foreground while it can be read there. */
+  selectedForeground?: string;
+  /** The note at the end of a row. */
+  detail?: string;
+  border?: string;
+  /** The highlighted row. */
+  selected?: string;
+  /** The typed letters in a label, in bold. The highlighted row draws them in the color of its names when this one is hard to read there. */
+  match?: string;
 }
 
 export interface ContentInsets {
@@ -195,6 +212,25 @@ export type CompletionProvider = (
   request: CompletionRequest,
 ) => CompletionAnswer | Promise<CompletionAnswer>;
 
+/** auto: a strip of chips above the on-screen keyboard, a popup at the word otherwise. none: your app draws the list from onCompletionsChange. */
+export type CompletionDisplay = 'auto' | 'popup' | 'strip' | 'none';
+
+/** The texts of the list, English by default. */
+export interface CompletionLabels {
+  /** The row of a list opened by hand while the provider still works. */
+  loading?: string;
+  /** The row of a list opened by hand that found nothing. */
+  empty?: string;
+  /** What a screen reader says when the list opens. Called for 1 to 100, and a longer list puts its number in place of the 100. A function defined outside the component is called least. */
+  count?: (n: number) => string;
+  /** What a screen reader says for the kind of a row, such as function. Text says nothing by default, as most names of a file have that kind. */
+  kinds?: Partial<Record<CompletionKind, string>>;
+  /** The chip on the keyboard that goes to the next placeholder of a suggestion, Next by default. */
+  next?: string;
+  /** The same chip at the last placeholder, where it ends the snippet. Done by default. */
+  done?: string;
+}
+
 export interface CompletionOptions {
   /** Your own suggestions, on top of the built-in ones. */
   provider?: CompletionProvider;
@@ -204,8 +240,9 @@ export interface CompletionOptions {
   triggerCharacters?: string[];
   /** Letters typed before the list opens, 2 by default. */
   minLength?: number;
-  /** none: the editor draws no list, your app draws it from onCompletionsChange. */
-  display?: 'none';
+  /** How the list shows, auto by default. */
+  display?: CompletionDisplay;
+  labels?: CompletionLabels;
 }
 
 /** The open list. */
@@ -281,9 +318,9 @@ export interface CodeEditorProps extends ViewProps {
   decorationsRevision?: number;
   /** Fires after a draw in which a gap appeared, moved or went away, scrolling included. */
   onGapLayout?: (e: GapLayoutEvent) => void;
-  /** Suggestions for the word being typed: true for the built-in ones, or options with a provider. Off by default, and without onCompletionsChange. */
+  /** Suggestions for the word being typed: true for the built-in ones, or options with a provider. Off by default. */
   completions?: boolean | CompletionOptions;
-  /** The list each time it changes, at most once per frame, and null once it closes. */
+  /** The list each time it changes, at most once per frame, and null once it closes. A list your app draws itself opens only with it. */
   onCompletionsChange?: (e: CompletionsEvent | null) => void;
   /** The placeholder the user is in after accepting a suggestion with snippet, at most once per frame, and null once at the end. Needs the completions prop. */
   onSnippetChange?: (e: SnippetEvent | null) => void;

@@ -29,11 +29,14 @@ sidebar_position: 4
 | `CompletionAnswer` | `Completion[] \| { items: Completion[]; incomplete?: boolean } \| null \| undefined` | `incomplete` asks the provider again at the next letter. |
 | `CompletionRequest` | See [completion request](#completion-request). | The word your provider gets, and what stands around it. |
 | `Completion` | See [completion](#completion). | One suggestion. |
-| `CompletionKind` | `'function' \| 'method' \| 'variable' \| 'constant' \| 'property' \| 'class' \| 'type' \| 'module' \| 'keyword' \| 'snippet' \| 'text'` | What a suggestion stands for, so your list can show an icon. |
+| `CompletionKind` | `'function' \| 'method' \| 'variable' \| 'constant' \| 'property' \| 'class' \| 'type' \| 'module' \| 'keyword' \| 'snippet' \| 'text'` | What a suggestion stands for. The list shows a letter in a color for each kind except `text`, and your own list can show an icon. |
+| `CompletionDisplay` | `'auto' \| 'popup' \| 'strip' \| 'none'` | The values of the [`display`](/reference/props/#options) option. |
+| `CompletionLabels` | See [completion labels](#completion-labels). | The texts of the list. |
 | `CompletionsEvent` | `{ items: Completion[]; total: number; selected: number; range: Range; rect: Rect; loading: boolean }` | The open list. `items` holds the first 100 of `total` suggestions. `selected` is the index of the highlighted suggestion among all `total` of them, or `-1`. While your app draws the list, the keys keep it inside `items`. `range` is the word that accepting an item replaces, and `rect` is where that word starts, in the editor's own coordinates. `loading` is `true` while your provider works. |
 | `SnippetEvent` | `{ range: Range; hasPrevious: boolean; last: boolean }` | The placeholder the user is in. `range` grows with the text typed in it. `hasPrevious` is `false` on the first one. `last` is `true` when `nextSnippetStop()` goes to the end of the suggestion. |
 | `TokenStyle` | `string \| { color: string; bold?: boolean; italic?: boolean }` | A color string is the short form of `{ color }`. |
 | `Theme` | See [theme tokens](/reference/theme-tokens/). | |
+| `PopupColors` | See [popup colors](/reference/theme-tokens/#popup-colors). | The colors of the list, in the `popup` key of a theme. |
 | `CodeEditorProps` | See [props](/reference/props/). | It extends React Native `ViewProps`. |
 | `CodeEditorRef` | See [methods](/reference/methods/). | |
 
@@ -80,7 +83,20 @@ const loop: Completion = {
 | `$0` | Marks where the caret goes after the last placeholder. It's the end of the text by default. |
 | `\$` | Writes a dollar sign. |
 
-A new line takes the indentation of the line the item goes into, and a tab at its start becomes the editor's own indentation.
+A new line takes the indentation of the line the item goes into. Write a tab for each deeper level. The editor puts in a tab or spaces for it, as the lines around it have them.
+
+## Completion labels
+
+Every label is optional, and a missing one is in English.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `loading` | `string` | Shows while a list opened by `showCompletions()` or its keys waits for your provider. It's `Loading suggestions` by default. |
+| `empty` | `string` | Shows when such a list found nothing. It's `No suggestions` by default. |
+| `count` | `(n: number) => string` | Returns what a screen reader says when the list opens, such as `5 suggestions`. The editor calls it for 1 to 100. For a longer list it puts the real number in place of the `100` in that text. |
+| `kinds` | `Partial<Record<CompletionKind, string>>` | Gives the word a screen reader says for the kind of a suggestion, such as `function`. It says nothing for `text` by default. |
+| `next` | `string` | Names the button above the on-screen keyboard that goes to the next placeholder. It's `Next` by default. |
+| `done` | `string` | Names that button on the last placeholder. It's `Done` by default. |
 
 ## Completion request
 
