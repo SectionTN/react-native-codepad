@@ -2,6 +2,7 @@ package me.sectiontn.codepad.view
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -300,6 +301,7 @@ class CodeEditorView(context: Context) : View(context) {
     if (stripRoom > 0) updateKeyboardInset()
   }
   private val windowSpot = IntArray(2)
+  private val rootMatrix = Matrix()
   // Page mode under avoidKeyboard: a reveal due before the next draw, the room at the last check, a reveal left short.
   private var pageRevealPending = false
   private var watchingPage = false
@@ -1433,24 +1435,27 @@ class CodeEditorView(context: Context) : View(context) {
       val left = if (layout.rowOf(to) == first) minOf(layout.caretX(from), layout.caretX(to)) else layout.caretX(from)
       val top = viewport.lineTop(line).toFloat()
       out.set(viewport.viewX(left), top + first * m.rowHeight, viewport.viewX(left), top + (last + 1) * m.rowHeight)
-      toRoot(out)
+      toRoot().mapRect(out)
     }
 
     override fun accept(id: Int): Boolean = acceptItem { first -> completions.acceptId(id, first) }
 
     override fun tapTaken(x: Float, y: Float) {
-      val origin = RectF().also { toRoot(it) }
-      gestures.tapTaken(x - origin.left, y - origin.top, SystemClock.uptimeMillis())
+      val at = floatArrayOf(x, y)
+      val back = Matrix()
+      if (toRoot().invert(back)) back.mapPoints(at)
+      gestures.tapTaken(at[0], at[1], SystemClock.uptimeMillis())
     }
   }
 
   // From the editor to the root of its window, through the scroll and the transform of everything between them.
-  private fun toRoot(box: RectF) {
+  private fun toRoot(): Matrix {
+    rootMatrix.reset()
     var view: View = this
     while (true) {
-      val parent = view.parent as? View ?: return
-      view.matrix.mapRect(box)
-      box.offset((view.left - parent.scrollX).toFloat(), (view.top - parent.scrollY).toFloat())
+      val parent = view.parent as? View ?: return rootMatrix
+      rootMatrix.postConcat(view.matrix)
+      rootMatrix.postTranslate((view.left - parent.scrollX).toFloat(), (view.top - parent.scrollY).toFloat())
       view = parent
     }
   }
