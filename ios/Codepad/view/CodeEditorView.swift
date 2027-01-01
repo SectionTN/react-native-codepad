@@ -1777,8 +1777,8 @@ final class CodeEditorView: UIScrollView {
       onScrolled()
       moved = true
     }
-    // A window that makes room for the keyboard by itself moves the editor's end after the keyboard was told.
-    if stripRoom > 0 { updateKeyboardInset() }
+    // The editor's end moved, and the keyboard tells nothing of that.
+    updateKeyboardInset()
     // An editor that grows with its text gives the page the room a short reveal lacked, and takes back the row its
     // own reveal scrolled to, which moves the caret on screen. A finger on a scroller above holds the retry.
     if watchesPage && (moved || (!pageHeld() && pageStillShort())) { pageRevealPending = true }
