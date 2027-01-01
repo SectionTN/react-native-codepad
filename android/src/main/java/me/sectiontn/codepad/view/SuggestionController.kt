@@ -44,6 +44,9 @@ internal class SuggestionController(private val list: CompletionController, priv
     /** Draws the list. False when no row fits. */
     fun show(frame: SuggestionFrame): Boolean
 
+    /** The strip stays after its word. Items that it did not read by then can not be read any more. */
+    fun stays()
+
     /** Moves the list off the screen, then calls [done]. */
     fun close(done: () -> Unit)
 
@@ -231,8 +234,9 @@ internal class SuggestionController(private val list: CompletionController, priv
     movedByKey = false
     movedByMouse = false
     say("")
-    if (strip && !list.dismissed && screen.stripStands) {
+    if (strip && !list.dismissed && screen.stripStands && !resized) {
       phase = Phase.Staying
+      screen.stays()
       screen.post(STAY_MS, stay)
     } else {
       close()

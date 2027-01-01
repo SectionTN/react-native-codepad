@@ -280,6 +280,10 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     next.visibility = View.VISIBLE
   }
 
+  override fun stays() {
+    strip?.hold()
+  }
+
   override fun close(done: () -> Unit) {
     val panel = panel ?: return done()
     val bar = editor.windowBars().bottom

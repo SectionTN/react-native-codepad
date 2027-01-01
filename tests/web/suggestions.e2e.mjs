@@ -1365,6 +1365,40 @@ for (const engine of [chromium, webkit]) {
         }
       });
 
+      // Only the chips in view are on the page, and the list they came from is gone.
+      test('a strip that stays after its word does not scroll, and the next list does', async () => {
+        const { page } = await open('', {
+          items: words(60),
+          completions: { display: 'strip' },
+          page: phone,
+          layout: phoneLayout,
+        });
+        await setKeyboard(page, 400);
+        await tapKeys(page, 'co');
+        await opened(page);
+        const scrolled = () =>
+          page.evaluate(async () => {
+            const el = document.querySelector('[data-codepad-suggestions] [data-scroller]');
+            const { left, top } = el.getBoundingClientRect();
+            const wheel = { deltaY: 900, bubbles: true, cancelable: true };
+            el.dispatchEvent(
+              new WheelEvent('wheel', { ...wheel, clientX: left + 50, clientY: top + 20 }),
+            );
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+            return [el.scrollLeft, getComputedStyle(el).overflowX];
+          });
+        const [there] = await scrolled();
+        assert.ok(there > 800, `${there}`);
+        await tapKeys(page, ' ');
+        await settled(page);
+        assert.deepEqual(await scrolled(), [there, 'hidden']);
+        await tapKeys(page, 'co');
+        await opened(page);
+        const again = await scrolled();
+        assert.ok(again[0] > 800 && again[1] !== 'hidden', `${again}`);
+        await page.close();
+      });
+
       test('an open list takes another font of the editor in the same frame', async () => {
         const { page } = await open('', { items: words(6) });
         await page.keyboard.type('co');

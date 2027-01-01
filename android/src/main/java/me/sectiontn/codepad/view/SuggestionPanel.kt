@@ -129,6 +129,7 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
   /** Another list takes its sizes. */
   fun open(ink: SuggestionInk) {
     press.cancel()
+    list.suppressLayout(false)
     mouseX = Float.NaN
     mouseY = Float.NaN
     if (ink === this.ink) return
@@ -141,6 +142,9 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
   }
 
   protected abstract fun styled(ink: SuggestionInk)
+
+  /** Ends each scroll and lets none begin, until the next list. */
+  fun hold() = list.suppressLayout(true)
 
   /** Takes the frame's rows. [name] is the list's name for a screen reader. */
   protected fun take(frame: SuggestionFrame, look: SuggestionLook, name: String) {

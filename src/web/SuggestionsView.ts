@@ -356,6 +356,7 @@ export class SuggestionsView {
     if (strip && !this.opensStrip()) this.vanish();
     else if (strip && !this.list.dismissed) {
       this.phase = 'staying';
+      this.strip?.keepStill(true);
       this.ending = setTimeout(() => this.close(), STAY_MS);
     } else this.close();
   }

@@ -33,6 +33,7 @@ class SuggestionControllerTest {
     var inView = true
     var closing: (() -> Unit)? = null
     var vanished = 0
+    var held = 0
 
     override var look: SuggestionLook? = SuggestionLook(colors(), config.labels)
     override var stripStands = false
@@ -46,6 +47,10 @@ class SuggestionControllerTest {
     override fun show(frame: SuggestionFrame): Boolean {
       if (room) frames.add(frame)
       return room
+    }
+
+    override fun stays() {
+      held++
     }
 
     override fun close(done: () -> Unit) {
@@ -137,7 +142,8 @@ class SuggestionControllerTest {
     s.t.type(" ")
     s.frame()
     assertEquals(Phase.Staying, s.controller.phase)
-    assertEquals("a chip that scrolls into view meanwhile", "console", s.list.rowAt(0)?.label)
+    assertEquals("it does not scroll meanwhile", 1, s.held)
+    assertEquals("a chip in view is drawn again", "console", s.list.rowAt(0)?.label)
     s.t.pass(599)
     s.t.type("co")
     val next = s.frame()!!
@@ -213,6 +219,10 @@ class SuggestionControllerTest {
     s.t.type("co")
     assertEquals(true, s.frame()?.opens)
     assertEquals("nothing is left of it", false, s.frame()?.opens)
+    s.controller.fontChanged()
+    s.t.type(" ")
+    s.frame()
+    assertEquals("both in one frame", Phase.Closing, s.controller.phase)
   }
 
   @Test
