@@ -16,7 +16,7 @@ The component wraps each callback once, so an inline arrow function is fine. The
 
 ## `onChangeText`
 
-`(text: string) => void`. Called with the whole document after each change. It copies the document on every edit, so use `onChange` for large documents.
+`(text: string) => void`. Called with the whole document once after each edit, also when the edit makes several changes, as `replaceAll()` does. It copies the document on every edit, so use `onChange` for large documents.
 
 ## `onSelectionChange`
 

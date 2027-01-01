@@ -444,3 +444,18 @@ test('the snippet methods reach the view, also when called before the core loads
   await api.rerender(<CodeEditor ref={ref} completions onCompletionsChange={() => {}} />);
   expect(view.options.onSnippet).toBeUndefined();
 });
+
+test('onChangeText comes from the edit as a whole and not from each of its changes', async () => {
+  const changed = jest.fn();
+  const text = jest.fn();
+  await render(<CodeEditor initialValue="ab" onChange={changed} onChangeText={text} />);
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  const change = { start: 0, removedLength: 0, inserted: 'x', origin: 'api', revision: 1 };
+  view.options.onChange?.(change as never);
+  view.options.onChange?.({ ...change, revision: 2 } as never);
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(text).not.toHaveBeenCalled();
+  view.options.onText?.();
+  expect(text.mock.calls).toEqual([['ab']]);
+});

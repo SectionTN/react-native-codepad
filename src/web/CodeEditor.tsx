@@ -165,16 +165,17 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
         handlers.current.onScroll?.({ x, y, contentWidth, contentHeight }),
       onFirstDraw: () => handlers.current.onReady?.(),
       onGapLayout: (gaps) => handlers.current.onGapLayout?.({ gaps }),
-      onChange: (c) => {
-        const h = handlers.current;
-        h.onChange?.({
+      onChange: (c) =>
+        handlers.current.onChange?.({
           start: c.start,
           end: c.start + c.removedLength,
           text: c.inserted,
           origin: c.origin,
           revision: c.revision,
-        });
-        if (h.onChangeText && viewRef.current) h.onChangeText(viewRef.current.core.text());
+        }),
+      onText: () => {
+        const { onChangeText } = handlers.current;
+        if (onChangeText && viewRef.current) onChangeText(viewRef.current.core.text());
       },
       onSelection: (anchor, head, revision) =>
         handlers.current.onSelectionChange?.({ anchor, head, revision }),

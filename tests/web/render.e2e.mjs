@@ -278,6 +278,57 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('the whole text is told once for each edit, after its changes, and once more only for an edit of a listener', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'one two one two one\n');
+      const out = await page.evaluate(async () => {
+        const view = window.views.a;
+        const { core } = view;
+        const seen = [];
+        let edits = { onChange: 0, onText: 0 };
+        const edit = (from, text) => {
+          if (edits[from]-- > 0) view.apply(() => core.replace(0, 0, text));
+        };
+        view.setOptions({
+          onChange: (c) => {
+            seen.push(c.inserted);
+            edit('onChange', '#');
+          },
+          onText: () => {
+            seen.push(`text ${core.text().trim()}`);
+            edit('onText', '!');
+          },
+          onSelection: (_anchor, head, revision) => seen.push(`caret ${head} ${revision - first}`),
+        });
+        let first = core.revision;
+        await view.setSearch({ text: 'one', regex: false, caseSensitive: true, wholeWord: false });
+        await view.replaceAll('1');
+        const all = seen.splice(0).filter((event) => !event.startsWith('caret'));
+        first = core.revision;
+        view.apply(() => core.setSelection(0, 0));
+        seen.length = 0;
+        edits = { onChange: 1, onText: 0 };
+        view.apply(() => core.insertText('a'));
+        const inChange = seen.splice(0);
+        first = core.revision;
+        edits = { onChange: 0, onText: 1 };
+        view.apply(() => core.insertText('b'));
+        return { all, inChange, inText: seen };
+      });
+      assert.deepEqual(out.all, ['1', '1', '1', 'text 1 two 1 two 1']);
+      assert.deepEqual(out.inChange, ['a', 'text #a1 two 1 two 1', 'caret 1 1', '#', 'caret 2 2']);
+      assert.deepEqual(out.inText, [
+        'b',
+        'text #ab1 two 1 two 1',
+        'caret 3 1',
+        '!',
+        'text !#ab1 two 1 two 1',
+        'caret 4 2',
+      ]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
     test('the last onSelectionChange is the newest when a listener edits', async () => {
       const { page, errors } = await open();
       await editor(page, 'a', 'one one\n');
