@@ -27,6 +27,9 @@ data class CompletionLabels(
   val counts: List<String> = emptyList(),
   /** What it says for a kind, in the order of [CompletionKind]. */
   val kinds: List<String> = emptyList(),
+  /** The chip on the keyboard while a snippet goes on, [done] when the next move ends it. */
+  val next: String = "",
+  val done: String = "",
 ) {
   fun kind(kind: CompletionKind): String = kinds.getOrElse(kind.ordinal) { "" }
 

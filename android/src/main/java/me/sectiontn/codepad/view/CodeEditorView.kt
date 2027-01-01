@@ -40,12 +40,16 @@ import me.sectiontn.codepad.core.FrameReader
 import me.sectiontn.codepad.core.Range
 import me.sectiontn.codepad.core.SearchQuery
 import me.sectiontn.codepad.core.Selection
+import me.sectiontn.codepad.core.SnippetState
+import me.sectiontn.codepad.core.SnippetStop
 import me.sectiontn.codepad.core.TextMovement
+import me.sectiontn.codepad.core.moved
 import me.sectiontn.codepad.input.ComposedText
 import me.sectiontn.codepad.input.CoreCommands
 import me.sectiontn.codepad.input.ImeSession
 import me.sectiontn.codepad.input.KeyCommand
 import me.sectiontn.codepad.input.KeyCommands
+import me.sectiontn.codepad.input.SnippetKey
 import me.sectiontn.codepad.layout.CaretMover
 import me.sectiontn.codepad.layout.GutterMetrics
 import me.sectiontn.codepad.layout.LayoutCache
@@ -59,7 +63,6 @@ import me.sectiontn.codepad.syntax.Highlighter
 import me.sectiontn.codepad.syntax.LanguageRegistry
 import me.sectiontn.codepad.syntax.Snapshot
 import me.sectiontn.codepad.syntax.SyntaxEngine
-import me.sectiontn.codepad.syntax.shiftSpans
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -87,6 +90,9 @@ class CodeEditorView(context: Context) : View(context) {
   var onGapLayoutListener: ((List<GapRect>) -> Unit)? = null
   var onCompletionsListener: ((CompletionList) -> Unit)? = null
 
+  /** Where the user is in an accepted suggestion with placeholders, null once it is over. */
+  var onSnippetListener: ((SnippetEvent?) -> Unit)? = null
+
   /** A request for the app's provider with the caret's line up to the caret. Null: nobody waits for the last one. */
   var onCompletionRequestListener: ((CompletionRequest?, String) -> Unit)? = null
 
@@ -110,11 +116,7 @@ class CodeEditorView(context: Context) : View(context) {
   private var snapshot: Snapshot? = null
   // The revision of the last snapshot prepare consumed; a snapshot based on it re-queries only the lines it changed.
   private var appliedRevision = -1
-  // The dropped entry's spans moved along a one line change, painted until the snapshot lands.
-  private var pendingSpans: IntArray? = null
-  private var pendingTail: IntArray? = null
-  private var pendingLine = -1
-  private var pendingRevision = -1
+  private val kept = KeptSpans()
   private var highlighter: Highlighter? = null
   // Read by the instrumented tests, which hold its worker.
   var engine: SyntaxEngine? = null
@@ -141,6 +143,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private val decorations = Decorations()
+  private val snippetPainter = SnippetPainter(density)
 
   // Fills read the cache only, so a line without a layout ends the walk instead of building one.
   private val rowGeometry = object : RowGeometry {
@@ -165,6 +168,13 @@ class CodeEditorView(context: Context) : View(context) {
   private val completionHost = CompletionHost()
   private var completions = CompletionController(core, completionHost)
   private var completionConfig = CompletionConfig()
+  private val snippet = SnippetController(SnippetSource()) { onSnippetListener }
+
+  // The selection is a stop that the editor chose, which shows no handles until a finger touches the text.
+  private var choseStop = false
+
+  // The document's revision at the last change the view heard of.
+  private var seenRevision = 0
 
   // Null while the editor draws no list.
   private var suggestionOverlay: SuggestionOverlay? = null
@@ -173,8 +183,8 @@ class CodeEditorView(context: Context) : View(context) {
   // The keyboard app sends the key being dispatched, whatever device it names.
   private var keyFromKeyboard = false
 
-  // The open list took Escape or Back, until the key comes up.
-  private var closeKeyTaken = false
+  // The key the open list or a snippet took, until it comes up.
+  private var takenKey = KeyEvent.KEYCODE_UNKNOWN
   private var watchingScroll = false
   private var listScrolled = false
 
@@ -195,10 +205,12 @@ class CodeEditorView(context: Context) : View(context) {
       }
     }
   }
+  // No frame tells the app of an editor that cannot be seen.
   private val leaveList = Runnable {
-    if (!isAttachedToWindow) {
+    if (!isShown) {
       completions.hide()
       completions.report()
+      snippet.report()
     }
   }
   private var placeholder: String? = null
@@ -221,6 +233,9 @@ class CodeEditorView(context: Context) : View(context) {
   private var touchY = 0f
   private var scrollDirty = false
   private var wordAnchor = Range(0, 0)
+
+  // A finger, a pen or a mouse button is down on the editor.
+  private var pressed = false
 
   private val handles = SelectionHandles(context)
   private var magnifier: Magnifier? = null
@@ -257,6 +272,9 @@ class CodeEditorView(context: Context) : View(context) {
 
   var onFocusListener: ((Boolean) -> Unit)? = null
   var onChangeListener: ((Change, ChangeOrigin) -> Unit)? = null
+
+  /** Once after each edit, which can be several changes. */
+  var onTextListener: (() -> Unit)? = null
 
   // Read on the JS thread by isFocused().
   @Volatile
@@ -384,6 +402,7 @@ class CodeEditorView(context: Context) : View(context) {
     snapshot?.close()
     snapshot = null
     completions.touch()
+    kept.clear()
     cache.clear()
     invalidate()
   }
@@ -394,7 +413,7 @@ class CodeEditorView(context: Context) : View(context) {
     paint.color = colors.foreground
     scroller.setColor(colors.foreground)
     handles.setColor(colors.cursor)
-    cache.clear()
+    dropLayouts()
     invalidate()
   }
 
@@ -458,6 +477,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun configureCompletions() {
     val enabled = completionConfig.enabled && !isReadOnly
+    if (!enabled) endSnippet()
     drawList(enabled && completionConfig.display != CompletionDisplay.App)
     completions.configure(completionConfig.copy(enabled = enabled))
     watchScroll()
@@ -470,10 +490,14 @@ class CodeEditorView(context: Context) : View(context) {
       followKeyboard()
     }
     updateStripRoom()
+    suggestionOverlay?.wake()
   }
 
   /** The list in the root of the window while the editor draws one. Read by the instrumented tests. */
   val suggestionList: View? get() = suggestionOverlay?.view
+
+  /** The bar on the keyboard while a snippet goes on. Read by the instrumented tests. */
+  val snippetBar: View? get() = suggestionOverlay?.snippetBar
 
   /** Opens the list at the caret. The editor takes the focus, since a list gets its keys there, but shows no keyboard. */
   fun showCompletions() {
@@ -506,11 +530,67 @@ class CodeEditorView(context: Context) : View(context) {
       if (composed) restartInput()
     }
     if (!accepted) return false
+    snippet.accepted()
+    choseStop = true
+    focusKeepingPage()
+    suggestionOverlay?.wake()
+    revealPending = true
+    invalidate()
+    return true
+  }
+
+  /** Selects the next stop of a snippet, or the one before, and takes the focus as Tab does. False without a snippet. */
+  fun moveStop(forward: Boolean): Boolean {
+    if (!snippet.active) return false
+    menu.hide()
+    var moved = false
+    inputWork(typed = false) {
+      val composed = ime.composing != null
+      ime.finishComposingText()
+      moved = core.snippets.move(forward)
+      // A keyboard that still holds the word would send all of it again with the next letter.
+      if (composed) restartInput()
+    }
+    snippet.touch()
+    if (!moved) return false
+    choseStop = true
+    hideInsertionHandle()
     focusKeepingPage()
     revealPending = true
     invalidate()
     return true
   }
+
+  // The text and the selection stay.
+  private fun endSnippet() {
+    if (!snippet.active) return
+    ime.endStep()
+    core.snippets.end()
+    snippet.touch()
+    suggestionOverlay?.wake()
+    invalidate()
+  }
+
+  /**
+   * Runs what the app or a finger asks for. In a snippet the word the keyboard composes ends its undo step first. Copies
+   * of its stop that waited for that go in now, and the offsets [block] brings along go through `at`.
+   */
+  private inline fun <T> fromOutside(block: (at: (Int) -> Int) -> T): T {
+    val copies = if (snippet.active) ime.endStep() else emptyList()
+    return block { copies.moved(it) }
+  }
+
+  fun setSelection(anchor: Int, head: Int) = fromOutside { at -> core.setSelection(at(anchor), at(head)) }
+
+  fun insertText(text: String) = fromOutside { core.insertText(text) }
+
+  fun replaceRange(start: Int, end: Int, text: String) {
+    fromOutside { at -> core.replace(at(start), at(end), text) }
+  }
+
+  fun indent() = fromOutside { core.indent() }
+
+  fun outdent() = fromOutside { core.outdent() }
 
   fun answerCompletions(id: Int, items: IntArray, text: String, incomplete: Boolean) =
     completions.answer(id, items, text, incomplete)
@@ -542,7 +622,9 @@ class CodeEditorView(context: Context) : View(context) {
 
   fun undo() {
     ime.reset()
+    val chosen = choseStop
     if (!core.undo()) return
+    choseStop = chosen
     restartInput()
     revealPending = true
     invalidate()
@@ -550,7 +632,9 @@ class CodeEditorView(context: Context) : View(context) {
 
   fun redo() {
     ime.reset()
+    val chosen = choseStop
     if (!core.redo()) return
+    choseStop = chosen
     restartInput()
     revealPending = true
     invalidate()
@@ -886,15 +970,15 @@ class CodeEditorView(context: Context) : View(context) {
   fun copy(): Boolean = clipboard.copy(core)
 
   fun cut(origin: ChangeOrigin = ChangeOrigin.Input) {
-    if (!isReadOnly) clipboard.cut(core, origin)
+    if (!isReadOnly) fromOutside { clipboard.cut(core, origin) }
   }
 
   fun paste(origin: ChangeOrigin = ChangeOrigin.Input) {
-    if (!isReadOnly && clipboard.paste(core, origin)) revealSelection()
+    if (!isReadOnly && fromOutside { clipboard.paste(core, origin) }) revealSelection()
   }
 
   fun selectAll() {
-    core.selectAll()
+    fromOutside { core.selectAll() }
     menu.invalidateContentRect()
   }
 
@@ -908,13 +992,13 @@ class CodeEditorView(context: Context) : View(context) {
   val matchCount: Int get() = core.matchCount
   val matchLimited: Boolean get() = core.matchLimited
 
-  fun findNext(): EditorCore.SearchHit? = core.findNext().also { afterSearchMove() }
+  fun findNext(): EditorCore.SearchHit? = fromOutside { core.findNext() }.also { afterSearchMove() }
 
-  fun findPrevious(): EditorCore.SearchHit? = core.findPrevious().also { afterSearchMove() }
+  fun findPrevious(): EditorCore.SearchHit? = fromOutside { core.findPrevious() }.also { afterSearchMove() }
 
-  fun replaceCurrent(text: String): Boolean = core.replaceCurrent(text).also { afterSearchMove() }
+  fun replaceCurrent(text: String): Boolean = fromOutside { core.replaceCurrent(text) }.also { afterSearchMove() }
 
-  fun replaceAll(text: String): Int = core.replaceAll(text).also { afterSearchMove() }
+  fun replaceAll(text: String): Int = fromOutside { core.replaceAll(text) }.also { afterSearchMove() }
 
   private fun afterSearchMove() {
     revealSelection()
@@ -933,7 +1017,10 @@ class CodeEditorView(context: Context) : View(context) {
   private fun wire(core: EditorCore) {
     core.onChange = { change, origin -> onDocumentChange(change, origin) }
     core.onSelectionChange = { onSelectionMoved() }
+    core.onTextChange = { onTextListener?.invoke() }
     viewport.attach(core)
+    snippet.reset()
+    seenRevision = 0
     ime = ImeSession(core)
     brackets = BracketHighlight(core).also { it.enabled = brackets.enabled }
     search?.close()
@@ -954,6 +1041,9 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun onSelectionMoved() {
     completions.touch()
+    snippet.touch()
+    // An edit tells of its selection first, and that one is no move by hand.
+    if (choseStop && core.document.revision == seenRevision) choseStop = false
     if (!movingVertically) goalX = null
     selectionDirty = true
     if (!ime.applying) externalSelection = true
@@ -964,13 +1054,18 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun onDocumentChange(change: Change, origin: ChangeOrigin) {
     completions.touch()
+    snippet.touch()
+    seenRevision = change.revision
     val doc = core.document
     val first = doc.lineAt(change.start)
-    val oldCount = lineSpan(change.removed)
-    val newCount = lineSpan(change.inserted)
     // The core already moved the rows and gaps and clamped the scroll.
-    keepSpans(first, oldCount, newCount, change)
-    cache.shift(first, oldCount, newCount)
+    kept.edited(first, change.start - doc.lineStart(first), change) { cache[it]?.spans }
+    cache.shift(first, lineSpan(change.removed), lineSpan(change.inserted))
+    if (pressed) {
+      // A drag goes on from where its start is now.
+      wordAnchor = Range(change.moved(wordAnchor.start), change.moved(wordAnchor.end))
+      dragFixed = change.moved(dragFixed)
+    }
     search?.onChange(change)
     if (updateGutter()) relayout()
     // A clamp the edit made reaches the scroll listener like any other move.
@@ -1000,6 +1095,7 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   private fun resetDocument() {
+    kept.clear()
     cache.clear()
     updateGutter()
     scroller.abort()
@@ -1012,13 +1108,19 @@ class CodeEditorView(context: Context) : View(context) {
     anchorDirty = true
     val anchor = viewport.anchor()
     viewport.rowHeight = rowMetrics().rowHeight
-    cache.clear()
+    dropLayouts()
     if (!keepsSizes) viewport.resetRows()
     updateGutter()
     viewport.restore(anchor)
     // The visible lines take their rows again right away, so the scroll range is right before the draw.
     layoutVisibleLines()
     invalidate()
+  }
+
+  // The lines keep their colors, since a parse can be under way when they are laid out again.
+  private fun dropLayouts() {
+    cache.forEachEntry { line, entry -> entry.spans?.let { kept.keep(line, it) } }
+    cache.clear()
   }
 
   private fun layoutVisibleLines() {
@@ -1086,7 +1188,7 @@ class CodeEditorView(context: Context) : View(context) {
   /** Lays out one line plain, for hit tests and reveals on lines outside the drawn range. */
   private fun layoutLine(line: Int): Entry {
     val frame = drawFrame
-    val spans = keptSpans(line, frame?.revision ?: core.document.revision)
+    val spans = kept[line]
     val text = frame?.text(line) ?: core.document.lineOutsideFrame(line)
     val layout = LineLayout(text, spans, paint, theme, viewport.wrapWidth, core.settings.tabSize, rowMetrics())
     val entry = Entry(layout, spans, -1)
@@ -1166,7 +1268,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   private fun placeHandles(m: RowMetrics) {
     val sel = core.selection
-    handles.selectionVisible = !sel.isEmpty
+    handles.selectionVisible = !sel.isEmpty && !choseStop
     if (sel.isEmpty) {
       handles.hideStart()
       handles.hideEnd()
@@ -1215,7 +1317,9 @@ class CodeEditorView(context: Context) : View(context) {
   /** A call of the keyboard app. [typed]: it puts in what the user types. */
   internal fun <T> keyboardWork(typed: Boolean, block: () -> T): T {
     if (typed) completions.fromKeyboardApp()
-    return inputWork(typed, block)
+    val result = inputWork(typed, block)
+    if (ime.lost) restartInput()
+    return result
   }
 
   internal fun dispatchKeyFromKeyboard(event: KeyEvent): Boolean {
@@ -1287,6 +1391,7 @@ class CodeEditorView(context: Context) : View(context) {
         recorder?.logSelection(core.selection)
       }
       if (isFocused) bridge.updateSelection(core.selection, ime.composing)
+      ime.told()
     }
     if (cursorUpdateOnce || (anchorDirty && bridge.monitorsCursor)) {
       cursorUpdateOnce = false
@@ -1383,6 +1488,12 @@ class CodeEditorView(context: Context) : View(context) {
     }
   }
 
+  private inner class SnippetSource : SnippetController.Source {
+    override val state: SnippetState get() = core.snippets.state
+
+    override val stops: List<SnippetStop> get() = core.snippets.stops
+  }
+
   private inner class OverlayHost : SuggestionOverlay.Host {
     override val config: CompletionConfig get() = completionConfig
 
@@ -1395,6 +1506,8 @@ class CodeEditorView(context: Context) : View(context) {
     override val keyboard: Keyboard get() = this@CodeEditorView.keyboard
 
     override val keyboardOffset: Int get() = this@CodeEditorView.keyboardOffset
+
+    override val snippet: SnippetState get() = this@CodeEditorView.snippet.current
 
     override fun settle(): Boolean {
       completions.flush()
@@ -1440,12 +1553,26 @@ class CodeEditorView(context: Context) : View(context) {
 
     override fun accept(id: Int): Boolean = acceptItem { first -> completions.acceptId(id, first) }
 
+    override fun nextStop(): Boolean = moveStop(forward = true)
+
+    override fun roomChanged() = updateStripRoom()
+
     override fun tapTaken(x: Float, y: Float) {
-      val at = floatArrayOf(x, y)
-      val back = Matrix()
-      if (toRoot().invert(back)) back.mapPoints(at)
+      val at = fromRoot(x, y)
       gestures.tapTaken(at[0], at[1], SystemClock.uptimeMillis())
     }
+
+    override fun tapRepeats(x: Float, y: Float): Boolean {
+      val at = fromRoot(x, y)
+      return gestures.tapRepeats(at[0], at[1], SystemClock.uptimeMillis())
+    }
+  }
+
+  private fun fromRoot(x: Float, y: Float): FloatArray {
+    val at = floatArrayOf(x, y)
+    val back = Matrix()
+    if (toRoot().invert(back)) back.mapPoints(at)
+    return at
   }
 
   // From the editor to the root of its window, through the scroll and the transform of everything between them.
@@ -1506,21 +1633,22 @@ class CodeEditorView(context: Context) : View(context) {
       menu.hide()
       focusKeepingPage()
       showKeyboard()
-      core.setSelection(offset, offset)
+      fromOutside { at -> core.setSelection(at(offset), at(offset)) }
       showInsertionHandle()
     }
 
     override fun selectWord(offset: Int) {
       focusKeepingPage()
       showKeyboard()
-      core.selectWordAt(offset)
+      fromOutside { at -> core.selectWordAt(at(offset)) }
       wordAnchor = core.selection.range
     }
 
     // The word under the long press stays selected and the far end follows the finger by words.
-    override fun extendWords(offset: Int) {
-      val word = core.wordRangeAt(offset)
-      if (offset >= wordAnchor.start) {
+    override fun extendWords(offset: Int) = fromOutside { at ->
+      val to = at(offset)
+      val word = core.wordRangeAt(to)
+      if (to >= wordAnchor.start) {
         core.setSelection(wordAnchor.start, maxOf(word.end, wordAnchor.end))
       } else {
         core.setSelection(wordAnchor.end, word.start)
@@ -1531,12 +1659,11 @@ class CodeEditorView(context: Context) : View(context) {
       menu.hide()
       val textY = y - grabDy - rowMetrics().rowHeight / 2f
       val offset = this@CodeEditorView.offsetAt(x, textY)
-      if (handle == GestureMachine.Handle.Insertion) {
-        core.setSelection(offset, offset)
-        showInsertionHandle()
-      } else {
-        core.setSelection(dragFixed, offset)
+      fromOutside { at ->
+        val to = at(offset)
+        core.setSelection(if (handle == GestureMachine.Handle.Insertion) to else dragFixed, to)
       }
+      if (handle == GestureMachine.Handle.Insertion) showInsertionHandle()
       showMagnifier(x, textY)
     }
 
@@ -1607,6 +1734,11 @@ class CodeEditorView(context: Context) : View(context) {
     touchY = event.y
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        pressed = true
+        if (choseStop) {
+          choseStop = false
+          invalidate()
+        }
         if (suggestionOverlay != null) roomHold.down()
         completions.pointerDown(event.isFromSource(InputDevice.SOURCE_MOUSE))
         velocity?.recycle()
@@ -1630,17 +1762,25 @@ class CodeEditorView(context: Context) : View(context) {
         }
         velocity = null
         gestures.up(event.x, event.y, event.eventTime, vx, vy)
+        pressOver()
         roomHold.up(finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && !event.isFromSource(InputDevice.SOURCE_MOUSE))
       }
       MotionEvent.ACTION_CANCEL -> {
         velocity?.recycle()
         velocity = null
         gestures.cancel()
+        pressOver()
         roomHold.up(finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && !event.isFromSource(InputDevice.SOURCE_MOUSE))
       }
       else -> return super.onTouchEvent(event)
     }
     return true
+  }
+
+  // A focus that was lost during the press and did not come back ends the snippet.
+  private fun pressOver() {
+    pressed = false
+    if (!isFocused) endSnippet()
   }
 
   override fun computeScroll() {
@@ -1673,21 +1813,39 @@ class CodeEditorView(context: Context) : View(context) {
       } else if (handlesKey(keyCode, event)) {
         completions.keyDown(keyCode, fromScreen(event))
       }
-      if ((keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BACK) && takesCloseKey(event)) return true
+    }
+    val closes = keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BACK
+    if (event.action == KeyEvent.ACTION_UP) {
+      if (keyUp(keyCode) && closes) return true
+    } else if (closes && takesCloseKey(event)) {
+      return true
     }
     return super.onKeyPreIme(keyCode, event)
   }
 
   // Taken before the views get it, since the dialog of a React Native Modal closes when Escape or Back comes up.
   private fun takesCloseKey(event: KeyEvent): Boolean {
-    if (event.action == KeyEvent.ACTION_UP) return closeKeyTaken.also { closeKeyTaken = false }
-    if (event.repeatCount > 0) return closeKeyTaken
-    closeKeyTaken = if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+    if (event.repeatCount > 0) return event.keyCode == takenKey
+    val taken = if (event.keyCode == KeyEvent.KEYCODE_BACK) {
       suggestionOverlay?.takesBack == true && completions.key(CompletionKey.Escape) == CompletionKeyResult.Handled
     } else {
-      listKey(event.keyCode, event)
+      // A keyboard that converts letters may drop them with Escape.
+      listKey(event.keyCode, event) || stopKey(event.keyCode, event, composing = snippet.active && completionHost.suspended())
     }
-    return closeKeyTaken
+    took(event.keyCode, taken)
+    return taken
+  }
+
+  // Another key that goes down meanwhile does not end the one that is held.
+  private fun took(keyCode: Int, taken: Boolean) {
+    if (taken) takenKey = keyCode else if (keyCode == takenKey) takenKey = KeyEvent.KEYCODE_UNKNOWN
+  }
+
+  // True when the list or a snippet had taken it.
+  private fun keyUp(keyCode: Int): Boolean {
+    if (keyCode != takenKey) return false
+    takenKey = KeyEvent.KEYCODE_UNKNOWN
+    return true
   }
 
   private fun fromScreen(event: KeyEvent): Boolean = keyFromKeyboard || KeyCommands.fromScreen(event.deviceId, event.flags)
@@ -1707,11 +1865,30 @@ class CodeEditorView(context: Context) : View(context) {
     }
   }
 
+  // A key of the snippet, once an open list passed on it. False when it does what it does without one.
+  private fun stopKey(keyCode: Int, event: KeyEvent, composing: Boolean = false): Boolean {
+    if (!snippet.active) return false
+    val key = KeyCommands.snippetKey(keyCode, event.metaState, composing) ?: return false
+    roomHold.typed()
+    if (key != SnippetKey.End) return moveStop(forward = key == SnippetKey.Next)
+    endSnippet()
+    return true
+  }
+
+  // One that is held did its one thing, but for those that go through the list.
+  private fun takesKey(keyCode: Int, event: KeyEvent): Boolean {
+    val held = event.repeatCount > 0 && keyCode == takenKey
+    val once = held && !KeyCommands.goesThroughList(keyCode)
+    val taken = once || listKey(keyCode, event) || held || stopKey(keyCode, event)
+    took(keyCode, taken)
+    return taken
+  }
+
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     if (!handlesKey(keyCode, event)) return super.onKeyDown(keyCode, event)
     if (completions.enabled) {
       completions.onScreen = fromScreen(event)
-      if (listKey(keyCode, event)) return true
+      if (takesKey(keyCode, event)) return true
       if (KeyCommands.asksForCompletions(keyCode, event.metaState)) {
         showCompletions()
         return true
@@ -1732,7 +1909,11 @@ class CodeEditorView(context: Context) : View(context) {
   }
 
   // An unconsumed key up reaches the activity, where the RN debug client reloads JS on a double R.
-  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = handlesKey(keyCode, event) || super.onKeyUp(keyCode, event)
+  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+    // One that the keyboard app sends comes only here.
+    keyUp(keyCode)
+    return handlesKey(keyCode, event) || super.onKeyUp(keyCode, event)
+  }
 
   private fun handlesKey(keyCode: Int, event: KeyEvent): Boolean {
     if (KeyCommands.map(keyCode, event.metaState) != null) return true
@@ -1760,7 +1941,7 @@ class CodeEditorView(context: Context) : View(context) {
 
   fun perform(command: KeyCommand) {
     if (command.edits && isReadOnly) return
-    if (command.edits) ime.finishComposingText()
+    if (command.edits) ime.finishComposingText() else if (snippet.active) ime.endStep()
     when (command) {
       is KeyCommand.Vertical -> moveVertically(command)
       KeyCommand.Copy -> copy()
@@ -1809,6 +1990,9 @@ class CodeEditorView(context: Context) : View(context) {
     } else {
       ime.reset()
       completions.blur()
+      // A long press can lose the focus for a moment.
+      if (!pressed) endSnippet()
+      if (completions.enabled && !isShown) mainHandler.post(leaveList)
       removeCallbacks(blink)
       invalidate()
     }
@@ -1852,6 +2036,8 @@ class CodeEditorView(context: Context) : View(context) {
     dismissMagnifier()
     menu.hide()
     ime.reset()
+    pressed = false
+    endSnippet()
     // No frame follows to report that the list is gone. An unmount drops the view before this runs.
     if (completions.enabled) mainHandler.post(leaveList)
     scroller.abort()
@@ -1873,11 +2059,14 @@ class CodeEditorView(context: Context) : View(context) {
    * still calls its connection until then.
    */
   fun close() {
+    // The app's text gets the copies that wait for the end of a composed word.
+    if (!coreReleased) ime.reset()
     dropped = true
     mainHandler.removeCallbacks(leaveList)
     suggestionOverlay?.stop()
     suggestionOverlay = null
     completions.close()
+    snippet.reset()
     if (!isAttachedToWindow) release()
   }
 
@@ -1978,6 +2167,7 @@ class CodeEditorView(context: Context) : View(context) {
     if ((scrolled || listScrolled) && completions.open && !caretInView()) completions.hide()
     listScrolled = false
     completions.report()
+    snippet.report()
     if (!drawn) {
       drawn = true
       onFirstDraw?.let { post(it) }
@@ -2008,7 +2198,7 @@ class CodeEditorView(context: Context) : View(context) {
    */
   private fun prepare(frame: EditorFrame, m: RowMetrics): Boolean {
     // The core paints from the snapshot only when it is at the frame's revision. Otherwise its runs are the lines
-    // with no layout, and those take the spans keepSpans kept.
+    // with no layout, and those take the spans an edit kept for them.
     val consistent = highlighter != null && snapshot?.revision == frame.revision
     val revision = if (consistent) frame.revision else -1
     val runs = frame.runs
@@ -2037,7 +2227,7 @@ class CodeEditorView(context: Context) : View(context) {
           continue
         }
       } else {
-        fresh = keptSpans(line, frame.revision)
+        fresh = kept[line]
       }
       val layout = LineLayout(frame.text(line) ?: "", fresh, paint, theme, viewport.wrapWidth, core.settings.tabSize, m)
       cache.put(line, Entry(layout, fresh, if (consistent) revision else -1))
@@ -2049,45 +2239,20 @@ class CodeEditorView(context: Context) : View(context) {
     }
     if (revision >= 0) {
       appliedRevision = revision
-      pendingSpans = null
-      pendingTail = null
+      kept.clear()
     }
     return viewport.measure(measuredLines, count, frame.first, frame.last)
   }
 
-  /** The spans [keepSpans] kept for a line of [revision], the current one, or null. */
-  private fun keptSpans(line: Int, revision: Int): IntArray? = when {
-    pendingRevision != revision -> null
-    line == pendingLine -> pendingSpans
-    line == pendingLine + 1 -> pendingTail
-    else -> null
-  }
-
-  /** The edited line's previous spans moved along a change that stays inside it, or split by a typed newline. */
-  private fun keepSpans(first: Int, oldCount: Int, newCount: Int, change: Change) {
-    pendingSpans = null
-    pendingTail = null
-    if (oldCount != 1) return
-    val spans = cache[first]?.spans ?: return
-    val doc = core.document
-    val column = change.start - doc.lineStart(first)
-    pendingSpans = when {
-      newCount == 1 -> shiftSpans(spans, column, change.removed.length, change.inserted.length)
-      newCount == 2 && change.removed.isEmpty() && change.inserted.startsWith("\n") -> {
-        val added = change.inserted.length - 1
-        pendingTail = shiftSpans(spans, 0, column, added)
-        shiftSpans(spans, column, doc.lineLength(first + 1) - added, 0)
-      }
-      else -> return
-    }
-    pendingLine = first
-    pendingRevision = doc.revision
-  }
-
-  /** Fills under the text in this order: search matches, bracket pair, selection. */
+  /** Fills under the text in this order: the boxes of a snippet, search matches, bracket pair, selection. */
   private fun drawFills(canvas: Canvas, frame: EditorFrame, firstLine: Int, lastLine: Int) {
     canvas.save()
     canvas.clipRect(viewport.textAreaLeft, 0, width, height)
+    if (snippet.active) {
+      val window = Range(docLineStart(firstLine), docLineStart(lastLine + 1) - 1)
+      val rowEnd = if (viewport.wrap) viewport.viewX(viewport.wrapWidth.toFloat()) else Float.MAX_VALUE
+      snippetPainter.draw(canvas, snippet.stops, rowGeometry, rowMetrics(), firstLine, window, rowEnd, theme.foreground)
+    }
     search?.takeIf { it.active }?.let {
       val window = Range(docLineStart(firstLine), docLineStart(lastLine + 1) - 1)
       val active = core.selection.range.takeIf { r -> !r.isEmpty }

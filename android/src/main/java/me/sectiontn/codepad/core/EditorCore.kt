@@ -32,12 +32,21 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
   var onChange: ((Change, ChangeOrigin) -> Unit)? = null
   var onSelectionChange: ((Selection) -> Unit)? = null
 
+  /** Once after each call that changed the text, when the copies of a linked stop are in it too. */
+  var onTextChange: (() -> Unit)? = null
+  private var textChanged = false
+
   // The first change the edit in progress reported, so it can return it. A nested edit from a listener gets its own.
   private var changeSlot: Array<Change?>? = null
+
+  // Where the block of changesOf that runs now has its changes noted.
+  private var noted: ArrayList<Change>? = null
 
   init {
     host.onChange = { change, origin ->
       changeSlot?.let { if (it[0] == null) it[0] = change }
+      noted?.add(change)
+      textChanged = true
       onChange?.invoke(change, origin)
     }
     host.onSelection = { onSelectionChange?.invoke(it) }
@@ -86,14 +95,32 @@ class EditorCore(initialText: String = "", clock: (() -> Long)? = null) : AutoCl
   private inline fun <T> mutate(slot: Array<Change?> = arrayOfNulls(1), block: (Long) -> T): T {
     val outer = changeSlot
     changeSlot = slot
-    try {
-      val result = block(handle())
-      host.rethrow()
-      return result
+    val result = try {
+      block(handle()).also { host.rethrow() }
     } finally {
       changeSlot = outer
     }
+    if (outer == null && textChanged) {
+      textChanged = false
+      onTextChange?.invoke()
+    }
+    return result
   }
+
+  /** Runs [block] and returns every change made meanwhile, for the offsets that were worked out before it. */
+  internal inline fun changesOf(block: () -> Unit): List<Change> {
+    val own = ArrayList<Change>()
+    val outer = note(own)
+    try {
+      block()
+    } finally {
+      note(outer)
+      outer?.addAll(own)
+    }
+    return own
+  }
+
+  internal fun note(list: ArrayList<Change>?): ArrayList<Change>? = noted.also { noted = list }
 
   fun replace(start: Int, end: Int, text: String, origin: ChangeOrigin = ChangeOrigin.Api): Change =
     applyChange(start, end, text, origin, typing = false, caretAfter = false)

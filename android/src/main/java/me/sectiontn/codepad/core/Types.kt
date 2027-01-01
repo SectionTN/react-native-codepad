@@ -25,7 +25,17 @@ data class Change(val start: Int, val removed: String, val inserted: String, val
   val end: Int get() = start + removed.length
   val newEnd: Int get() = start + inserted.length
   val delta: Int get() = inserted.length - removed.length
+
+  /** Where an offset of the text before it is now. One in the text that went away stays inside the new one. */
+  fun moved(offset: Int): Int = when {
+    offset >= end -> offset + delta
+    offset > start -> minOf(offset, newEnd)
+    else -> offset
+  }
 }
+
+/** Where an offset is after all of them, in the order they were made. */
+fun List<Change>.moved(offset: Int): Int = fold(offset) { at, change -> change.moved(at) }
 
 data class EditorSettings(
   val tabSize: Int = 4,

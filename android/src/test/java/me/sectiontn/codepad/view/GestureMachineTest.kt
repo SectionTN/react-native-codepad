@@ -87,6 +87,16 @@ class GestureMachineTest {
   }
 
   @Test
+  fun aPressKnowsWhetherItIsTheSecondHalfOfATakenTap() {
+    val m = machine(FakeHost())
+    assertFalse("nothing was taken", m.tapRepeats(100f, 10f, 1000))
+    m.tapTaken(100f, 10f, 1000)
+    assertTrue(m.tapRepeats(139f, 10f, 1300))
+    assertFalse("too late", m.tapRepeats(100f, 10f, 1301))
+    assertFalse("too far", m.tapRepeats(141f, 10f, 1100))
+  }
+
+  @Test
   fun secondTapInsideTheWindowSelectsTheWord() {
     val h = FakeHost()
     val m = machine(h)

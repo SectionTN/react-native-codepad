@@ -30,6 +30,8 @@ class KeyboardInsetTest {
     assertFalse("exactly 120 above the bar", docked(48 + 240))
     assertTrue("a pixel more", docked(48 + 241))
     assertFalse("the window moves by itself", docked(700, pans = true))
+    assertTrue("its keys are there", KeyboardInset.hasKeys(Keyboard(rest = 700, shown = true, pans = true), bar = 48, density = 2f))
+    assertFalse(KeyboardInset.hasKeys(Keyboard(shown = true), bar = 48, density = 2f))
   }
 
   // The text over a strip would jump by 42 in one frame of the keyboard.

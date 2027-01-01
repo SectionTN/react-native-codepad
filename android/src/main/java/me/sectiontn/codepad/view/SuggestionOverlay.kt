@@ -17,12 +17,13 @@ import me.sectiontn.codepad.core.CompletionKey
 import me.sectiontn.codepad.core.CompletionRow
 import me.sectiontn.codepad.core.CompletionSide
 import me.sectiontn.codepad.core.CompletionSpace
+import me.sectiontn.codepad.core.SnippetState
 import me.sectiontn.codepad.view.SuggestionController.Phase
 import kotlin.math.roundToInt
 
-/** The suggestions the editor draws itself, in the root of its window: over everything, and never with the focus. */
+/** The suggestions and the bar of a snippet, in the root of the editor's window: over everything, and never with the focus. */
 internal class SuggestionOverlay(private val editor: View, private val list: CompletionController, private val host: Host) :
-  SuggestionController.Screen, SuggestionPanel.Host {
+  SuggestionController.Screen, SuggestionPanel.Host, SnippetBar.Host {
   interface Host {
     val config: CompletionConfig
 
@@ -37,6 +38,8 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     /** The height in px of the app's bar on the keyboard. */
     val keyboardOffset: Int
 
+    val snippet: SnippetState
+
     /** Scrolls and lays out what the next draw would, so the word is where it will be drawn. False in the middle of a batch. */
     fun settle(): Boolean
 
@@ -47,8 +50,17 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
     fun accept(id: Int): Boolean
 
-    /** A tap at this place of the window's root took an item. */
+    /** Selects the next stop of the snippet. False without one. */
+    fun nextStop(): Boolean
+
+    /** What [room] says is another, since a snippet began or ended. */
+    fun roomChanged()
+
+    /** A tap at this place of the window's root took an item, or ended a snippet. */
     fun tapTaken(x: Float, y: Float)
+
+    /** Whether one there now is the second half of that one. */
+    fun tapRepeats(x: Float, y: Float): Boolean
   }
 
   private val controller = SuggestionController(list, this)
@@ -60,6 +72,10 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   // The panel in the root, which shows while the phase is not gone.
   private var panel: SuggestionPanel? = null
+
+  // The chip on the keyboard while a snippet goes on, under any list. Made when it first shows.
+  private var bar: SnippetBar? = null
+  private var inSnippet = false
   private var ink: SuggestionInk? = null
   private var lookNow: SuggestionLook? = null
 
@@ -70,7 +86,8 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
   private val word = RectF()
   private val spot = IntArray(2)
 
-  // What the keyboard took when the strip began to leave with it, 0 when it does not, and what to do at the end.
+  // What leaves with the keyboard, what that took when it began to, and what to do at the end.
+  private var rides: StripSlider? = null
   private var ridesFrom = 0
   private var rideEnds: (() -> Unit)? = null
   private val endRide = Runnable { rideOver() }
@@ -78,15 +95,29 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
   // Before the draw, so the list is in the frame of its letter and moves with the text.
   private var watched: ViewTreeObserver? = null
   private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+    // Before the caret is brought into view, so the text moves once.
+    if (inSnippet != host.snippet.active) {
+      inSnippet = !inSnippet
+      host.roomChanged()
+    }
+    val stood = stripShows
     if (host.settle()) controller.draw()
-    if (panel === strip) placeStrip()
+    drawBar(stood)
+    placeStrip()
     back.listen(takesBack)
-    if (!list.open && controller.phase == Phase.Gone) unwatch()
+    if (!busy) unwatch()
     true
   }
 
-  /** The panel in the window's root, for the instrumented tests. */
+  private val stripShows: Boolean get() = panel != null && panel === strip && controller.phase != Phase.Gone
+
+  private val busy: Boolean get() = list.open || controller.phase != Phase.Gone || host.snippet.active || bar?.shows == true
+
+  /** The list in the window's root, for the instrumented tests. */
   val view: View? get() = panel
+
+  /** The bar of a snippet there, for the same. */
+  val snippetBar: View? get() = bar
 
   /** Back closes the open list. With a keyboard up the system takes it for the keyboard, and the list goes with that. */
   val takesBack: Boolean get() = open && !host.keyboard.shown
@@ -98,14 +129,15 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   fun fontChanged() = controller.fontChanged()
 
-  /** The room in px that a strip which any letter can bring takes over the keyboard, or over the navigation bar. */
+  /**
+   * The room in px that a strip which any letter can bring takes over the keyboard, or over the navigation bar. With a
+   * popup only the bar of a snippet needs it.
+   */
   fun room(): Int {
+    val display = host.config.display
+    if (display == CompletionDisplay.App || (display == CompletionDisplay.Popup && !host.snippet.active)) return 0
     val height = styleNow().stripHeight
-    return when (host.config.display) {
-      CompletionDisplay.Strip -> height
-      CompletionDisplay.Auto -> KeyboardInset.roomOnKeyboard(host.keyboard, editor.windowBars().bottom, height, density)
-      CompletionDisplay.Popup, CompletionDisplay.App -> 0
-    }
+    return if (display == CompletionDisplay.Strip) height else KeyboardInset.roomOnKeyboard(host.keyboard, editor.windowBars().bottom, height, density)
   }
 
   /** In the frame in which the keyboard moved. */
@@ -113,15 +145,12 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     val bar = editor.windowBars().bottom
     fun up(keyboard: Keyboard) = keyboard.shown || keyboard.rest > bar
     if (list.open && up(before) && !up(host.keyboard)) list.hide()
-    if (panel !== strip || controller.phase == Phase.Gone) {
-      // A popup may have to make room for it.
-      wake()
-      return
-    }
     placeStrip()
-    if (ridesFrom == 0) return
+    // A popup may have to make room for it, and the bar of a snippet comes and goes with it.
+    if (!stripShows) wake()
+    val slider = rides ?: return
     val share = SuggestionLayout.shareLeft(host.keyboard, bar, ridesFrom)
-    if (share > 0f && host.keyboard.rest <= bar) strip?.sink(share) else rideOver()
+    if (share > 0f && host.keyboard.rest <= bar) slider.sink(share) else rideOver()
   }
 
   /** The editor leaves its window, or draws no list any more. */
@@ -129,16 +158,21 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     controller.stop()
     unwatch()
     back.listen(false)
-    val gone = panel ?: return
+    dropRide()
+    bar?.vanish()
+    inSnippet = false
+    val gone = listOfNotNull(panel, bar)
+    if (gone.isEmpty()) return
     panel = null
     popup = null
     strip = null
-    // The root may be walking its children right now, so it lets go of this one after that.
-    handler.post { (gone.parent as? ViewGroup)?.removeView(gone) }
+    bar = null
+    // The root may be walking its children right now, so it lets go of these after that.
+    handler.post { for (one in gone) (one.parent as? ViewGroup)?.removeView(one) }
   }
 
   override fun wake() {
-    if ((!list.open && controller.phase == Phase.Gone) || !editor.isAttachedToWindow) return
+    if (!busy || !editor.isAttachedToWindow) return
     if (watched == null) watched = editor.viewTreeObserver.also { it.addOnPreDrawListener(beforeDraw) }
     editor.invalidate()
   }
@@ -165,6 +199,47 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     }
 
   private fun docked() = KeyboardInset.docked(host.keyboard, editor.windowBars().bottom, density)
+
+  // What the chip of a snippet says, null without one.
+  private fun chip(stripOpen: Boolean): SnippetChip? {
+    if (!host.snippet.active) return null
+    val display = host.config.display
+    // An app that asked for a strip has it on a keyboard that pans the window too.
+    val stands = if (display == CompletionDisplay.Strip) KeyboardInset.hasKeys(host.keyboard, editor.windowBars().bottom, density) else docked()
+    return snippetChip(host.snippet, display, stands, stripOpen)
+  }
+
+  override val chipWaits: Boolean get() = look != null && chip(stripOpen = false) != null
+
+  // stood: the chips of a list were on the screen until now, so the bar takes their place without a motion.
+  private fun drawBar(stood: Boolean) {
+    val stripOpen = stripShows && controller.phase == Phase.Open
+    val says = chip(stripOpen)
+    val look = look
+    val root = editor.rootView as? ViewGroup
+    when {
+      says != null && look != null && root != null -> showBar(root, if (says == SnippetChip.Done) look.labels.done else look.labels.next, look, !stood)
+      stripOpen -> bar?.vanish()
+      else -> bar?.let { if (it.shows && !it.leaves && rides !== it.slider) leave(it, it.slider) { it.vanish() } }
+    }
+  }
+
+  private fun showBar(root: ViewGroup, text: String, look: SuggestionLook, enters: Boolean) {
+    val bar = bar ?: SnippetBar(editor.context, this).also { bar = it }
+    val comes = !bar.shows || bar.leaves || rides === bar.slider
+    if (rides === bar.slider) dropRide()
+    val bars = edges(root)
+    bar.placing {
+      if (bar.parent !== root) {
+        (bar.parent as? ViewGroup)?.removeView(bar)
+        // Under the list, since a popup can reach down to it.
+        root.addView(bar, panel?.let { root.indexOfChild(it) } ?: -1, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
+      }
+      bar.visibility = View.VISIBLE
+      bar.show(text, look.colors, styleNow(), widthIn(root), bars.left - root.paddingLeft, bars.right - root.paddingRight)
+      if (comes) if (enters) bar.enter() else bar.stand()
+    }
+  }
 
   override fun wordInView(): Boolean = host.wordInView()
 
@@ -231,13 +306,13 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     val look = look ?: return false
     val strip = strip ?: SuggestionStrip(editor.context, this).also { strip = it }
     val bars = edges(root)
-    val enters = frame.enters || panel !== strip
+    val enters = (frame.enters || panel !== strip) && bar?.shows != true
     dropRide()
     strip.placing {
       attach(root, strip)
       if (frame.opens) strip.open(ink)
       strip.show(frame, look, nameOf(frame, look), widthIn(root), bars.left - root.paddingLeft, bars.right - root.paddingRight)
-      if (enters) strip.enter()
+      if (enters) strip.enter() else if (frame.enters) strip.stand()
     }
     placeStrip()
     return true
@@ -247,11 +322,15 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   // On the keyboard and the app's bar, or over the navigation bar. A move of the keyboard lays nothing out.
   private fun placeStrip() {
-    val strip = strip ?: return
-    val root = strip.parent as? ViewGroup ?: return
-    if (strip.visibility != View.VISIBLE) return
-    strip.placing { strip.size(widthIn(root)) }
-    strip.placeAt(root.paddingLeft, area(root, host.keyboardOffset).bottom - strip.height)
+    strip?.let { place(it) }
+    bar?.let { place(it) }
+  }
+
+  private fun <T> place(panel: T) where T : OverlayPanel, T : OnKeyboard {
+    val root = panel.parent as? ViewGroup ?: return
+    if (!panel.shows) return
+    panel.placing { panel.size(widthIn(root)) }
+    panel.placeAt(root.paddingLeft, area(root, host.keyboardOffset).bottom - panel.height)
   }
 
   private fun area(root: View, offset: Int): SuggestionArea {
@@ -265,7 +344,7 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   private fun widthIn(root: View): Int = root.width - root.paddingLeft - root.paddingRight
 
-  // One panel at a time is in the root, in front of everything there.
+  // One list at a time is in the root, in front of everything there.
   private fun attach(root: ViewGroup, next: SuggestionPanel) {
     val last = panel
     if (last !== next) {
@@ -286,8 +365,14 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   override fun close(done: () -> Unit) {
     val panel = panel ?: return done()
+    leave(panel, (panel as? OnKeyboard)?.slider, done)
+  }
+
+  // What stands on a keyboard that goes down goes with it.
+  private fun leave(panel: OverlayPanel, slider: StripSlider?, done: () -> Unit) {
     val bar = editor.windowBars().bottom
-    if (panel === strip && host.keyboard.rest <= bar && host.keyboard.now > bar) {
+    if (slider != null && host.keyboard.rest <= bar && host.keyboard.now > bar) {
+      rides = slider
       ridesFrom = host.keyboard.now
       rideEnds = done
       handler.postDelayed(endRide, LONGEST_RIDE_MS)
@@ -304,12 +389,12 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
 
   private fun dropRide() {
     handler.removeCallbacks(endRide)
-    ridesFrom = 0
+    rides = null
     rideEnds = null
   }
 
   override fun vanish() {
-    dropRide()
+    if (rides === strip?.slider) dropRide()
     panel?.vanish()
   }
 
@@ -334,6 +419,12 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
   override fun pointerDown(mouse: Boolean) = list.pointerDown(mouse)
 
   override fun tapTaken(x: Float, y: Float) = host.tapTaken(x, y)
+
+  override fun tapRepeats(x: Float, y: Float): Boolean = host.tapRepeats(x, y)
+
+  override fun next(): Boolean = host.nextStop()
+
+  override val goesOn: Boolean get() = host.snippet.active
 
   private fun dp(px: Number): Double = px.toDouble() / density
 

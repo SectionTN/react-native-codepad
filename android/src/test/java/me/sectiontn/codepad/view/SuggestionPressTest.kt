@@ -25,7 +25,7 @@ class SuggestionPressTest {
     }
   })
 
-  private fun finger(pointer: Int = 0, id: Int = 7) = press.down(pointer, id, 50f, 50f, mouse = false)
+  private fun finger(pointer: Int = 0, id: Int = 7) = press.down(pointer, id, 50f, 50f, atOnce = false)
 
   private fun taken() = log.filter { it.startsWith("take") }
 
@@ -44,7 +44,7 @@ class SuggestionPressTest {
     task!!.run()
     assertEquals(listOf("in 60", "show 7"), log)
     log.clear()
-    press.down(0, 9, 0f, 0f, mouse = true)
+    press.down(0, 9, 0f, 0f, atOnce = true)
     assertEquals(listOf("show -1", "show 9"), log)
   }
 

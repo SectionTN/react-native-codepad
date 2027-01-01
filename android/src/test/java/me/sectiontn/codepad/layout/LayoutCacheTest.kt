@@ -37,6 +37,16 @@ class LayoutCacheTest {
     assertEquals(3, c.size)
   }
 
+  @Test
+  fun anEditThatMovesNoLineDropsOnlyItsOwn() {
+    val c = LayoutCache<String>(10)
+    for (i in 0 until 6) c.put(i, "l$i")
+    c.shift(2, 2, 2)
+    assertEquals(listOf("l0", "l1", null, null, "l4", "l5"), List(6) { c[it] })
+    c.shift(0, 1000, 1000)
+    assertEquals("more lines than it holds", 0, c.size)
+  }
+
   // The draw lists the cache for the frame call before it lays anything out. A listing that refreshed the order
   // would evict the lines just drawn instead of the stale ones.
   @Test

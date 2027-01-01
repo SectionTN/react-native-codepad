@@ -25,6 +25,9 @@ sealed class KeyCommand(val edits: Boolean) {
   object Escape : KeyCommand(false)
 }
 
+/** What a key does to the stops of a snippet. */
+enum class SnippetKey { Next, Previous, End }
+
 object KeyCommands {
   private const val MODIFIERS = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON
 
@@ -39,6 +42,24 @@ object KeyCommands {
       KeyEvent.KEYCODE_TAB -> CompletionKey.Tab
       KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> CompletionKey.Enter
       KeyEvent.KEYCODE_ESCAPE -> CompletionKey.Escape
+      else -> null
+    }
+  }
+
+  /** Whether a key that is held goes on through an open list. */
+  fun goesThroughList(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> true
+    else -> false
+  }
+
+  /** The key as a snippet takes it once an open list passed on it, or null. [composing]: the keyboard app has to get it first. */
+  fun snippetKey(keyCode: Int, metaState: Int, composing: Boolean = false): SnippetKey? {
+    if (composing) return null
+    val shift = metaState and MODIFIERS == KeyEvent.META_SHIFT_ON
+    if (!shift && metaState and MODIFIERS != 0) return null
+    return when (keyCode) {
+      KeyEvent.KEYCODE_TAB -> if (shift) SnippetKey.Previous else SnippetKey.Next
+      KeyEvent.KEYCODE_ESCAPE -> if (shift) null else SnippetKey.End
       else -> null
     }
   }
