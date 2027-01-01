@@ -45,6 +45,8 @@ Read read(std::u16string_view source, std::u16string_view indent, std::u16string
 // Who made an edit.
 enum class EditBy : uint8_t {
   kKeyboard,
+  // By the keyboard too. Its indent can end like the spaces it takes along, and is still new to the end.
+  kEnter,
   kApp,
   // The text of a suggestion, in place of the word at the caret.
   kAccept,

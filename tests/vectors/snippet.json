@@ -237,6 +237,14 @@
       {"op": "setSelection", "anchor": 1, "head": 1},
       {"op": "enter", "expect": {"text": "a\n a\n", "stop": [0, 2], "stops": ["0 2 c", "3 5 =", "5 5 0"]}},
       {"op": "undo", "expect": {"text": "a a"}}] },
+    { "name": "a new line that takes the space behind it along is the stop's to the end of its indent", "text": "", "ops": [
+      {"op": "language", "grammar": "javascript"},
+      {"op": "snippet", "text": "let y = ${1:x} + $1"},
+      {"op": "setSelection", "anchor": 9, "head": 9},
+      {"op": "enter", "expect": {"text": "let y = x\n    + x\n    ", "stop": [8, 14], "stops": ["8 14 c", "16 22 =", "22 22 0"]}},
+      {"op": "type", "text": "z", "expect": {"text": "let y = x\n    z+ x\n    z", "stop": [8, 15]}},
+      {"op": "undo", "expect": {"text": "let y = x\n    + x\n    "}},
+      {"op": "undo", "expect": {"text": "let y = x + x"}}] },
     { "name": "a paste goes into the copies", "text": "", "ops": [
       {"op": "snippet", "text": "${1:a} $1"},
       {"op": "insertText", "text": "xy z", "expect": {"text": "xy z xy z", "stop": [0, 4]}}] },
