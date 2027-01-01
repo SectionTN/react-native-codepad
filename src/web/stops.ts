@@ -11,15 +11,16 @@ const OUTSIDE = 1;
 type Edges = { left: number; top: number; right: number; bottom: number };
 export type StopBox = { left: number; top: number; width: number; height: number };
 
-/** The colors of a placeholder's box, null for a part it has not. */
+/** The colors of a placeholder's box, null for a part it has not. An empty one is all line, so that it can be seen. */
 export function stopColors(
-  { current, copy, last }: Pick<SnippetStop, 'current' | 'copy' | 'last'>,
+  { range, current, copy, last }: SnippetStop,
   foreground: string,
 ): { fill: string | null; line: string | null } {
   const [r, g, b, a] = parseColor(foreground) ?? [0, 0, 0, 1];
+  const empty = range.start === range.end;
   return {
-    fill: last ? null : toHex([r, g, b, a * FILL]),
-    line: current || copy || last ? toHex([r, g, b, a * LINE]) : null,
+    fill: last || empty ? null : toHex([r, g, b, a * FILL]),
+    line: current || copy || last || empty ? toHex([r, g, b, a * LINE]) : null,
   };
 }
 

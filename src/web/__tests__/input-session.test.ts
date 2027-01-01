@@ -275,28 +275,82 @@ describe('in a linked placeholder behind one with the same number', () => {
     expect(s.input(typed('cde'), ta('f(b, cde);', 8))).toEqual(ta('f(cde, cde);', 10));
   });
 
+  // Composes text over the second aa, as the browser shows it.
+  function compose(s: WebInputSession, core: EditorCore, text: string) {
+    core.setSelection(6, 8);
+    s.sync();
+    s.compositionStart(ta('f(aa, aa);', 6, 8));
+    s.beforeInput(ta('f(aa, aa);', 6, 8));
+    const shown = ta(`f(aa, ${text});`, 6 + text.length);
+    expect(s.input(composed(text), shown)).toBeNull();
+    return shown;
+  }
+
   run(
-    'a word that was composed goes into the one in front at its end, and the textarea follows',
+    'a composed word goes into the one in front once it settled, then the textarea follows',
     async () => {
       const { core, s } = await inCopy();
-      s.compositionStart(ta('f(aa, aa);', 8));
-      s.beforeInput(ta('f(aa, aa);', 8));
-      expect(s.input(composed('bc'), ta('f(aa, aabc);', 10))).toBeNull();
-      expect(core.text()).toBe('f(aa, aabc);');
-      expect(s.compositionEnd()).toEqual(ta('f(aabc, aabc);', 12));
-      expect(core.text()).toBe('f(aabc, aabc);');
-      // What a browser still sends of the composition changes nothing.
-      s.beforeInput(ta('f(aabc, aabc);', 12));
-      s.input(composed('bc'), ta('f(aabc, aabc);', 12));
-      expect([core.text(), core.selection.head]).toEqual(['f(aabc, aabc);', 12]);
+      const shown = compose(s, core, 'bc');
+      s.compositionEnd();
+      expect([core.text(), s.composing]).toEqual(['f(aa, bc);', null]);
+      expect(s.settle(shown)).toEqual(ta('f(bc, bc);', 8));
+      expect(s.settle(ta('f(bc, bc);', 8))).toBeNull();
+      core.undo();
+      expect(core.text()).toBe('f(aa, aa);');
     },
   );
 
-  run('the end of a composition that changes no other text writes nothing', async () => {
+  // A syllable changes once more when the next one takes its last letter.
+  run('what a browser sends after the end of a composition still counts, as one step', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, '하');
+    s.beforeInput(ta('f(aa, 하);', 6, 7));
+    s.input(composed('한'), ta('f(aa, 한);', 7));
+    s.compositionEnd();
+    s.beforeInput(ta('f(aa, 한);', 6, 7));
+    s.input(typed('하'), ta('f(aa, 하);', 7));
+    expect(s.settle(ta('f(aa, 하);', 7))).toEqual(ta('f(하, 하);', 6));
+    core.undo();
+    expect(core.text()).toBe('f(aa, aa);');
+  });
+
+  run('a composition that follows at once goes on in the same text and the same step', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, '하');
+    s.compositionEnd();
+    s.compositionStart(ta('f(aa, 하);', 7));
+    s.beforeInput(ta('f(aa, 하);', 7));
+    s.input(composed('나'), ta('f(aa, 하나);', 8));
+    expect(s.settle(ta('f(aa, 하나);', 8))).toBeNull();
+    s.compositionEnd();
+    expect(s.settle(ta('f(aa, 하나);', 8))).toEqual(ta('f(하나, 하나);', 8));
+    core.undo();
+    expect(core.text()).toBe('f(aa, aa);');
+  });
+
+  run('an edit of the app right after a composition comes after its copies', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, 'bcd');
+    s.compositionEnd();
+    expect(s.holds).toBe(true);
+    s.external();
+    expect([core.text(), s.holds]).toEqual(['f(bcd, bcd);', false]);
+  });
+
+  run('a blur writes the copies at once', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, 'bcd');
+    expect(s.leave()).toEqual(ta('f(bcd, bcd);', 10));
+    expect(core.text()).toBe('f(bcd, bcd);');
+    expect(s.leave()).toBeNull();
+  });
+
+  run('with no copy in front the group ends with the composition', async () => {
     const { s } = await open('ab', 2);
     s.compositionStart(ta('ab', 2));
     s.input(composed('c'), ta('abc', 3));
-    expect(s.compositionEnd()).toBeNull();
-    expect(s.compositionEnd()).toBeNull();
+    expect(s.holds).toBe(true);
+    s.compositionEnd();
+    expect(s.holds).toBe(false);
   });
 });

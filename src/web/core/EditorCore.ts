@@ -31,6 +31,9 @@ export type ChangeOrigin = 'input' | 'api' | 'undo' | 'redo';
 export type MoveUnit = 'char' | 'word' | 'lineStart' | 'lineEnd' | 'docStart' | 'docEnd';
 export type WebChange = {
   start: number;
+  // Where the start was in the text between this change and the next one.
+  line: number;
+  column: number;
   removedLength: number;
   insertedLength: number;
   revision: number;
@@ -44,6 +47,8 @@ export class SearchError extends Error {}
 // The engine's parse budget per slice, so the page's pump stays inside a frame.
 export const DEFAULT_BUDGET_MICROS = 3000;
 
+// The ints of one change in cpw_take_changes.
+const CHANGE_INTS = 9;
 const ORIGINS: ChangeOrigin[] = ['input', 'api', 'undo', 'redo'];
 const MOVES: MoveUnit[] = ['char', 'word', 'lineStart', 'lineEnd', 'docStart', 'docEnd'];
 const Command = {
@@ -525,11 +530,13 @@ export class EditorCore {
       m._cpw_take_changes(this.index, ints, needed, text, units, lenPtr);
       const raw = this.heap.readInts(ints, needed);
       const out: WebChange[] = [];
-      for (let i = 0; i < needed; i += 7) {
+      for (let i = 0; i < needed; i += CHANGE_INTS) {
         const removedLength = raw[i + 1] as number;
         const insertedLength = raw[i + 2] as number;
         out.push({
           start: raw[i] as number,
+          line: raw[i + 7] as number,
+          column: raw[i + 8] as number,
           removedLength,
           insertedLength,
           revision: raw[i + 3] as number,

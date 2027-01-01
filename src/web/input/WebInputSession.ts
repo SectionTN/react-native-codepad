@@ -15,6 +15,8 @@ export class WebInputSession {
   private win = { start: 0, value: '', line: 0 };
   private before: Range | null = null;
   private composed: Range | null = null;
+  // The core's group of a composition is open, for a moment longer than the composition when copies wait for its end.
+  private grouped = false;
   // The textarea state sync last handed out.
   private written: TextareaState | null = null;
 
@@ -30,6 +32,11 @@ export class WebInputSession {
   // The document range the keyboard is composing, drawn underlined.
   get composing(): Range | null {
     return this.composed ? { ...this.composed } : null;
+  }
+
+  // Whether the end of a composition is still to come for the core, which can move the text.
+  get holds(): boolean {
+    return this.grouped;
   }
 
   // The window around the core's selection, to write into the textarea. Null while composing.
@@ -146,21 +153,28 @@ export class WebInputSession {
   compositionStart(ta: TextareaState): void {
     const ws = this.win.start;
     this.composed = { start: ws + ta.start, end: ws + ta.end };
-    this.core.beginGroup();
+    // One that follows at once goes on in the group of the last.
+    if (!this.grouped) this.core.beginGroup();
+    this.grouped = true;
   }
 
-  // The window stays as the textarea shows it, since a browser may still send the composition's last input.
-  compositionEnd(): TextareaState | null {
-    if (!this.composed) return null;
+  // The textarea and the copies in front of the caret wait, since a browser may still send the composition's last input.
+  compositionEnd(): void {
+    this.composed = null;
+    if (!this.copyWaits()) this.finishComposition();
+  }
+
+  // After compositionend has settled: a new window when the caret left the window's middle line, or when copies went in.
+  settle(ta: TextareaState): TextareaState | null {
+    return this.composed ? null : (this.leave() ?? this.follow(ta));
+  }
+
+  // Ends the composition and its group at once. The new window when that moved the text, else null.
+  leave(): TextareaState | null {
+    if (!this.grouped) return null;
     const { revision } = this.core;
     this.apply(() => this.finishComposition());
-    // The copies of a linked placeholder in front of the caret went in, which the textarea does not show.
     return this.core.revision === revision ? null : this.sync();
-  }
-
-  // After compositionend has settled: a new window when the caret left the window's middle line.
-  settle(ta: TextareaState): TextareaState | null {
-    return this.composed ? null : this.follow(ta);
   }
 
   // The user moved the caret, ignored while composing and for the echo of what sync wrote.
@@ -180,9 +194,17 @@ export class WebInputSession {
   }
 
   finishComposition(): void {
-    if (!this.composed) return;
     this.composed = null;
+    if (!this.grouped) return;
+    this.grouped = false;
     this.core.endGroup();
+  }
+
+  // Whether a placeholder in front of the caret takes its text once the group ends.
+  private copyWaits(): boolean {
+    const { snippets, selection } = this.core;
+    if (!this.grouped || !snippets.state.active) return false;
+    return snippets.stops.some(({ copy, range }) => copy && range.start < selection.head);
   }
 
   // A new window once the head left the window's middle line or the core no longer matches the textarea.

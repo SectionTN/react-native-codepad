@@ -54,7 +54,8 @@ describe('the chip on the keyboard', () => {
 describe('the box behind a stop', () => {
   it.each(looks)('$name', ({ flags, fill, line }) => {
     const has = (flag: string) => flags.includes(flag);
-    const stop = { current: has('current'), copy: has('copy'), last: has('last') };
+    const range = { start: 4, end: has('empty') ? 4 : 5 };
+    const stop = { range, current: has('current'), copy: has('copy'), last: has('last') };
     expect(stopColors(stop, '#102030')).toEqual({
       fill: fill ? '#10203017' : null,
       line: line ? '#10203059' : null,
@@ -62,7 +63,8 @@ describe('the box behind a stop', () => {
   });
 
   it('keeps the share of a foreground that is half clear', () => {
-    const stop = { current: true, copy: false, last: false };
+    const range = { start: 0, end: 1 };
+    const stop = { range, current: true, copy: false, last: false };
     expect(stopColors(stop, 'rgba(255, 255, 255, 0.5)')).toEqual({
       fill: '#ffffff0b',
       line: '#ffffff2d',

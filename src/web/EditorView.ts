@@ -131,6 +131,8 @@ const INT32_MAX = 2147483647;
 const NO_KEYBOARD = INT32_MAX;
 // The most edits of one batch whose lines keep their colors. A replace all can bring thousands.
 const MAX_KEPT = 256;
+// More units than a line can have.
+const REST_OF_LINE = 2 ** 30;
 // How long the insertion handle shows after a tap, as Android.
 const INSERTION_HANDLE_MS = 4000;
 
@@ -199,8 +201,8 @@ type LineUnderlines = {
   descs: Map<number, string>;
 };
 
-// The previous spans of the edited lines, moved along edits that stayed inside them, kept until a parse lands.
-type Kept = { revision: number; spans: Map<number, Int32Array | null> };
+// The spans the edited lines had, moved along with each edit, kept until a parse lands.
+type Kept = { revision: number; spans: Map<number, Int32Array> };
 
 // Takes the offsets it comes with through at, since the end of a composed word can move the text before it runs.
 type Edit = (at: (offset: number) => number) => void;
@@ -283,11 +285,14 @@ export class EditorView {
   private readonly onKeyUp = (e: Event) => {
     this.completions.keyUp();
     // The dialog of react-native-web closes when Escape comes up.
-    if ((e as KeyboardEvent).key === this.takenKey) e.stopPropagation();
+    if ((e as KeyboardEvent).key !== this.takenKey) return;
+    e.stopPropagation();
     this.takenKey = null;
   };
   // An edit whose listeners still run, which can edit again.
   private applying = false;
+  // The events of that edit, with those of the edits its listeners made since, and how many of them went out.
+  private batch: { events: (() => void)[]; sent: number } = { events: [], sent: 0 };
   // The scroll at the last frame, and whether something around the editor scrolled since.
   private listScroll = { x: 0, y: 0 };
   private listMoved = false;
@@ -408,6 +413,8 @@ export class EditorView {
   private insertionTimer: ReturnType<typeof setTimeout> | undefined;
   // A handle drag: the finger's offset below the handle's top, and the selection end that stays.
   private handleDrag: { dy: number; fixed: number } | null = null;
+  // The selection is a placeholder that the editor chose, which shows no handles until a finger touches the text.
+  private choseStop = false;
   // A press on the text or the line numbers keeps the focus, so a click in a focused editor never blurs it.
   private readonly onMouseDownEvent = (e: MouseEvent) => {
     const target = e.target as Node;
@@ -644,6 +651,7 @@ export class EditorView {
     if (id === this.language) return;
     this.language = id;
     this.languageReady = false;
+    this.kept = null;
     this.missed.clear();
     this.refreshedFor.clear();
     this.core.setLanguage('');
@@ -683,7 +691,7 @@ export class EditorView {
     const outside = !this.inputting;
     let first: WebChange[] = [];
     // An edit from outside the keyboard ends a composition first, so it undoes on its own.
-    if (outside && this.session.composing) {
+    if (outside && this.session.holds) {
       this.session.external();
       // The copies of a linked placeholder in front of it, which wait for that end.
       first = this.core.takeChanges();
@@ -696,18 +704,33 @@ export class EditorView {
     }
     for (const change of changes) this.search.onChange(change);
     this.changed(changes);
+    if (changes.length && this.pointer.dragging)
+      this.pointer.follow((offset) => changes.reduce(movedBy, offset));
     const s = this.core.selection;
     // The insertion handle belongs to a caret, so a range ends it.
     if (s.anchor !== s.head) this.hideInsertion();
     const moved = s.anchor !== this.lastSelection.anchor || s.head !== this.lastSelection.head;
     if (moved) this.lastSelection = s;
+    if (moved && changes.length === 0) this.choseStop = false;
     if (moved && !this.movingVertically) this.mover.reset();
     if (outside && this.pointerSelecting) this.textareaStale = true;
     else if (outside) this.syncTextarea();
     this.invalidate();
+    const { revision } = this.core;
+    const events = changes.map((change) => () => this.o.onChange?.(change));
+    const select = () => this.o.onSelection?.(s.anchor, s.head, revision);
+    // A listener made this edit, and the batch it heard of has changes left, which come first.
+    if (this.batch.sent < this.batch.events.length) {
+      for (const event of moved ? [...events, select] : events) this.batch.events.push(event);
+      return;
+    }
+    const batch = { events, sent: 0 };
+    this.batch = batch;
     // Listeners run last, so one that throws leaves the editor and the textarea in step.
-    for (const change of changes) this.safely(() => this.o.onChange?.(change));
-    if (moved) this.safely(() => this.o.onSelection?.(s.anchor, s.head, this.core.revision));
+    while (batch.sent < events.length) this.safely(events[batch.sent++] as () => void);
+    // Or the texts of the changes would stay in memory until the next edit.
+    this.batch = { events: [], sent: 0 };
+    if (moved) this.safely(select);
   }
 
   focus(): void {
@@ -773,11 +796,14 @@ export class EditorView {
   // A selection from a mouse drag or a held touch, which skips the textarea write until the gesture ends.
   private pointerSelect(anchor: number, head: number): void {
     this.pointerSelecting = this.pointer.dragging;
+    const { holds } = this.session;
     try {
       this.apply((at) => this.core.setSelection(at(anchor), at(head)));
     } finally {
       this.pointerSelecting = false;
     }
+    // The end of a composition can have moved the text, and the next place of the pointer is read from what is drawn.
+    if (holds) this.draw();
   }
 
   private syncTextarea(): void {
@@ -788,6 +814,10 @@ export class EditorView {
   private pointerDown(kind: string): void {
     const touch = kind !== 'mouse';
     if (!touch) this.hideInsertion();
+    if (touch && this.choseStop) {
+      this.choseStop = false;
+      this.invalidate();
+    }
     if (touch === this.touchMode) return;
     this.touchMode = touch;
     this.invalidate();
@@ -921,7 +951,8 @@ export class EditorView {
 
   // Whether the ends take handles, drawn or faded: after a touch, while the editor has the focus or the finger.
   private touchHandles(): boolean {
-    return this.touchMode && (this.input.focused || this.pointer.holdsTouch);
+    const touched = this.touchMode && !this.choseStop;
+    return touched && (this.input.focused || this.pointer.holdsTouch);
   }
 
   // The handles a touch shows, each at its end's row in the text layer, read before the draw writes.
@@ -1037,8 +1068,12 @@ export class EditorView {
     // A key during a drag acts on the selection the drag made, so the textarea takes it first.
     if (this.textareaStale) this.syncTextarea();
     this.completions.keyDown(e);
-    const taken = this.completions.open && this.listKey(e);
-    if (taken || (this.snippet.active && this.stopKey(e))) {
+    if (!e.repeat && e.key === this.takenKey) this.takenKey = null;
+    // A key that is held did its one thing, but for those that go through the list.
+    const held = e.repeat && e.key === this.takenKey;
+    const once = held && !/^(Arrow|Page)/.test(e.key);
+    const taken = !once && this.completions.open && this.listKey(e);
+    if (taken || held || (this.snippet.active && this.stopKey(e))) {
       // Escape closes the list or ends the snippet, and not the dialog around the editor.
       e.stopPropagation();
       this.takenKey = e.key;
@@ -1096,6 +1131,7 @@ export class EditorView {
     this.perform(() => {
       moved = this.core.snippets.move(forward);
     });
+    if (moved) this.choseStop = true;
     if (moved && !this.focused) this.focus();
     return moved;
   }
@@ -1156,6 +1192,7 @@ export class EditorView {
       accepted = accept();
       if (accepted) this.snippet.sync(true);
     });
+    if (accepted) this.choseStop = true;
     if (accepted && !this.focused) this.focus();
     return accepted;
   }
@@ -2957,96 +2994,80 @@ export class EditorView {
 
   // Moves the cache along a batch of edits and keeps the edited lines' spans shifted until the parse catches up.
   private changed(changes: WebChange[]): void {
-    const [change] = changes;
-    if (!change) return;
-    const inLines = changes.every(
-      ({ removed, inserted }) => !`${removed}${inserted}`.includes('\n'),
-    );
-    if (inLines && changes.length <= MAX_KEPT) {
-      this.changedInLines(changes);
-      return;
-    }
-    if (changes.length > 1) {
+    if (changes.length > MAX_KEPT) {
       this.urgent = this.languageReady;
       this.kept = null;
       this.dropLines();
       return;
     }
-    const first = this.core.lineAt(change.start);
-    const oldCount = lineSpan(change.removed);
-    const newCount = lineSpan(change.inserted);
-    // Colors the edited lines show, from the cache or from an earlier edit since the last frame.
-    const inside = (line: number) => line >= first && line < first + oldCount;
-    let colored = [...(this.kept?.spans ?? [])].some(([line, spans]) => inside(line) && spans);
-    for (const [line, entry] of this.cache) {
-      if (colored) break;
-      colored = inside(line) && entry.spans !== null;
+    for (const change of changes) this.changedOnce(change);
+    if (this.kept) this.kept.revision = this.core.revision;
+  }
+
+  // A letter in a linked placeholder comes as one change for each copy, each with the lines as they were then.
+  private changedOnce(change: WebChange): void {
+    const { line, column, removed, removedLength, inserted, insertedLength } = change;
+    const last = line + lineSpan(removed) - 1;
+    const added = lineSpan(inserted) - 1;
+    const head = this.shownSpans(line);
+    const entry = this.cache.get(line);
+    // An edit inside one line moves no other line.
+    if (last === line && added === 0) {
+      if (!head && entry?.spans) this.urgent = true;
+      if (entry) entry.stale = true;
+      this.keep(line, head && shiftSpans(this.m, head, column, removedLength, insertedLength));
+      return;
     }
-    this.keepSpans(first, oldCount, newCount, change);
-    if (colored && this.kept === null) this.urgent = true;
-    const delta = newCount - oldCount;
+    const inside = (at: number) => at >= line && at <= last;
+    const colored =
+      [...this.cache].some(([at, { spans }]) => inside(at) && spans) ||
+      [...(this.kept?.spans.keys() ?? [])].some(inside);
+    const enter = last === line && removedLength === 0 && added === 1 && inserted.startsWith('\n');
+    if (colored && !(enter && head)) this.urgent = true;
+    // What stands in front of the edit and behind it, where the lines it is on begin and end now.
+    const tail = last === line ? head : this.shownSpans(last);
+    const from = last === line ? column + removedLength : afterBreak(removed);
+    const to = added === 0 ? column + insertedLength : afterBreak(inserted);
+    const before = head && shiftSpans(this.m, head, column, REST_OF_LINE, 0);
+    const behind = tail && shiftSpans(this.m, tail, 0, from, to);
+    const delta = line + added - last;
+    const kept = [...(this.kept?.spans ?? [])];
+    this.kept?.spans.clear();
+    for (const [at, spans] of kept) if (!inside(at)) this.keep(at > last ? at + delta : at, spans);
+    if (added === 0) this.keep(line, Int32Array.from([...(before ?? []), ...(behind ?? [])]));
+    else {
+      this.keep(line, before);
+      this.keep(line + added, behind);
+    }
     const moved: [number, Entry][] = [];
-    for (const [line, entry] of this.cache) {
-      if (line < first) moved.push([line, entry]);
-      else if (line >= first + oldCount) moved.push([line + delta, entry]);
-      else entry.el.remove();
+    for (const [at, one] of this.cache) {
+      if (at < line) moved.push([at, one]);
+      else if (at > last) moved.push([at + delta, one]);
+      else one.el.remove();
     }
     this.cache.clear();
     this.attached.clear();
-    for (const [line, entry] of moved) {
-      entry.el.dataset.line = String(line);
-      this.cache.set(line, entry);
-      if (entry.el.isConnected) this.attached.add(line);
+    for (const [at, one] of moved) {
+      one.el.dataset.line = String(at);
+      this.cache.set(at, one);
+      if (one.el.isConnected) this.attached.add(at);
     }
   }
 
-  // Edits that break no line move no other line. A letter in a linked placeholder comes as one for each copy.
-  private changedInLines(changes: WebChange[]): void {
-    const spans = new Map(this.kept?.spans);
-    const grown = changes.map(
-      ({ insertedLength, removedLength }) => insertedLength - removedLength,
-    );
-    // A change is placed in the text right after it, and the lines are those of the text after all of them.
-    const lines = changes.map(({ start }, i) =>
-      this.core.lineAt(changes.slice(i + 1).reduce(movedBy, start)),
-    );
-    changes.forEach(({ start, removedLength, insertedLength }, i) => {
-      const line = lines[i] as number;
-      let from = this.core.lineStart(line);
-      for (let j = i + 1; j < changes.length; j++)
-        if ((lines[j] as number) < line) from -= grown[j] as number;
-      const entry = this.cache.get(line);
-      const old = this.shownSpans(line, spans);
-      if (!old && entry?.spans) this.urgent = true;
-      const kept = old && shiftSpans(this.m, old, start - from, removedLength, insertedLength);
-      spans.set(line, kept);
-      if (entry) entry.stale = true;
-    });
-    this.kept = { revision: this.core.revision, spans };
+  // Only lines with colors, so an editor that shows none keeps nothing.
+  private keep(line: number, spans: Int32Array | null): void {
+    if (!spans?.length) {
+      this.kept?.spans.delete(line);
+      return;
+    }
+    this.kept ??= { revision: this.core.revision, spans: new Map() };
+    this.kept.spans.set(line, spans);
   }
 
   // The spans a line shows now: its cache entry, else what an edit since the last frame kept for it.
-  private shownSpans(line: number, kept = this.kept?.spans): Int32Array | null {
+  private shownSpans(line: number): Int32Array | null {
     const entry = this.cache.get(line);
-    return entry && !entry.stale ? entry.spans : (kept?.get(line) ?? null);
-  }
-
-  private keepSpans(first: number, oldCount: number, newCount: number, change: WebChange): void {
-    const spans = this.shownSpans(first);
-    this.kept = null;
-    if (oldCount !== 1 || !spans) return;
-    const column = change.start - this.core.lineStart(first);
-    if (newCount === 2 && change.removedLength === 0 && change.inserted.startsWith('\n')) {
-      const added = change.insertedLength - 1;
-      const tail = shiftSpans(this.m, spans, 0, column, added);
-      const lineLength = this.core.lineEnd(first + 1) - this.core.lineStart(first + 1);
-      const head = shiftSpans(this.m, spans, column, lineLength - added, 0);
-      const both = new Map([
-        [first, head],
-        [first + 1, tail],
-      ]);
-      this.kept = { revision: this.core.revision, spans: both };
-    }
+    return entry && !entry.stale ? entry.spans : (this.kept?.spans.get(line) ?? null);
   }
 
   private keptSpans(line: number, revision: number): Int32Array | null {
@@ -3153,6 +3174,11 @@ function measureChar(root: HTMLElement): number {
   const width = probe.getBoundingClientRect().width / 10;
   probe.remove();
   return width || 8;
+}
+
+// How many units stand behind the last line break of a text.
+function afterBreak(text: string): number {
+  return text.length - text.lastIndexOf('\n') - 1;
 }
 
 function lineSpan(text: string): number {

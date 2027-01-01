@@ -503,6 +503,13 @@ describe('the texts of the list', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('labels.done has to be a string'));
   });
 
+  it('never leave that chip without a text, since it would be a button nobody can name', () => {
+    const { next, done, empty } = texts({ next: '', done: '', empty: '' });
+    expect([next, done]).toEqual(['Next', 'Done']);
+    // The row of a list that found nothing can be left out.
+    expect(empty).toBe('');
+  });
+
   it('say each kind by its name in English, and nothing for a plain name', () => {
     expect(texts().kinds).toEqual([
       'function',

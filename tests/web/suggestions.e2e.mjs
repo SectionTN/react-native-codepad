@@ -3137,6 +3137,351 @@ for (const engine of [chromium, webkit]) {
           await page.close();
         });
 
+      // A composition as the browser reports it, in the textarea of the editor. end: with what comes at its end.
+      const composeByEvents = (page, texts, late) =>
+        page.evaluate(
+          ([texts, late]) => {
+            const ta = document.querySelector('#a textarea');
+            const start = ta.selectionStart;
+            const tail = ta.value.slice(ta.selectionEnd);
+            const put = (text, type, isComposing) => {
+              const init = { inputType: type, data: text, isComposing, bubbles: true };
+              ta.dispatchEvent(new InputEvent('beforeinput', init));
+              ta.value = ta.value.slice(0, start) + text + tail;
+              ta.setSelectionRange(start + text.length, start + text.length);
+              ta.dispatchEvent(new InputEvent('input', init));
+            };
+            ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+            for (const text of texts) put(text, 'insertCompositionText', true);
+            ta.dispatchEvent(new CompositionEvent('compositionend', { data: texts.at(-1) }));
+            if (late !== undefined) put(late, 'insertText', false);
+          },
+          [texts, late],
+        );
+      // Its second part follows the first, in front of it.
+      const twice = {
+        label: 'fn',
+        filterText: 'fo',
+        insertText: `f(\${1:aa}, $1, \${2:b}); // and a note\nsomething longer below`,
+        snippet: true,
+      };
+      // The second of the two is selected.
+      async function inCopy(options = {}) {
+        const at = await accepted('', options, twice);
+        await at.page.evaluate(() => {
+          window.changes = [];
+          window.view.setOptions({ onChange: (change) => window.changes.push(change) });
+          window.view.apply(() => window.view.core.setSelection(6, 8));
+        });
+        return at;
+      }
+      const firstLine = async (page) => (await textOf(page)).split('\n')[0];
+
+      test('the last text of a composition counts also when the browser sends it after the end, in a copy too', async () => {
+        const { page, errors } = await inCopy();
+        await composeByEvents(page, ['하', '한'], '하');
+        await settled(page);
+        assert.equal(await firstLine(page), 'f(하, 하, b); // and a note');
+        assert.equal(await caretOf(page), 6);
+        const shown = await page.evaluate(() => {
+          const ta = document.querySelector('#a textarea');
+          return [ta.value.split('\n')[0], ta.selectionStart];
+        });
+        assert.deepEqual(shown, ['f(하, 하, b); // and a note', 6]);
+        await page.evaluate(() => window.view.apply(() => window.view.core.undo()));
+        assert.equal(await firstLine(page), 'f(aa, aa, b); // and a note');
+        assert.deepEqual(errors, []);
+        await page.close();
+      });
+
+      test('a cut and an arrow of the app right after a composition in a copy mean the text as it was', async () => {
+        const cut = await inCopy();
+        const taken = await cut.page.evaluate(() => {
+          const ta = document.querySelector('#a textarea');
+          const init = { inputType: 'insertCompositionText', data: 'count', isComposing: true };
+          ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+          ta.dispatchEvent(new InputEvent('beforeinput', init));
+          ta.setRangeText('count', 6, 8, 'end');
+          ta.dispatchEvent(new InputEvent('input', init));
+          ta.dispatchEvent(new CompositionEvent('compositionend', { data: 'count' }));
+          // In the same turn, before the copy in front has it.
+          window.view.core.setSelection(6, 11);
+          const clipboardData = new DataTransfer();
+          ta.dispatchEvent(new ClipboardEvent('cut', { clipboardData, cancelable: true }));
+          return clipboardData.getData('text/plain');
+        });
+        await settled(cut.page);
+        assert.equal(await firstLine(cut.page), 'f(, , b); // and a note');
+        assert.equal(taken, 'count');
+        await cut.page.close();
+        const { page } = await inCopy();
+        const place = await page.evaluate(() => {
+          const ta = document.querySelector('#a textarea');
+          const init = { inputType: 'insertCompositionText', data: 'count', isComposing: true };
+          ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+          ta.dispatchEvent(new InputEvent('beforeinput', init));
+          ta.setRangeText('count', 6, 8, 'end');
+          ta.dispatchEvent(new InputEvent('input', init));
+          const { view } = window;
+          view.moveCaret('down', false);
+          return view.core.offsetToPosition(view.core.selection.head);
+        });
+        assert.equal(await firstLine(page), 'f(count, count, b); // and a note');
+        assert.deepEqual(place, { line: 1, column: 11 });
+        await page.close();
+      });
+
+      test('a window that loses the focus in the middle of a composition still writes its copies', async () => {
+        const { page } = await inCopy();
+        await page.evaluate(() => {
+          const ta = document.querySelector('#a textarea');
+          const init = { inputType: 'insertCompositionText', data: 'count', isComposing: true };
+          ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+          ta.dispatchEvent(new InputEvent('beforeinput', init));
+          ta.setRangeText('count', 6, 8, 'end');
+          ta.dispatchEvent(new InputEvent('input', init));
+          // It stays the active element, so nothing else ends the composition.
+          ta.dispatchEvent(new FocusEvent('blur'));
+        });
+        await settled(page);
+        const text = 'f(count, count, b); // and a note';
+        assert.equal(await firstLine(page), text);
+        assert.equal(await active(page), true);
+        const shown = await page.evaluate(() => [
+          document.querySelector('#a [data-line="0"]').textContent,
+          document.querySelector('#a textarea').value.split('\n')[0],
+          window.changes.length,
+        ]);
+        assert.deepEqual(shown, [text, text, 2]);
+        await page.close();
+      });
+
+      test('a drag right after a composition in a copy selects what it goes over, by letters, words and after a long press', async () => {
+        const text = 'f(count, count, b); // and a note';
+        // Presses at one letter and goes on to another before the page draws again, or after.
+        const ways = {
+          'letters, at once': { from: 26, to: 29, detail: 1, wanted: 'not' },
+          'letters, later': { from: 26, to: 29, detail: 1, wait: true, wanted: 'not' },
+          words: { from: 27, to: 21, detail: 2, wait: true, wanted: 'and a note' },
+          'a long press': { from: 27, to: 21, touch: true, wait: true, wanted: 'and a note' },
+        };
+        for (const [how, { from, to, detail, touch, wait, wanted }] of Object.entries(ways)) {
+          const { page } = await inCopy();
+          await page.evaluate(() => {
+            const ta = document.querySelector('#a textarea');
+            const init = { inputType: 'insertCompositionText', data: 'count', isComposing: true };
+            ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+            ta.dispatchEvent(new InputEvent('beforeinput', init));
+            ta.setRangeText('count', 6, 8, 'end');
+            ta.dispatchEvent(new InputEvent('input', init));
+          });
+          await settled(page);
+          const a = await letterAt(page, from);
+          const b = await letterAt(page, to);
+          // The letters after the copy are 3 further on once it is in.
+          const moved = { x: b.left + 1, y: b.top + 10 };
+          await page.evaluate(
+            async ([x, y, to, detail, touch, wait]) => {
+              const target = document.querySelector('#a [data-line="0"]');
+              const common = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 5 };
+              const send = (type, x, y, buttons = 1) => {
+                const init = { ...common, clientX: x, clientY: y, buttons, detail };
+                const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+                target.dispatchEvent(
+                  new Kind(type, { ...init, pointerType: touch ? 'touch' : 'mouse' }),
+                );
+              };
+              const { view, codepad } = window;
+              send('pointerdown', x, y);
+              if (!touch) send('mousedown', x, y);
+              else await codepad.until(() => view.pointer.holdsTouch);
+              if (wait) await codepad.frames(3);
+              // Where the letter is that the pointer goes to, on the page as it is drawn by then.
+              const range = document.createRange();
+              const walker = document.createTreeWalker(
+                document.querySelector('#a [data-line="0"]'),
+                NodeFilter.SHOW_TEXT,
+              );
+              let column = to + 3;
+              let node = walker.nextNode();
+              while (column >= node.data.length) {
+                column -= node.data.length;
+                node = walker.nextNode();
+              }
+              range.setStart(node, column);
+              range.setEnd(node, column + 1);
+              const { left } = range.getBoundingClientRect();
+              send('pointermove', left + 1, y);
+              send('pointerup', left + 1, y, 0);
+            },
+            [a.left + 1, moved.y, to, detail, !!touch, !!wait],
+          );
+          await settled(page);
+          assert.equal(await firstLine(page), text, how);
+          assert.equal(await selected(page), wanted, how);
+          await page.close();
+        }
+      });
+
+      test('a held Escape does one thing and goes no further until it comes up', async () => {
+        for (const first of ['a list', 'a snippet']) {
+          const { page } = await accepted('', {
+            items: [loop, { label: 'index' }],
+            layout: () => {
+              const dialog = document.createElement('dialog');
+              document.body.append(dialog);
+              dialog.append(document.getElementById('a'));
+              dialog.showModal();
+              window.outside = [];
+              for (const type of ['keydown', 'keyup'])
+                document.addEventListener(type, (e) => window.outside.push(`${type} ${e.key}`));
+            },
+          });
+          const outside = () =>
+            page.evaluate(() => window.outside.splice(0).filter((what) => /Escape/.test(what)));
+          const isOpen = () => page.evaluate(() => document.querySelector('dialog').open);
+          if (first === 'a list') {
+            await page.keyboard.type('in');
+            await opened(page);
+          }
+          for (let i = 0; i < 4; i++) await page.keyboard.down('Escape');
+          // Another key that comes up is not the one that is held.
+          await page.keyboard.press('Shift');
+          await page.evaluate(() => {
+            const init = { key: 'Escape', repeat: true, bubbles: true, cancelable: true };
+            document.querySelector('#a textarea').dispatchEvent(new KeyboardEvent('keydown', init));
+          });
+          await settled(page);
+          // The list was one thing, so the snippet goes on.
+          assert.equal(await active(page), first === 'a list', first);
+          await page.keyboard.up('Escape');
+          assert.deepEqual([await outside(), await isOpen()], [[], true], first);
+          await page.keyboard.press('Escape');
+          if (first === 'a list') await page.keyboard.press('Escape');
+          await settled(page);
+          assert.equal(await isOpen(), false, first);
+          await page.close();
+        }
+      });
+
+      test('an arrow that is held goes on through the list, and a held Tab takes one item and indents nothing', async () => {
+        const { page } = await open('', { items: words(6) });
+        await page.keyboard.type('co');
+        await opened(page);
+        for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowDown');
+        await settled(page);
+        assert.equal((await listOf(page)).selected, 'co0003');
+        await page.keyboard.up('ArrowDown');
+        for (let i = 0; i < 3; i++) await page.keyboard.down('Tab');
+        await page.keyboard.up('Tab');
+        assert.equal(await textOf(page), 'co0003');
+        await page.keyboard.press('Tab');
+        assert.equal(await textOf(page), 'co0003    ');
+        await page.close();
+        // A list that opens under the key that is held gives nothing to it.
+        const again = await open('', { items: words(6) });
+        await again.page.keyboard.type('co');
+        await opened(again.page);
+        await again.page.keyboard.down('Tab');
+        await again.page.evaluate(() => {
+          window.view.typeText(' ');
+          window.view.showCompletions();
+        });
+        await opened(again.page);
+        await again.page.keyboard.down('Tab');
+        assert.equal(await textOf(again.page), 'co0000 ');
+        await again.page.keyboard.up('Tab');
+        await again.page.keyboard.press('Tab');
+        assert.equal(await textOf(again.page), 'co0000 co0000');
+        await again.page.close();
+      });
+
+      test('Enter in one with copies keeps the colors of every line, in the frame before the next parse', async () => {
+        const item = {
+          label: 'foreach',
+          insertText: `let y = g(\${1:x}, 0); const a = g($1, $1);\nconst \${2:b} = g($1, 1);\nreturn 1;`,
+          snippet: true,
+        };
+        const { page } = await accepted('const z = 1;\n', { language: 'javascript' }, item);
+        await page.waitForFunction(() => window.view.core.snapshot !== 0);
+        await settled(page, 10);
+        // The letters with their colors, whatever line they are on, but for what Enter replaces.
+        const shown = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('#a [data-line]')]
+              .sort((a, b) => a.dataset.line - b.dataset.line)
+              .flatMap((el) =>
+                [...el.childNodes].flatMap((node) => {
+                  const { color } = getComputedStyle(node.nodeType === 1 ? node : el);
+                  return [...node.textContent.replaceAll(/[\sx]/g, '')].map((c) => `${c} ${color}`);
+                }),
+              ),
+          );
+        const before = await shown();
+        assert.ok(new Set(before.map((one) => one.slice(2))).size > 3, `${before}`);
+        const lines = await page.evaluate(async () => {
+          // No parse comes for these frames.
+          const { m } = window.view;
+          const pump = m._cpw_pump;
+          m._cpw_pump = () => 1;
+          window.view.typeText('\n');
+          await window.codepad.frames(1);
+          window.view.typeText('\n');
+          await window.codepad.frames(1);
+          m._cpw_pump = pump;
+          return window.view.core.lineCount;
+        });
+        // Two more for each of the four.
+        assert.equal(lines, 12);
+        assert.deepEqual(await shown(), before);
+        await page.close();
+      });
+
+      test('the lines keep their colors for up to 256 changes of one key, and are made again for more', async () => {
+        for (const [copies, kept] of [
+          [255, true],
+          [256, false],
+        ]) {
+          const item = {
+            label: 'foreach',
+            insertText: `let \${1:x} = 1;\n${'[$1];\n'.repeat(copies)}`,
+            snippet: true,
+          };
+          const { page } = await accepted('', { language: 'javascript' }, item);
+          await page.waitForFunction(() => window.view.core.snapshot !== 0);
+          await settled(page, 10);
+          const there = await page.evaluate(() => {
+            const line = document.querySelector('#a [data-line="3"]');
+            window.view.typeText('q');
+            return line.isConnected;
+          });
+          assert.equal(there, kept, `${copies} copies`);
+          await page.close();
+        }
+      });
+
+      test('an empty line in a placeholder has no box, and an empty placeholder has one in the color of the line', async () => {
+        const { page } = await accepted(
+          '',
+          {},
+          { label: 'fold', insertText: `\${1:one\n\ntwo} $2 \${3:c}$0`, snippet: true },
+        );
+        const boxes = await boxesOf(page);
+        const tops = boxes.slice(0, 2).map(({ top }) => top);
+        near(tops[1] - tops[0], 40, 'nothing on the line between', 0.01);
+        assert.deepEqual(
+          boxes.map(({ fill, line, left, right }) => [fill, line, Math.round(right - left) === 2]),
+          [
+            [true, true, false],
+            [true, true, false],
+            [false, true, true],
+            [true, false, false],
+            [false, true, true],
+          ],
+        );
+        await page.close();
+      });
+
       test('each has a box under its text and the selection, the current one and its copies with a line, in the frame of the text', async () => {
         const { page } = await accepted('x\n');
         const spots = async (starts, length) => {
@@ -3381,7 +3726,8 @@ for (const engine of [chromium, webkit]) {
         const barOf = (page) =>
           page.evaluate(() => {
             const host = document.querySelector('[data-codepad-snippet]');
-            if (!host || getComputedStyle(host).display === 'none') return null;
+            // It can still keep the place of a finger that went down on it.
+            if (!host?.firstElementChild.offsetHeight) return null;
             const plain = ({ left, top, right, bottom }) => ({ left, top, right, bottom });
             const chip = host.querySelector('[role="button"]');
             return {
@@ -3774,6 +4120,257 @@ for (const engine of [chromium, webkit]) {
           assert.equal(await selected(page), 'count');
           assert.deepEqual(await page.evaluate(() => window.heard), []);
           await page.close();
+        });
+
+        // A button of the page behind the bar, and how often it was pressed.
+        const overButton = () => {
+          Object.assign(document.getElementById('a').style, { width: '390px', height: '300px' });
+          document.getElementById('b').remove();
+          const button = document.createElement('button');
+          button.style.cssText = 'position:fixed;left:0;top:340px;width:390px;height:360px;';
+          window.hits = 0;
+          button.onclick = () => window.hits++;
+          document.body.append(button);
+        };
+        const hits = (page) => page.evaluate(() => window.hits);
+        const one = { label: 'four', insertText: `a(\${1:b});`, snippet: true };
+        const LINES = `\n${Array.from({ length: 60 }, (_, i) => `line ${i} some text here`).join('\n')}`;
+        const gone = (page) =>
+          page.waitForFunction(
+            () => document.querySelector('[data-codepad-snippet]').style.display === 'none',
+          );
+
+        test('the second tap of Done presses nothing of the page behind the bar, and a later one does', async () => {
+          const { page } = await tapped(
+            { layout: overButton, completions: { display: 'popup' } },
+            one,
+          );
+          await page.waitForTimeout(350);
+          const spot = middle((await barOf(page)).chip);
+          await page.touchscreen.tap(...spot);
+          await gone(page);
+          await page.touchscreen.tap(spot[0] + 15, spot[1] + 10);
+          await page.waitForTimeout(60);
+          assert.equal(await hits(page), 0);
+          // Longer than a click takes to come after that tap.
+          await page.waitForTimeout(500);
+          await page.touchscreen.tap(...spot);
+          await page.waitForTimeout(60);
+          assert.equal(await hits(page), 1);
+          await page.close();
+        });
+
+        test('a second tap a little away from Done leaves the caret too, and a later one moves it', async () => {
+          const { page } = await tapped(
+            { text: LINES, at: 0, completions: { display: 'popup' } },
+            one,
+          );
+          await page.waitForTimeout(350);
+          const [x, y] = middle((await barOf(page)).chip);
+          await page.touchscreen.tap(x, y);
+          await gone(page);
+          const end = await caretOf(page);
+          // Further than what stays covered.
+          await page.touchscreen.tap(x + 60, y);
+          await settled(page);
+          assert.equal(await caretOf(page), end);
+          await page.waitForTimeout(400);
+          await page.touchscreen.tap(x + 60, y);
+          await settled(page);
+          assert.notEqual(await caretOf(page), end);
+          await page.close();
+        });
+
+        test('the place of the tap that took an item stays covered in front of the bar', async () => {
+          const { page } = await open('', {
+            page: phone,
+            layout: phoneLayout,
+            items: [loop],
+            completions: { display: 'auto' },
+          });
+          await setKeyboard(page, 400);
+          await tapKeys(page, 'fo');
+          const { rows } = await opened(page);
+          const spot = middle(rows[0].box);
+          await page.touchscreen.tap(...spot);
+          const over = await page.evaluate(async ([x, y]) => {
+            await window.codepad.until(() => document.querySelector('[data-codepad-snippet]'));
+            await window.codepad.frames(1);
+            const el = document.elementFromPoint(x, y);
+            return el.closest('[data-codepad-suggestions]')?.dataset.codepadSuggestions ?? 'bar';
+          }, spot);
+          assert.equal(over, 'cover');
+          await page.close();
+        });
+
+        test('a click on the bar while it slides out takes nothing', async () => {
+          const { page } = await tapped({ motion: true });
+          await page.waitForTimeout(400);
+          const spot = middle((await barOf(page)).chip);
+          await page.evaluate(([x, y]) => {
+            const chip = document.elementFromPoint(x, y);
+            window.view.apply(() => window.view.core.snippets.end());
+            return window.codepad.frames(2).then(() => {
+              const init = { bubbles: true, clientX: x, clientY: y, detail: 1 };
+              chip.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerId: 3 }));
+              chip.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerId: 3 }));
+              chip.dispatchEvent(new MouseEvent('click', init));
+            });
+          }, spot);
+          // What a click on Done leaves for a moment.
+          assert.equal(await page.locator('[data-codepad-suggestions="cover"]').count(), 0);
+          await page.close();
+        });
+
+        test('no handles on what the editor selected, until a finger touches the text', async () => {
+          const handles = (page) =>
+            page.evaluate(
+              () =>
+                [...document.querySelectorAll('#a [data-handle]')].filter(
+                  (el) => el.offsetParent && getComputedStyle(el).display !== 'none',
+                ).length,
+            );
+          const item = { ...loop, insertText: loop.insertText.replace('$0', `\${0:body}`) };
+          const { page } = await tapped({}, item);
+          assert.ok(await page.evaluate(() => window.view.touchMode));
+          assert.deepEqual([await selected(page), await handles(page)], ['i', 0]);
+          await page.waitForTimeout(350);
+          await tapChip(page);
+          assert.deepEqual([await selected(page), await handles(page)], ['count', 0]);
+          await page.evaluate(() => window.view.moveStop(false));
+          await settled(page);
+          assert.deepEqual([await selected(page), await handles(page)], ['i', 0]);
+          await page.keyboard.press('Tab');
+          await settled(page);
+          assert.deepEqual([await selected(page), await handles(page)], ['count', 0]);
+          // A tap on what is selected leaves it so.
+          const { left, top } = await letterAt(page, 17);
+          await page.touchscreen.tap(left + 3, top + 10);
+          await settled(page);
+          assert.deepEqual([await selected(page), await handles(page)], ['count', 2]);
+          // The next one is the editor's again, the last one too.
+          await page.evaluate(() => window.view.moveStop(true));
+          await settled(page);
+          assert.deepEqual([await selected(page), await handles(page)], ['body', 0]);
+          // What the app selects after it has them as before.
+          await page.evaluate(() => window.view.apply(() => window.view.core.selectAll()));
+          await settled(page);
+          assert.equal(await handles(page), 2);
+          await page.close();
+        });
+
+        test('a finger on the bar scrolls no page, beside the chip too', async () => {
+          const { page } = await tapped({
+            layout: () => {
+              Object.assign(document.getElementById('a').style, {
+                width: '390px',
+                height: '700px',
+              });
+              document.getElementById('b').remove();
+              document.getElementById('c').style.height = '3000px';
+            },
+          });
+          // Until nothing covers the place of the tap that took the item.
+          await page.waitForTimeout(400);
+          const { box, chip } = await barOf(page);
+          for (const [x, y] of [middle(chip), middle(box), [380, box.top + 2]]) {
+            // What the browser may do there is what the element and those around it allow.
+            const held = await page.evaluate(
+              ([x, y]) => {
+                let el = document.elementFromPoint(x, y);
+                while (el && getComputedStyle(el).touchAction !== 'none') el = el.parentElement;
+                return !!el?.closest('[data-codepad-snippet]');
+              },
+              [x, y],
+            );
+            assert.ok(held, `${x} ${y}`);
+            // Only Chromium's own protocol drags with a finger.
+            if (engine !== chromium) continue;
+            const cdp = await page.context().newCDPSession(page);
+            const touch = (type, touchPoints) =>
+              cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+            await touch('touchStart', [{ x, y }]);
+            for (let i = 1; i <= 10; i++) await touch('touchMove', [{ x, y: y - i * 20 }]);
+            await touch('touchEnd', []);
+            await page.waitForTimeout(150);
+            assert.equal(await page.evaluate(() => window.scrollY), 0, `${x} ${y}`);
+          }
+          await page.close();
+        });
+
+        if (engine === chromium)
+          test('a finger that is down on the bar when it goes away presses nothing behind it, and a later tap does', async () => {
+            const ends = {
+              'the keyboard closes': (page) => setKeyboard(page, null),
+              'the app ends it': (page) =>
+                page.evaluate(() => window.view.apply(() => window.view.core.snippets.end())),
+              'read only': (page) =>
+                page.evaluate(() => window.view.setOptions({ readOnly: true })),
+              'the editor goes away': (page) => page.evaluate(() => window.view.destroy()),
+            };
+            for (const [how, end] of Object.entries(ends))
+              for (const motion of how === 'the app ends it' ? [false, true] : [false])
+                for (const beside of [false, true]) {
+                  const where = `${how}, ${beside ? 'beside the chip' : 'on it'}, motion ${motion}`;
+                  const { page } = await tapped({ layout: overButton, motion });
+                  await page.waitForTimeout(400);
+                  const { box, chip } = await barOf(page);
+                  const [x, y] = middle(beside ? box : chip);
+                  const cdp = await page.context().newCDPSession(page);
+                  const touch = (type, touchPoints) =>
+                    cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+                  await touch('touchStart', [{ x, y }]);
+                  await end(page);
+                  await page.waitForTimeout(motion ? 300 : 50);
+                  assert.equal(await barOf(page), null, where);
+                  await touch('touchEnd', []);
+                  await page.waitForTimeout(60);
+                  assert.equal(await hits(page), 0, where);
+                  // Longer than a click takes to come after its finger.
+                  await page.waitForTimeout(500);
+                  await page.touchscreen.tap(x, y);
+                  await page.waitForTimeout(60);
+                  assert.equal(await hits(page), 1, `later, ${where}`);
+                  await page.close();
+                }
+          });
+
+        test('a press on the bar whose end the page never hears of leaves nothing covered', async () => {
+          for (const end of ['a move with no button', 'pointercancel', 'another finger']) {
+            const { page } = await tapped({ layout: overButton });
+            await page.waitForTimeout(400);
+            const [x, y] = middle((await barOf(page)).chip);
+            await page.evaluate(
+              async ([end, x, y]) => {
+                const mouse = end === 'a move with no button';
+                const init = {
+                  pointerId: 7,
+                  pointerType: mouse ? 'mouse' : 'touch',
+                  isPrimary: true,
+                  bubbles: true,
+                  clientX: x,
+                  clientY: y,
+                };
+                const at = () => document.elementFromPoint(x, y);
+                at().dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+                window.view.apply(() => window.view.core.snippets.end());
+                await window.codepad.frames(2);
+                window.held = !!at().closest('[data-codepad-snippet]');
+                const type = mouse ? 'pointermove' : end === 'pointercancel' ? end : 'pointerdown';
+                const pointerId = end === 'another finger' ? 8 : 7;
+                document.body.dispatchEvent(new PointerEvent(type, { ...init, pointerId }));
+              },
+              [end, x, y],
+            );
+            assert.equal(await page.evaluate(() => window.held), true, end);
+            await page.waitForTimeout(30);
+            const left = await page.evaluate(
+              ([x, y]) => !!document.elementFromPoint(x, y).closest('[data-codepad-snippet]'),
+              [x, y],
+            );
+            assert.equal(left, false, end);
+            await page.close();
+          }
         });
 
         test('printing the page and the end of the editor take it away', async () => {

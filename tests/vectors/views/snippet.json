@@ -30,7 +30,10 @@
     { "name": "one to come", "flags": [], "fill": true, "line": false },
     { "name": "the current one", "flags": ["current"], "fill": true, "line": true },
     { "name": "a copy of it", "flags": ["copy"], "fill": true, "line": true },
-    { "name": "the last one", "flags": ["last"], "fill": false, "line": true }
+    { "name": "the last one", "flags": ["last"], "fill": false, "line": true },
+    { "name": "an empty one to come", "flags": ["empty"], "fill": false, "line": true },
+    { "name": "the current one while it is empty", "flags": ["current", "empty"], "fill": false, "line": true },
+    { "name": "the last one while it is empty", "flags": ["last", "empty"], "fill": false, "line": true }
   ],
   "events": [
     {

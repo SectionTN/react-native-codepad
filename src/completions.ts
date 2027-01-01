@@ -170,8 +170,9 @@ export function completionOptions(
             empty: labelOf(labels?.empty, 'empty', 'No suggestions'),
             counts: countsOf(labels?.count),
             kinds: kindsOf(labels?.kinds),
-            next: labelOf(labels?.next, 'next', 'Next'),
-            done: labelOf(labels?.done, 'done', 'Done'),
+            // A button without a text has no name.
+            next: labelOf(labels?.next, 'next', '') || 'Next',
+            done: labelOf(labels?.done, 'done', '') || 'Done',
           }
         : NO_LABELS,
   };

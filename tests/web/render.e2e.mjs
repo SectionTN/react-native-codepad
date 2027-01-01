@@ -237,6 +237,88 @@ for (const engine of [chromium, webkit]) {
       await page.close();
     });
 
+    test('onChange comes in the order of the changes when its listener edits, and at once for its own last one', async () => {
+      const { page, errors } = await open();
+      await editor(page, 'a', 'one two one two one\n');
+      const out = await page.evaluate(async () => {
+        const view = window.views.a;
+        const { core } = view;
+        const seen = { rebuilt: core.text(), origins: [] };
+        let edits = 0;
+        let during = null;
+        view.setOptions({
+          onChange: (c) => {
+            seen.rebuilt =
+              seen.rebuilt.slice(0, c.start) +
+              c.inserted +
+              seen.rebuilt.slice(c.start + c.removedLength);
+            seen.origins.push(`${c.revision} ${c.inserted}`);
+            if (edits++ === 0) view.apply(() => core.replace(0, 0, '# '));
+            if (c.inserted === 'end') {
+              view.apply(() => core.replace(0, 0, 'last '));
+              // Nothing of the batch was left, so the listener hears of its own edit before it goes on.
+              during = seen.origins.at(-1);
+            }
+          },
+        });
+        await view.setSearch({ text: 'one', regex: false, caseSensitive: true, wholeWord: false });
+        const before = core.revision;
+        await view.replaceAll('three');
+        const batch = seen.rebuilt === core.text();
+        view.apply(() => core.insertText('end'));
+        const revisions = seen.origins.map((one) => Number(one.split(' ')[0]) - before);
+        return { batch, same: seen.rebuilt === core.text(), revisions, during, text: core.text() };
+      });
+      assert.equal(out.batch, true, 'after a batch');
+      assert.equal(out.same, true, 'after one change');
+      // The edit made at the first of the three is the fourth.
+      assert.deepEqual(out.revisions, [1, 2, 3, 4, 5, 6]);
+      assert.match(out.during, / last $/);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test('many edits in one turn keep no lines without a language, and with one only those that show colors', async () => {
+      const { page } = await open();
+      await editor(page, 'a', 'const a = 1;\n'.repeat(3000));
+      const edit = (n) =>
+        page.evaluate((n) => {
+          const view = window.views.a;
+          const { core } = view;
+          for (let line = 0; line < n; line++) {
+            const at = core.lineStart(line);
+            view.apply(() => core.replace(at, at, 'x'));
+          }
+          return view.kept?.spans.size ?? 0;
+        }, n);
+      assert.equal(await edit(1000), 0);
+      const kept = await page.evaluate(async () => {
+        const view = window.views.a;
+        view.setLanguage('javascript');
+        await window.codepad.until(() => document.querySelector('#a [data-line="0"] span'));
+        const { m } = view;
+        const pump = m._cpw_pump;
+        m._cpw_pump = () => 1;
+        view.apply(() => view.core.replace(0, 0, 'y'));
+        const first = view.kept.spans;
+        view.apply(() => view.core.replace(0, 0, 'z'));
+        const same = view.kept.spans === first;
+        const off = () => view.setLanguage('');
+        window.off = () => {
+          m._cpw_pump = pump;
+          off();
+          return view.kept;
+        };
+        return same;
+      });
+      assert.equal(kept, true, 'written in place');
+      const size = await edit(1000);
+      const drawn = await page.evaluate(() => window.views.a.cache.size);
+      assert.ok(size > 0 && size <= drawn, `${size} of ${drawn}`);
+      assert.equal(await page.evaluate(() => window.off()), null, 'without the language');
+      await page.close();
+    });
+
     test('an onChange that throws keeps the edit and the sync', async () => {
       const { page, errors } = await open();
       await editor(page, 'a', '');

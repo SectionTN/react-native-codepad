@@ -18,7 +18,7 @@ import type { Span } from './input/units';
 import { SnippetBar } from './SnippetBar';
 import { snippetChip } from './SnippetController';
 import { STRIP_HEIGHT } from './StripFrame';
-import { SuggestionCover, TAP_MS } from './SuggestionCover';
+import { FINGER_REACH, SuggestionCover, TAP_MS } from './SuggestionCover';
 import type { SuggestionFrame } from './SuggestionPanel';
 import { SuggestionPopup, type WordBox } from './SuggestionPopup';
 import type { SuggestionLook } from './SuggestionRow';
@@ -50,8 +50,6 @@ const LOADING_MS = 300;
 const STAY_MS = 600;
 // A press that moves further than this is no click.
 const CLICK_MOVES = 8;
-// Half of the smallest place a finger needs.
-const FINGER_REACH = 24;
 // How long a finger rests before its row looks pressed, so that one that scrolls the list shows nothing.
 const PRESS_SHOWS_MS = 60;
 // Until it is gone the list takes every press, so that none reaches what is under it.
