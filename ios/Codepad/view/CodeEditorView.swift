@@ -309,6 +309,7 @@ final class CodeEditorView: UIScrollView {
     delaysContentTouches = false
     for pan in textInput.dragRecognizers { panGestureRecognizer.require(toFail: pan) }
     wire(core)
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: CodeEditorView, _) in view.textSizeChanged() }
   }
 
   required init?(coder: NSCoder) {
@@ -377,8 +378,12 @@ final class CodeEditorView: UIScrollView {
     // A line height alone changes no width and no wrapped row.
     let keepsSizes = CFEqual(font, old)
     relayout(keepsSizes: keepsSizes)
-    if !keepsSizes { suggestionOverlay?.fontChanged() }
-    // The chips of a strip are as high as the font needs.
+    if !keepsSizes { textSizeChanged() }
+  }
+
+  // The chips of a strip are as high as the font and the system's text size need.
+  private func textSizeChanged() {
+    suggestionOverlay?.fontChanged()
     updateStripRoom()
   }
 
