@@ -185,6 +185,30 @@ final class SuggestionsTests: XCTestCase {
     }
   }
 
+  // Control Center changes it while the list is open.
+  func testAnotherTextSizeOfTheSystemGivesTheOpenListAndItsRoomTheirSizesAnew() throws {
+    let large = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+    try XCTSkipIf(UIFontMetrics.default.scaledValue(for: 100, compatibleWith: large) == 100, "a Mac has one text size")
+    for display in [CompletionDisplay.popup, .strip] {
+      let editor = launch(width: 390, height: 600)
+      editor.setAvoidKeyboard(true)
+      prepare(editor, display)
+      editor.applyKeyboardTop(editor.convert(editor.bounds, to: nil).maxY - 200)
+      type("co", editor, onScreen: true)
+      let list = try XCTUnwrap(panel(editor))
+      for category in [UIContentSizeCategory.accessibilityLarge, .large] {
+        let before = list.ink?.style
+        editor.window?.traitOverrides.preferredContentSizeCategory = category
+        editor.window?.updateTraitsIfNeeded()
+        editor.layoutIfNeeded()
+        XCTAssertNotEqual(list.ink?.style, before, "\(display) \(category.rawValue)")
+        if display == .strip {
+          XCTAssertEqual(editor.keyboardInset - 200, list.bounds.height, accuracy: 0.01, category.rawValue)
+        }
+      }
+    }
+  }
+
   func testASecondTapTakesNothingOfAListThatOpensMeanwhile() throws {
     for display in [CompletionDisplay.popup, .strip] {
       let editor = open(display)
