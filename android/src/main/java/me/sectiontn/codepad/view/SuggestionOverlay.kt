@@ -261,7 +261,8 @@ internal class SuggestionOverlay(private val editor: View, private val list: Com
     val popup = popup ?: SuggestionPopup(editor.context, this).also { popup = it }
     val state = list.current
     host.wordBox(state.start, state.end, word)
-    val area = area(root, if (docked()) host.keyboardOffset else 0)
+    // The chip of a snippet stays free.
+    val area = area(root, (if (docked()) host.keyboardOffset else 0) + if (chipWaits) ink.style.stripHeight else 0)
     // Turned, folded or split, the window gives the list another place.
     if (area.right - area.left != freeWidth) box = null
     freeWidth = area.right - area.left
