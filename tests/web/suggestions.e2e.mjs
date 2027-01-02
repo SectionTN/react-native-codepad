@@ -3574,9 +3574,9 @@ for (const engine of [chromium, webkit]) {
           const out = [];
           for (const start of starts) {
             const first = await letterAt(page, start);
-            const last = await letterAt(page, start + length - 1);
-            const width = (last.left - first.left) / Math.max(1, length - 1);
-            out.push({ left: first.left, right: last.left + width, top: first.top });
+            // It ends where the letter behind it begins.
+            const { left: right } = await letterAt(page, start + length);
+            out.push({ left: first.left, right, top: first.top });
           }
           return out;
         };
@@ -3600,7 +3600,7 @@ for (const engine of [chromium, webkit]) {
             const box = boxes[[0, 1, 3][i]];
             near(box.left, spot.left - 1, `the left of ${i}`, 1);
             // WebKit gives the place of a text in whole pixels.
-            if (length > 1) near(box.right, spot.right + 1, `the right of ${i}`, 1.6);
+            near(box.right, spot.right + 1, `the right of ${i}`, 1.6);
             assert.ok(box.top >= spot.top && box.bottom <= spot.top + 20, JSON.stringify(box));
           }
           // The end is an empty one.
