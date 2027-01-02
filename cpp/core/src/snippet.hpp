@@ -196,8 +196,8 @@ class Snippets {
   size_t level_ = 0;
   size_t stop_ = 0;
   CopyAt place_ = CopyAt::kBehind;
-  // The selection leave moves along.
-  Selection *leaving_ = nullptr;
+  // The selections leave moves along, more than one when a listener moves the caret in the middle of a move.
+  std::vector<Selection *> leaving_;
 };
 
 }  // namespace codepad
