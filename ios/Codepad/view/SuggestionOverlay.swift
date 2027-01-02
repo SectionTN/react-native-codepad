@@ -217,7 +217,8 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost, SnippetBar
     self.popup = popup
     let state = list.current
     let word = Self.shown(host.wordBox(start: state.start, end: state.end), of: editor)
-    let area = freeArea(window, offset: docked ? host.keyboardOffset : 0)
+    // The chip of a snippet stays free.
+    let area = freeArea(window, offset: (docked ? host.keyboardOffset : 0) + (chipWaits ? ink.style.stripHeight : 0))
     // Turned or with another size, the window gives the list another place.
     if area.right - area.left != freeWidth { box = nil }
     freeWidth = area.right - area.left

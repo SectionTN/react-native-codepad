@@ -1114,6 +1114,21 @@ final class SnippetTests: XCTestCase {
     XCTAssertLessThan(try XCTUnwrap(views.firstIndex(of: bar)), try XCTUnwrap(views.firstIndex(of: popup)))
   }
 
+  func testAPopupWithMoreRowsThanFitLeavesTheBarFree() throws {
+    for lines in 3..<12 {
+      let words = "coAa coAb coAc coAd coAe coAf coAg"
+      let editor = open(.popup, text: words + String(repeating: "\n", count: lines))
+      editor.applyKeyboardTop(300)
+      try accept(editor, "log(${1:a}, ${2:b})")
+      type("co", editor)
+      let popup = try XCTUnwrap(editor.suggestionOverlay?.panel)
+      let bar = try XCTUnwrap(bar(editor))
+      XCTAssertFalse(popup.isHidden)
+      let end = popup.convert(popup.bounds, to: nil).maxY
+      XCTAssertLessThanOrEqual(end, bar.convert(bar.bounds, to: nil).minY + 0.5, "\(lines) lines above")
+    }
+  }
+
   func testABarThatComesWithTheKeyboardGoesUnderTheOpenPopup() throws {
     let editor = open(.popup)
     try accept(editor, "console ${1:a} ${2:b}")
