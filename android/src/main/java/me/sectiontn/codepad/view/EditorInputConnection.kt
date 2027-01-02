@@ -51,7 +51,7 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
   @RequiresApi(Build.VERSION_CODES.S)
   override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText {
     if (!live) return SurroundingText("", 0, 0, 0)
-    val w = session.window(beforeLength, afterLength)
+    val w = session.surroundings(beforeLength, afterLength)
     return SurroundingText(w.text, w.selStart, w.selEnd, w.offset)
   }
 
@@ -67,7 +67,7 @@ class EditorInputConnection(private val view: CodeEditorView) : BaseInputConnect
   // Dispatched straight to the view, so the key lands before the keyboard's next call reads the text.
   override fun sendKeyEvent(event: KeyEvent): Boolean = live && view.dispatchKeyFromKeyboard(event)
 
-  override fun performEditorAction(actionCode: Int): Boolean = edit { view.insertNewlineFromIme() }
+  override fun performEditorAction(actionCode: Int): Boolean = edit { session.key { view.insertNewlineFromIme() } }
 
   override fun performContextMenuAction(id: Int): Boolean {
     if (!live) return false

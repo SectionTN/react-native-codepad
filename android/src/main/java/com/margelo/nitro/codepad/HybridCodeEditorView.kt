@@ -31,6 +31,7 @@ import me.sectiontn.codepad.view.GapRect
 import me.sectiontn.codepad.view.InputMethodBridge
 import me.sectiontn.codepad.view.KindBadge
 import me.sectiontn.codepad.view.PopupColors
+import me.sectiontn.codepad.view.SnippetEvent
 import me.sectiontn.codepad.view.ThemeColors
 import me.sectiontn.codepad.view.TokenStyleColors
 
@@ -50,8 +51,8 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     onContentSizeListener = { w, h -> onContentSizeChange?.invoke(NativeContentSize(w.toDouble(), h.toDouble())) }
     onChangeListener = { change, origin ->
       onChange?.invoke(NativeChangeEvent(change.start.toDouble(), change.end.toDouble(), change.inserted, toOrigin(origin), change.revision.toDouble()))
-      onChangeText?.invoke(core.document.text())
     }
+    onTextListener = { onChangeText?.invoke(core.document.text()) }
     onCompletionRequestListener = { request, textBefore -> onCompletionRequest?.invoke(toNativeRequest(request, textBefore)) }
     onFocusListener = { focused -> if (focused) onEditorFocus?.invoke() else onEditorBlur?.invoke() }
   }
@@ -352,7 +353,7 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun setText(text: String, keepHistory: Boolean): Promise<Unit> = onMain { editor.setText(text, keepHistory) }
 
-  override fun setSelection(anchor: Double, head: Double): Promise<Unit> = onMain { editor.core.setSelection(anchor.toInt(), head.toInt()) }
+  override fun setSelection(anchor: Double, head: Double): Promise<Unit> = onMain { editor.setSelection(anchor.toInt(), head.toInt()) }
 
   override fun selectAll(): Promise<Unit> = onMain { editor.selectAll() }
 
@@ -360,10 +361,10 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun revealSelection(): Promise<Unit> = onMain { editor.revealSelection() }
 
-  override fun insertText(text: String): Promise<Unit> = onMain { editor.core.insertText(text) }
+  override fun insertText(text: String): Promise<Unit> = onMain { editor.insertText(text) }
 
   override fun replaceRange(start: Double, end: Double, text: String): Promise<Unit> =
-    onMain { editor.core.replace(start.toInt(), end.toInt(), text) }
+    onMain { editor.replaceRange(start.toInt(), end.toInt(), text) }
 
   override fun undo(): Promise<Unit> = onMain { editor.undo() }
 
@@ -429,6 +430,10 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     }
 
   override var onSnippetChange: ((e: NativeSnippet) -> Unit)? = null
+    set(value) {
+      field = value
+      editor.onSnippetListener = value?.let { cb -> { snippet -> cb(toNativeSnippet(snippet)) } }
+    }
 
   // Copied here, since the buffer belongs to JavaScript and its memory is gone once this returns.
   override fun answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Boolean) {
@@ -445,9 +450,9 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
 
   override fun acceptCompletion(index: Double): Promise<Boolean> = deferred { it.resolve(editor.acceptCompletion(toRow(index))) }
 
-  override fun nextSnippetStop(): Promise<Boolean> = Promise.resolved(false)
+  override fun nextSnippetStop(): Promise<Boolean> = deferred { it.resolve(editor.moveStop(forward = true)) }
 
-  override fun previousSnippetStop(): Promise<Boolean> = Promise.resolved(false)
+  override fun previousSnippetStop(): Promise<Boolean> = deferred { it.resolve(editor.moveStop(forward = false)) }
 
   private fun toConfig(o: NativeCompletionOptions): CompletionConfig = CompletionConfig(
     enabled = o.enabled,
@@ -461,7 +466,7 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       NativeCompletionDisplay.STRIP -> CompletionDisplay.Strip
       NativeCompletionDisplay.NONE -> CompletionDisplay.App
     },
-    labels = CompletionLabels(o.labels.loading, o.labels.empty, o.labels.counts.asList(), o.labels.kinds.asList()),
+    labels = CompletionLabels(o.labels.loading, o.labels.empty, o.labels.counts.asList(), o.labels.kinds.asList(), o.labels.next, o.labels.done),
   )
 
   // The app's number as it is. NaN and a fraction are no row, where toInt would make them one.
@@ -476,6 +481,15 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
     end = list.end.toDouble(),
     rect = list.place.let { NativeRect(it.x.toDouble(), it.y.toDouble(), it.width.toDouble(), it.height.toDouble()) },
     loading = list.loading,
+  )
+
+  // One that is over says nothing but that.
+  private fun toNativeSnippet(s: SnippetEvent?): NativeSnippet = NativeSnippet(
+    active = s != null,
+    start = (s?.range?.start ?: 0).toDouble(),
+    end = (s?.range?.end ?: 0).toDouble(),
+    hasPrevious = s?.hasPrevious ?: false,
+    last = s?.last ?: false,
   )
 
   private fun toNativeRequest(request: CompletionRequest?, textBefore: String): NativeCompletionRequest = NativeCompletionRequest(

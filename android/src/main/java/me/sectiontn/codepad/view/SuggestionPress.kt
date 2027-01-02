@@ -2,7 +2,7 @@ package me.sectiontn.codepad.view
 
 import kotlin.math.hypot
 
-/** One finger or mouse button on the list. It takes the item that was under it when it went down. */
+/** One finger or mouse button on the list or the bar. It takes the item that was under it when it went down. */
 internal class SuggestionPress(private val slop: Float, private val host: Host) {
   interface Host {
     fun post(delayMillis: Long, task: Runnable)
@@ -20,7 +20,7 @@ internal class SuggestionPress(private val slop: Float, private val host: Host) 
   private val show = Runnable { host.showPressed(id) }
 
   /** [id] is the item under the pointer, -1 beside them. A press before it whose end got lost is over. */
-  fun down(pointer: Int, id: Int, x: Float, y: Float, mouse: Boolean) {
+  fun down(pointer: Int, id: Int, x: Float, y: Float, atOnce: Boolean) {
     cancel()
     if (id < 0) return
     this.pointer = pointer
@@ -28,7 +28,7 @@ internal class SuggestionPress(private val slop: Float, private val host: Host) 
     this.x = x
     this.y = y
     // A finger that scrolls the list shows nothing.
-    if (mouse) host.showPressed(id) else host.post(SHOWS_AFTER_MS, show)
+    if (atOnce) host.showPressed(id) else host.post(SHOWS_AFTER_MS, show)
   }
 
   fun move(pointer: Int, x: Float, y: Float) {

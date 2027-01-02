@@ -20,6 +20,9 @@ class RowMetrics(paint: TextPaint, lineHeight: Float, tabSize: Int) {
   val rowHeight: Int
   val ascent: Int
   val descent: Int
+
+  /** Where the letters begin in a row, below 0 when it is lower than they are. */
+  val textTop: Int
   val spaceWidth: Float
   val tabWidth: Float
 
@@ -28,8 +31,9 @@ class RowMetrics(paint: TextPaint, lineHeight: Float, tabSize: Int) {
     fontHeight = fm.descent - fm.ascent
     rowHeight = Math.round(paint.textSize * lineHeight)
     val extra = rowHeight - fontHeight
-    ascent = fm.ascent - extra / 2
-    descent = fm.descent + (extra - extra / 2)
+    textTop = extra / 2
+    ascent = fm.ascent - textTop
+    descent = fm.descent + (extra - textTop)
     // measureText rounds the width up; the run advance is the space as drawn.
     spaceWidth = paint.getRunAdvance(" ", 0, 1, 0, 1, false, 1)
     tabWidth = spaceWidth * tabSize

@@ -1,6 +1,8 @@
 package me.sectiontn.codepad.core
 
+import me.sectiontn.codepad.input.acceptSnippet
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -74,6 +76,53 @@ class EditorCoreCallbackTest {
     assertEquals("xjk xjk xjk tail", core.document.text())
     assertEquals(core.document.length, core.selection.head)
     core.undo.endGroup()
+    core.close()
+  }
+
+  // A text sent for each change would be half changed, and one key with 100 copies would send the whole file 101 times.
+  @Test
+  fun theTextIsToldOnceForEachCallWithAllOfItsChangesInIt() {
+    val core = EditorCore("")
+    core.acceptSnippet("f(\${1:a}, \$1, \$1)")
+    val texts = ArrayList<String>()
+    core.onTextChange = { texts.add(core.document.text()) }
+    core.typeText("x")
+    assertEquals(listOf("f(x, x, x)"), texts)
+    core.setSelection(0, 0)
+    assertEquals("a move changes none", 1, texts.size)
+    // The edit of a listener belongs to the call it was made in.
+    core.onChange = { change, _ -> if (change.inserted == "y") core.replace(0, 0, "!") }
+    core.replace(0, 0, "y")
+    assertEquals(listOf("!yf(x, x, x)"), texts.drop(1))
+    core.onChange = { _, _ -> throw IllegalStateException("change") }
+    assertThrows(IllegalStateException::class.java) { core.replace(0, 1, "") }
+    core.onChange = null
+    core.typeText("z")
+    assertEquals(core.document.text(), texts.last())
+    core.close()
+  }
+
+  @Test
+  fun aChangeIsKnownWhileItIsToldAndNotKeptAfter() {
+    val core = EditorCore("one")
+    var made: SidedChange? = null
+    core.onChange = { _, _ -> made = core.made }
+    core.setText("two", keepHistory = false)
+    assertEquals("one", made?.change?.removed)
+    assertNull(core.made)
+    core.close()
+  }
+
+  // The view counts each call of the app as one edit, also one from a listener in the middle of another.
+  @Test
+  fun aCallThatAListenerMakesTellsNoHalfChangedText() {
+    val core = EditorCore("")
+    core.acceptSnippet("f(\${1:a}, \$1, \$1)")
+    val texts = ArrayList<String>()
+    core.onTextChange = { texts.add(core.document.text()) }
+    core.onChange = { _, _ -> core.asOneEdit { core.document.length } }
+    core.typeText("x")
+    assertEquals(listOf("f(x, x, x)"), texts)
     core.close()
   }
 

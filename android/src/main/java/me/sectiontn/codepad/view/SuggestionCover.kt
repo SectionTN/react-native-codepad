@@ -9,7 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import kotlin.math.roundToInt
 
-/** Lies over the place of a tap that took a row. The second half of a double tap can come when the list is gone, or open again. */
+/** Lies over the place of a tap that took a row or ended a snippet, since its second half can come when that is gone. */
 internal class SuggestionCover(context: Context) : View(context) {
   private val side = (2 * REACH_DP * resources.displayMetrics.density).roundToInt()
   private val end = Runnable { leave() }

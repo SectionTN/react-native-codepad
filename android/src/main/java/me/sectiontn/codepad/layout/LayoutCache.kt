@@ -19,6 +19,10 @@ class LayoutCache<T : Any>(capacity: Int) {
     trim()
   }
 
+  fun remove(line: Int) {
+    map.remove(line)
+  }
+
   /** Every entry, least recently used first. The eviction order stays as it is. */
   fun forEachEntry(body: (line: Int, value: T) -> Unit) {
     for ((line, value) in map) body(line, value)
@@ -30,6 +34,11 @@ class LayoutCache<T : Any>(capacity: Int) {
   fun shift(first: Int, oldCount: Int, newCount: Int) {
     if (map.isEmpty()) return
     val delta = newCount - oldCount
+    // An edit inside its lines moves no other one.
+    if (delta == 0 && oldCount <= map.size) {
+      for (line in first until first + oldCount) map.remove(line)
+      return
+    }
     val kept = ArrayList<Pair<Int, T>>(map.size)
     for ((line, value) in map) {
       when {

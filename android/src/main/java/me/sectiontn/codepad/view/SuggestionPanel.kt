@@ -1,18 +1,12 @@
 package me.sectiontn.codepad.view
 
-import android.animation.TimeInterpolator
-import android.animation.ValueAnimator
 import android.content.Context
-import android.os.Build
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.PathInterpolator
-import android.widget.FrameLayout
 import androidx.core.view.ViewConfigurationCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -21,7 +15,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What the popup and the strip share: a list that reuses its rows, every touch on it, and what a screen reader hears. */
-internal abstract class SuggestionPanel(context: Context, protected val host: Host, private val chips: Boolean) : FrameLayout(context) {
+internal abstract class SuggestionPanel(context: Context, protected val host: Host, private val chips: Boolean) : OverlayPanel(context) {
   interface Host {
     /** An item can be taken now, and not from a list that only waits to leave. */
     val open: Boolean
@@ -60,10 +54,6 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
   private var mouseX = Float.NaN
   private var mouseY = Float.NaN
 
-  // The overlay lays the panel out itself, before the frame is drawn.
-  private var placing = false
-  private var ending: Runnable? = null
-
   private val cover = SuggestionCover(context)
   private var upX = 0f
   private var upY = 0f
@@ -95,10 +85,6 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
   )
 
   init {
-    layoutDirection = LAYOUT_DIRECTION_LTR
-    // The editor keeps the focus, and with it the keyboard.
-    descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-    visibility = GONE
     status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     list.layoutManager = manager
@@ -162,102 +148,25 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
     }
   }
 
-  /** Lays the panel out at this size without the window, which would do so a frame later. */
-  fun lay(width: Int, height: Int) {
-    val params = layoutParams
-    if (params.width != width || params.height != height) {
-      // How wide a chip can get depends on it.
-      if (chips && params.width != width) adapter.notifyDataSetChanged()
-      params.width = width
-      params.height = height
-      forceLayout()
-    }
-    if (!isLayoutRequested) return
-    measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
-    layout(left, top, left + width, top + height)
-    list.overScrollMode = if (before() > 0 || behind() > 0) OVER_SCROLL_IF_CONTENT_SCROLLS else OVER_SCROLL_NEVER
-  }
-
-  fun placeAt(x: Int, y: Int) {
-    this.x = x.toFloat()
-    this.y = y.toFloat()
-  }
-
-  /** What [block] changes is laid out by it too, so the window has nothing to lay out. */
-  fun <T> placing(block: () -> T): T {
-    placing = true
-    try {
-      return block()
-    } finally {
-      placing = false
-    }
-  }
-
-  override fun requestLayout() {
-    if (placing) forceLayout() else super.requestLayout()
+  override fun lay(width: Int, height: Int) {
+    // How wide a chip can get depends on it.
+    if (chips && layoutParams.width != width) adapter.notifyDataSetChanged()
+    val stale = isLayoutRequested || layoutParams.width != width || layoutParams.height != height
+    super.lay(width, height)
+    if (stale) list.overScrollMode = if (before() > 0 || behind() > 0) OVER_SCROLL_IF_CONTENT_SCROLLS else OVER_SCROLL_NEVER
   }
 
   fun say(text: String) {
     status.contentDescription = text.ifEmpty { null }
   }
 
-  /** Moves in, from where it is when it was on its way out. */
-  fun enter() {
-    val leaves = ending != null
-    cancelEnd()
-    if (lessMotion()) rest() else moveIn(fromHere = leaves)
-  }
-
-  /** Moves out, then calls [done]. It takes the touches until then, also when nothing moves. */
-  fun leave(done: () -> Unit) {
-    cancelEnd()
-    press.cancel()
-    val end = Runnable {
-      ending = null
-      done()
-    }
-    ending = end
-    if (lessMotion()) {
-      hide()
-      postDelayed(end, leaveMillis)
-    } else {
-      moveOut(end)
-    }
-  }
-
-  /** Off the screen at once. */
-  fun vanish() {
-    cancelEnd()
-    press.cancel()
+  override fun vanish() {
     list.stopScroll()
     say("")
-    placing { visibility = GONE }
-    rest()
+    super.vanish()
   }
 
-  protected abstract val leaveMillis: Long
-
-  protected abstract fun moveIn(fromHere: Boolean)
-
-  protected abstract fun moveOut(end: Runnable)
-
-  /** Cannot be seen any more, and is still there. */
-  protected abstract fun hide()
-
-  /** Ends a motion and looks as an open list does. */
-  protected abstract fun rest()
-
-  private fun cancelEnd() {
-    ending?.let { removeCallbacks(it) }
-    ending = null
-  }
-
-  // Whether the person turned animations off, read when a motion would start.
-  protected fun lessMotion(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    !ValueAnimator.areAnimatorsEnabled()
-  } else {
-    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-  }
+  override fun dropPress() = press.cancel()
 
   // The rows that show take the highlight and the press as they are now.
   private fun repaint() {
@@ -382,12 +291,5 @@ internal abstract class SuggestionPanel(context: Context, protected val host: Ho
       val row = if (text == null) host.rowAt(position) else null
       if (row != null) view.show(row, look, position == selected, row.id == pressed) else view.showMessage(text ?: "", look)
     }
-  }
-
-  protected companion object {
-    private const val OTHER_BUTTONS = MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY
-
-    /** As the web's ease-out. */
-    val EASE_OUT: TimeInterpolator = PathInterpolator(0f, 0f, 0.58f, 1f)
   }
 }

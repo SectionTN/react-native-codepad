@@ -38,6 +38,9 @@ internal class SuggestionController(private val list: CompletionController, priv
     /** Whether a strip has its place: always for an app that asked for one, else on a docked keyboard. */
     val stripStands: Boolean
 
+    /** The chip of a snippet stands in the strip's place while no list is open. */
+    val chipWaits: Boolean
+
     /** Whether the caret's row shows, through everything around the editor that scrolls. */
     fun wordInView(): Boolean
 
@@ -126,7 +129,12 @@ internal class SuggestionController(private val list: CompletionController, priv
     val state = list.current
     if (state.open && state.strip && !screen.stripStands) list.hide()
     if (list.open && update(list.current)) return
-    if (phase == Phase.Open) leave() else if (phase == Phase.Staying && (list.dismissed || !screen.stripStands)) close()
+    when {
+      phase == Phase.Open -> leave()
+      phase != Phase.Staying -> Unit
+      screen.chipWaits -> vanish()
+      list.dismissed || !screen.stripStands -> close()
+    }
   }
 
   /** The editor leaves the window, or draws no list any more. */
@@ -225,7 +233,7 @@ internal class SuggestionController(private val list: CompletionController, priv
     screen.say(text)
   }
 
-  // The list closed in the core. A strip stays a moment, unless the person sent it away.
+  // The list closed in the core. A strip stays a moment, unless the person sent it away or something takes its place.
   private fun leave() {
     look = null
     version = -1
@@ -234,7 +242,9 @@ internal class SuggestionController(private val list: CompletionController, priv
     movedByKey = false
     movedByMouse = false
     say("")
-    if (strip && !list.dismissed && screen.stripStands && !resized) {
+    if (strip && screen.chipWaits) {
+      vanish()
+    } else if (strip && !list.dismissed && screen.stripStands && !resized) {
       phase = Phase.Staying
       screen.stays()
       screen.post(STAY_MS, stay)

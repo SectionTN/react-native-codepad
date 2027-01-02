@@ -59,13 +59,16 @@ class GestureMachine(private val host: Host, private val config: Config) {
   private var taken: Tap? = null
   private var secondHalf = false
 
-  /** A double tap that began on the suggestion list ends on the text when the list is gone by then. */
+  /** A double tap that began on the suggestion list or the bar of a snippet ends on the text when that is gone by then. */
   fun tapTaken(x: Float, y: Float, time: Long) {
     taken = Tap(x, y, time)
   }
 
+  /** Whether a press is the second half of that one. */
+  fun tapRepeats(x: Float, y: Float, time: Long): Boolean = near(taken, x, y, time)
+
   fun down(x: Float, y: Float, time: Long) {
-    secondHalf = near(taken, x, y, time)
+    secondHalf = tapRepeats(x, y, time)
     holdingParent = false
     downX = x
     downY = y

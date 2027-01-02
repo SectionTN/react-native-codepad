@@ -42,6 +42,8 @@ class SuggestionControllerTest {
         t.asStrip = value
       }
 
+    override var chipWaits = false
+
     override fun wordInView() = inView
 
     override fun show(frame: SuggestionFrame): Boolean {
@@ -154,6 +156,38 @@ class SuggestionControllerTest {
     assertEquals("the time starts again", Phase.Staying, s.controller.phase)
     s.t.pass(1)
     assertEquals(Phase.Closing, s.controller.phase)
+  }
+
+  @Test
+  fun theChipOfASnippetTakesThePlaceOfAStripInTheFrameItsListEnds() {
+    val ends = mapOf<String, (Screen) -> Unit>("its word ends" to { it.t.type(" ") }, "Escape" to { it.list.key(CompletionKey.Escape) })
+    for ((how, end) in ends) {
+      val s = Screen()
+      s.stripStands = true
+      s.chipWaits = true
+      s.t.type("co")
+      s.frame()
+      end(s)
+      s.frame()
+      assertEquals(how, Phase.Gone to 1, s.controller.phase to s.vanished)
+      assertEquals(how, 0, s.held)
+    }
+    val staying = Screen()
+    staying.stripStands = true
+    staying.t.type("co")
+    staying.frame()
+    staying.t.type(" ")
+    staying.frame()
+    staying.chipWaits = true
+    staying.frame()
+    assertEquals("one that only stays", Phase.Gone, staying.controller.phase)
+    val popup = Screen()
+    popup.chipWaits = true
+    popup.t.type("co")
+    popup.frame()
+    popup.t.type(" ")
+    popup.frame()
+    assertEquals("a popup has a place of its own", Phase.Closing, popup.controller.phase)
   }
 
   @Test

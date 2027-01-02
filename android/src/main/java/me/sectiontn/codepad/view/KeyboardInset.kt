@@ -31,9 +31,11 @@ internal object KeyboardInset {
   fun applies(softInputMode: Int): Boolean =
     softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
 
-  /** Whether the keyboard rests at the bottom with a top to stand on. [bar] is the navigation bar's height. */
-  fun docked(keyboard: Keyboard, bar: Int, density: Float): Boolean =
-    !keyboard.pans && keyboard.rest - bar > LOWEST_DP * density
+  /** Whether a keyboard with keys rests at the bottom. [bar] is the navigation bar's height. */
+  fun hasKeys(keyboard: Keyboard, bar: Int, density: Float): Boolean = keyboard.rest - bar > LOWEST_DP * density
+
+  /** Whether it has a top to stand on, too. */
+  fun docked(keyboard: Keyboard, bar: Int, density: Float): Boolean = !keyboard.pans && hasKeys(keyboard, bar, density)
 
   /** The part of [strip] a keyboard brings with it, which grows with the keyboard so that the text does not jump. */
   fun roomOnKeyboard(keyboard: Keyboard, bar: Int, strip: Int, density: Float): Int =
