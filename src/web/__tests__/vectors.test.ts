@@ -21,7 +21,13 @@ import {
   type CompletionState,
   fitCompletionBox,
 } from '../core/Completions';
-import { EditorCore, type MoveUnit, SearchError, type WebChange } from '../core/EditorCore';
+import {
+  type ChangeOrigin,
+  EditorCore,
+  type MoveUnit,
+  SearchError,
+  type WebChange,
+} from '../core/EditorCore';
 import { type Anchor, Layout } from '../core/Layout';
 import type { CoreModule } from '../core/module';
 import { countLabel, kindLabel, labelParts, scrollToRow } from '../suggestionStyle';
@@ -69,6 +75,7 @@ class VectorRunner {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private pressedId = -1;
   private versionBefore = 0;
+  private snippetBefore = 0;
   // The next popup op starts from its side and width, as a view does while its list is open.
   private box: CompletionBox | null = null;
 
@@ -108,6 +115,7 @@ class VectorRunner {
       this.asked = null;
       this.keyResult = null;
       this.versionBefore = this.completionState?.version ?? 0;
+      this.snippetBefore = this.core.snippets.state.version;
       this.apply(op);
       this.changes.push(...this.core.takeChanges());
       if (op.expect) this.check(op.expect as Json, `after op ${i + 1} (${string(op, 'op')})`);
@@ -125,7 +133,12 @@ class VectorRunner {
     const vp = this.layoutView;
     switch (name) {
       case 'replace':
-        core.replace(int(op, 'start'), int(op, 'end'), string(op, 'text'));
+        core.replace(
+          int(op, 'start'),
+          int(op, 'end'),
+          string(op, 'text'),
+          (op.origin as ChangeOrigin | undefined) ?? 'api',
+        );
         break;
       case 'setSelection':
         core.setSelection(int(op, 'anchor'), int(op, 'head'));
@@ -143,7 +156,7 @@ class VectorRunner {
         core.typeText(string(op, 'text'));
         break;
       case 'insertText':
-        core.insertText(string(op, 'text'));
+        core.insertText(repeated(op));
         break;
       case 'setText':
         core.setText(string(op, 'text'), bool(op, 'keepHistory', false));
@@ -219,7 +232,7 @@ class VectorRunner {
         this.lastResult = core.replaceCurrent(string(op, 'text'));
         break;
       case 'replaceAll':
-        this.lastResult = core.replaceAll(string(op, 'text'));
+        this.lastResult = core.replaceAll(repeated(op));
         break;
       case 'clearSearch':
         core.clearSearch();
@@ -299,12 +312,18 @@ class VectorRunner {
         const counts =
           template === undefined ? [] : Array.from({ length: 100 }, (_, i) => text(i + 1));
         if (own !== undefined) counts[Math.min(n, 100) - 1] = own;
-        this.lastResult = countLabel({ loading: '', empty: '', counts, kinds: [] }, n);
+        this.lastResult = countLabel(
+          { loading: '', empty: '', counts, kinds: [], next: '', done: '' },
+          n,
+        );
         break;
       }
       case 'kindLabel': {
         const { kinds, kind } = op as { kinds: string[]; kind: CompletionKind };
-        this.lastResult = kindLabel({ loading: '', empty: '', counts: [], kinds }, kind);
+        this.lastResult = kindLabel(
+          { loading: '', empty: '', counts: [], kinds, next: '', done: '' },
+          kind,
+        );
         break;
       }
       case 'labelRuns': {
@@ -415,6 +434,34 @@ class VectorRunner {
         this.syncCompletions();
         break;
       }
+      // Opens the list by hand and takes the one row of the answer.
+      case 'snippet': {
+        core.completions.configure({
+          enabled: true,
+          builtIn: false,
+          provider: true,
+          triggerCharacters: '',
+          minLength: 2,
+        });
+        this.took(core.completions.show(core.snapshot, this.completionFlags));
+        const filter = this.asked?.word ?? '';
+        const item = { label: 'x', insert: string(op, 'text'), filter, snippet: true };
+        const { items, text } = packAnswer([item]);
+        const answered = core.completions.answer(this.askedIds.at(-1) ?? 0, items, text, false);
+        expectEqual('somebody waits for the snippet', answered, true);
+        this.lastResult = core.completions.accept();
+        this.syncCompletions(CompletionFlags.Typed);
+        break;
+      }
+      case 'next':
+        this.lastResult = core.snippets.move(true);
+        break;
+      case 'previous':
+        this.lastResult = core.snippets.move(false);
+        break;
+      case 'endSnippet':
+        core.snippets.end();
+        break;
       default:
         throw new Error(`op not implemented: ${name}`);
     }
@@ -526,8 +573,31 @@ class VectorRunner {
         expect.error,
       );
     }
+    this.checkSnippet(expect, at);
     this.checkLayout(expect, at);
     this.checkCompletions(expect, at);
+  }
+
+  // stop is the current one or null, stops the ranges and flags of all: c for current, = for its copies, 0 for the last.
+  private checkSnippet(expect: Json, at: string): void {
+    const state = this.core.snippets.state;
+    const same = (key: string, actual: unknown, expected: unknown) =>
+      expectEqual(`${key} ${at}`, actual, expected);
+    if ('stop' in expect)
+      same('stop', state.active ? [state.range.start, state.range.end] : null, expect.stop);
+    if (typeof expect.hasPrevious === 'boolean')
+      same('hasPrevious', state.hasPrevious, expect.hasPrevious);
+    if (typeof expect.nextIsLast === 'boolean')
+      same('nextIsLast', state.nextIsLast, expect.nextIsLast);
+    if (expect.stops) {
+      const stops = this.core.snippets.stops.map(
+        (s) =>
+          `${s.range.start} ${s.range.end}${s.current ? ' c' : ''}${s.copy ? ' =' : ''}${s.last ? ' 0' : ''}`,
+      );
+      same('stops', stops, expect.stops);
+    }
+    if (typeof expect.snippetMoved === 'boolean')
+      same('snippetMoved', state.version !== this.snippetBefore, expect.snippetMoved);
   }
 
   private checkCompletions(expect: Json, at: string): void {
@@ -657,7 +727,8 @@ function packAnswer(list: Json[]): { items: number[]; text: string } {
     for (const key of ['label', 'insert', 'detail', 'filter', 'sort']) items.push(add(o[key]));
     const [start, end] = (o.range as [number, number] | undefined) ?? [-1, -1];
     const extra = (o.extra as [number, number, string][] | undefined) ?? [];
-    items.push((o.kind as number | undefined) ?? COMPLETION_TEXT, 0, start, end, extra.length);
+    const kind = (o.kind as number | undefined) ?? COMPLETION_TEXT;
+    items.push(kind, o.snippet === true ? 1 : 0, start, end, extra.length);
     for (const e of extra) items.push(e[0], e[1], add(e[2]));
   }
   return { items, text };
@@ -712,6 +783,11 @@ function string(o: Json, key: string): string {
   const v = o[key];
   if (typeof v !== 'string') throw new Error(`missing string ${key}`);
   return v;
+}
+
+// The op's text, times over for one too long to write out.
+function repeated(op: Json): string {
+  return string(op, 'text').repeat((op.times as number | undefined) ?? 1);
 }
 
 function bool(o: Json, key: string, fallback: boolean): boolean {

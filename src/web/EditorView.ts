@@ -14,6 +14,7 @@ import type {
   Rect,
   SearchHit,
   SearchQuery,
+  SnippetEvent,
   Suggestions,
   Theme,
 } from '../types';
@@ -23,6 +24,7 @@ import { clippedBy, drawnScale } from './clip';
 import { EditorCore, type MoveUnit, type WebChange } from './core/EditorCore';
 import { Layout } from './core/Layout';
 import type { CoreModule } from './core/module';
+import type { SnippetStop } from './core/Snippets';
 import {
   measureBaseline,
   measureTextBox,
@@ -38,15 +40,17 @@ import { CaretMover, type LineGeometry } from './input/CaretMover';
 import type { HandleKind } from './input/GestureMachine';
 import { InputHost } from './input/InputHost';
 import { keyboardTopIn, overlapOf, visibleBottomIn, watchViewport } from './input/keyboardInset';
-import { completionKey, keyCommand } from './input/keys';
+import { completionKey, keyCommand, snippetKey } from './input/keys';
 import { type Box, PointerHost } from './input/PointerHost';
 import { lineUnit } from './input/units';
 import { WebInputSession } from './input/WebInputSession';
 import { ensureInjected, ensureLanguage, onRegistered } from './loader';
 import { probeKey, probing, registerView, requestPump } from './pump';
+import { SnippetController } from './SnippetController';
 import type { WordBox } from './SuggestionPopup';
 import { SuggestionsView } from './SuggestionsView';
 import { firstEndingAfter, SearchController } from './search';
+import { stopBoxes, stopColors } from './stops';
 import { forgetWidths } from './suggestionStyle';
 import { type CssTheme, type CssTokenStyle, cssTheme } from './theme';
 
@@ -72,6 +76,8 @@ export type ViewOptions = {
   onScroll?: (x: number, y: number, contentWidth: number, contentHeight: number) => void;
   onFirstDraw?: () => void;
   onChange?: (change: WebChange) => void;
+  // Once after the changes of each edit, for a listener of the whole text.
+  onText?: () => void;
   onSelection?: (anchor: number, head: number, revision: number) => void;
   suggestions: Suggestions;
   autoFocus: boolean;
@@ -86,6 +92,7 @@ export type ViewOptions = {
   popup?: NativePopupColors;
   onCompletionRequest?: (request: NativeCompletionRequest) => void;
   onCompletions?: (list: NativeCompletions) => void;
+  onSnippet?: (snippet: SnippetEvent | null) => void;
 };
 
 export type GapRect = { line: number; rect: Rect };
@@ -124,6 +131,10 @@ const LINE_SCROLL_MS = 250;
 const INT32_MAX = 2147483647;
 // The keyboard top the core reads as no keyboard.
 const NO_KEYBOARD = INT32_MAX;
+// The most edits of one batch whose lines keep their colors. A replace all can bring thousands.
+const MAX_KEPT = 256;
+// More units than a line can have.
+const REST_OF_LINE = 2 ** 30;
 // How long the insertion handle shows after a tap, as Android.
 const INSERTION_HANDLE_MS = 4000;
 
@@ -192,8 +203,13 @@ type LineUnderlines = {
   descs: Map<number, string>;
 };
 
-// The edited line's previous spans moved along an edit that stayed inside it, kept until a parse lands.
-type Kept = { line: number; revision: number; spans: Int32Array | null; tail: Int32Array | null };
+// The spans the edited lines had, moved along with each edit, kept until a parse lands.
+type Kept = { revision: number; spans: Map<number, Int32Array> };
+
+// Takes the offsets it comes with through at, since the end of a composed word can move the text before it runs.
+type Edit = (at: (offset: number) => number) => void;
+// The changes of one edit to tell, and how many of them went out. after: what is told once all of them are.
+type Batch = { events: (() => void)[]; sent: number; after: (() => void)[] };
 
 // One editor drawn as DOM lines from the core, outside React's render. The web twin of CodeEditorView.swift.
 export class EditorView {
@@ -246,6 +262,8 @@ export class EditorView {
     this.invalidate();
   };
   private readonly completions: CompletionController;
+  // The placeholders of the last accepted suggestion, while the user fills them in.
+  private readonly snippet: SnippetController;
   // The list the editor draws itself, null without one.
   private suggestionsView: SuggestionsView | null = null;
   // What the strip has of the bottom since the last press ended.
@@ -263,19 +281,24 @@ export class EditorView {
     // The click follows in the same task.
     setTimeout(() => {
       this.pressed = false;
-      if (!this.pressUsed) this.leaveList();
+      if (!this.pressUsed) this.focusLeft();
     }, 0);
   };
-  // The key the list took, until it comes up.
-  private listKeyDown: string | null = null;
+  // The key the list or a snippet took, until it comes up.
+  private takenKey: string | null = null;
   private readonly onKeyUp = (e: Event) => {
     this.completions.keyUp();
     // The dialog of react-native-web closes when Escape comes up.
-    if ((e as KeyboardEvent).key === this.listKeyDown) e.stopPropagation();
-    this.listKeyDown = null;
+    if ((e as KeyboardEvent).key !== this.takenKey) return;
+    e.stopPropagation();
+    this.takenKey = null;
   };
   // An edit whose listeners still run, which can edit again.
   private applying = false;
+  // The events of that edit, with those of the edits its listeners made since, and how many of them went out.
+  private batch: Batch = { events: [], sent: 0, after: [] };
+  // The revision of the last text an app was told of.
+  private toldText = -1;
   // The scroll at the last frame, and whether something around the editor scrolled since.
   private listScroll = { x: 0, y: 0 };
   private listMoved = false;
@@ -327,6 +350,9 @@ export class EditorView {
   // The bracket pair for a revision, caret and snapshot, so a scroll does not look it up again.
   private bracketPair: { key: string; pair: number[] | null } = { key: '', pair: null };
   private readonly bracketMarks = new Map<Entry, LineMarks>();
+  // The boxes of the placeholders, under everything but the line backgrounds. Made with the first ones.
+  private stopLayer: HTMLDivElement | null = null;
+  private readonly stopMarks = new Map<Entry, LineMarks>();
   // An animated scrollToLine: the scroll it started from, when, and the line it ends on.
   private lineScroll: { line: number; from: number; start: number } | null = null;
   private readonly stopLineScrollEvent = () => {
@@ -393,6 +419,8 @@ export class EditorView {
   private insertionTimer: ReturnType<typeof setTimeout> | undefined;
   // A handle drag: the finger's offset below the handle's top, and the selection end that stays.
   private handleDrag: { dy: number; fixed: number } | null = null;
+  // The selection is a placeholder that the editor chose, which shows no handles until a finger touches the text.
+  private choseStop = false;
   // A press on the text or the line numbers keeps the focus, so a click in a focused editor never blurs it.
   private readonly onMouseDownEvent = (e: MouseEvent) => {
     const target = e.target as Node;
@@ -456,6 +484,10 @@ export class EditorView {
       strip: () => this.suggestionsView?.opensStrip() ?? false,
       wake: requestPump,
     });
+    this.snippet = new SnippetController(this.core, () => {
+      const listener = this.o.onSnippet;
+      return listener && ((snippet) => this.safely(() => listener(snippet)));
+    });
     this.input = new InputHost(this.root, this.session, {
       keyDown: (e) => this.keyDown(e),
       clipboard: (cut) => this.clipboard(cut),
@@ -473,12 +505,12 @@ export class EditorView {
           this.pageShort = false;
           this.pageRoomSeen = null;
         }
-        if (!focused && !this.pressed) this.leaveList();
+        if (!focused && !this.pressed) this.focusLeft();
         this.safely(() => (focused ? this.o.onFocus?.(this.input.textarea) : this.o.onBlur?.()));
         this.invalidate();
       },
       changed: (typed) => {
-        this.completions.afterInput(typed);
+        this.afterInput(typed);
         this.invalidate();
       },
       history: (undo) => {
@@ -605,6 +637,7 @@ export class EditorView {
     }
     if (before.completions !== this.o.completions || before.readOnly !== this.o.readOnly) {
       const enabled = this.o.completions.enabled && !this.o.readOnly;
+      if (!enabled) this.endSnippet();
       this.drawList(enabled && this.o.completions.display !== 'none');
       this.completions.configure({ ...this.o.completions, enabled });
       this.listenForList(enabled);
@@ -624,6 +657,7 @@ export class EditorView {
     if (id === this.language) return;
     this.language = id;
     this.languageReady = false;
+    this.kept = null;
     this.missed.clear();
     this.refreshedFor.clear();
     this.core.setLanguage('');
@@ -640,7 +674,7 @@ export class EditorView {
   }
 
   // Runs an edit, then hands its changes and selection to the cache and the listeners. typed: as from a keyboard.
-  apply(edit: () => void, typed = false): void {
+  apply(edit: Edit, typed = false): void {
     if (this.destroyed) return;
     const nested = this.applying;
     this.applying = true;
@@ -650,35 +684,72 @@ export class EditorView {
       this.applying = nested;
     }
     // Once per batch: the edit of a listener belongs to the one around it, and the keyboard's own reports back itself.
-    if (!nested && !this.inputting) this.completions.afterInput(typed, true);
+    if (!nested && !this.inputting) this.afterInput(typed, true);
   }
 
-  private applyNow(edit: () => void): void {
+  // Once after each batch of edits and caret moves, as CompletionController.afterInput.
+  private afterInput(typed: boolean, byApp = false): void {
+    this.completions.afterInput(typed, byApp);
+    this.snippet.sync();
+  }
+
+  private applyNow(edit: Edit): void {
     const outside = !this.inputting;
+    let first: WebChange[] = [];
     // An edit from outside the keyboard ends a composition first, so it undoes on its own.
-    if (outside) this.session.external();
-    edit();
-    const changes = this.core.takeChanges();
+    if (outside && this.session.holds) {
+      this.session.external();
+      // The copies of a linked placeholder in front of it, which wait for that end.
+      first = this.core.takeChanges();
+    }
+    edit((offset) => first.reduce(movedBy, offset));
+    const changes = [...first, ...this.core.takeChanges()];
     if (changes.length) {
       this.hideInsertion();
       this.hideMenu();
     }
-    for (const change of changes) {
-      this.search.onChange(change);
-      this.changed(change, changes.length);
-    }
+    for (const change of changes) this.search.onChange(change);
+    this.changed(changes);
+    if (changes.length && this.pointer.dragging)
+      this.pointer.follow((offset) => changes.reduce(movedBy, offset));
     const s = this.core.selection;
     // The insertion handle belongs to a caret, so a range ends it.
     if (s.anchor !== s.head) this.hideInsertion();
     const moved = s.anchor !== this.lastSelection.anchor || s.head !== this.lastSelection.head;
     if (moved) this.lastSelection = s;
+    if (moved && changes.length === 0) this.choseStop = false;
     if (moved && !this.movingVertically) this.mover.reset();
     if (outside && this.pointerSelecting) this.textareaStale = true;
     else if (outside) this.syncTextarea();
     this.invalidate();
+    const { revision } = this.core;
+    const events = changes.map((change) => () => this.o.onChange?.(change));
+    const after: (() => void)[] = [];
+    if (changes.length) after.push(() => this.tellText());
+    if (moved) after.push(() => this.o.onSelection?.(s.anchor, s.head, revision));
+    // A listener made this edit. What is left of the one it heard of comes first, its text and its selection too.
+    const outer = this.batch;
+    const before = outer.after.splice(0);
+    if (outer.sent < outer.events.length) {
+      for (const list of [before, events, after])
+        for (const event of list) outer.events.push(event);
+      return;
+    }
+    events.unshift(...before);
+    const batch: Batch = { events, sent: 0, after };
+    this.batch = batch;
     // Listeners run last, so one that throws leaves the editor and the textarea in step.
-    for (const change of changes) this.safely(() => this.o.onChange?.(change));
-    if (moved) this.safely(() => this.o.onSelection?.(s.anchor, s.head, this.core.revision));
+    while (batch.sent < events.length) this.safely(events[batch.sent++] as () => void);
+    while (after.length) this.safely(after.shift() as () => void);
+    // Or the texts of the changes would stay in memory until the next edit.
+    this.batch = { events: [], sent: 0, after: [] };
+  }
+
+  // Not again when a listener's edit was in the last one already.
+  private tellText(): void {
+    if (this.toldText === this.core.revision) return;
+    this.toldText = this.core.revision;
+    this.o.onText?.();
   }
 
   focus(): void {
@@ -744,11 +815,14 @@ export class EditorView {
   // A selection from a mouse drag or a held touch, which skips the textarea write until the gesture ends.
   private pointerSelect(anchor: number, head: number): void {
     this.pointerSelecting = this.pointer.dragging;
+    const { holds } = this.session;
     try {
-      this.apply(() => this.core.setSelection(anchor, head));
+      this.apply((at) => this.core.setSelection(at(anchor), at(head)));
     } finally {
       this.pointerSelecting = false;
     }
+    // The end of a composition can have moved the text, and the next place of the pointer is read from what is drawn.
+    if (holds) this.draw();
   }
 
   private syncTextarea(): void {
@@ -759,6 +833,10 @@ export class EditorView {
   private pointerDown(kind: string): void {
     const touch = kind !== 'mouse';
     if (!touch) this.hideInsertion();
+    if (touch && this.choseStop) {
+      this.choseStop = false;
+      this.invalidate();
+    }
     if (touch === this.touchMode) return;
     this.touchMode = touch;
     this.invalidate();
@@ -892,7 +970,8 @@ export class EditorView {
 
   // Whether the ends take handles, drawn or faded: after a touch, while the editor has the focus or the finger.
   private touchHandles(): boolean {
-    return this.touchMode && (this.input.focused || this.pointer.holdsTouch);
+    const touched = this.touchMode && !this.choseStop;
+    return touched && (this.input.focused || this.pointer.holdsTouch);
   }
 
   // The handles a touch shows, each at its end's row in the text layer, read before the draw writes.
@@ -998,7 +1077,7 @@ export class EditorView {
     const to = Math.max(anchor, head);
     if (this.destroyed || from === to) return null;
     const text = this.core.text(from, to);
-    if (cut && !this.o.readOnly) this.perform(() => this.core.inputReplace(from, to, ''));
+    if (cut && !this.o.readOnly) this.perform((at) => this.core.inputReplace(at(from), at(to), ''));
     return text;
   }
 
@@ -1008,10 +1087,15 @@ export class EditorView {
     // A key during a drag acts on the selection the drag made, so the textarea takes it first.
     if (this.textareaStale) this.syncTextarea();
     this.completions.keyDown(e);
-    if (this.completions.open && this.listKey(e)) {
-      // Escape closes the list and not the dialog around the editor.
+    if (!e.repeat && e.key === this.takenKey) this.takenKey = null;
+    // A key that is held did its one thing, but for those that go through the list.
+    const held = e.repeat && e.key === this.takenKey;
+    const once = held && !/^(Arrow|Page)/.test(e.key);
+    const taken = !once && this.completions.open && this.listKey(e);
+    if (taken || held || (this.snippet.active && this.stopKey(e))) {
+      // Escape closes the list or ends the snippet, and not the dialog around the editor.
       e.stopPropagation();
-      this.listKeyDown = e.key;
+      this.takenKey = e.key;
       return true;
     }
     const command = keyCommand(e, MAC);
@@ -1051,6 +1135,31 @@ export class EditorView {
     return result === 'accept' ? this.acceptCompletion(-1) : result === 'handled';
   }
 
+  // A key of the placeholders, once an open list passed on it. False when it does what it does without them.
+  private stopKey(e: KeyboardEvent): boolean {
+    const key = snippetKey(e);
+    if (key !== 'end') return key !== null && this.moveStop(key === 'next');
+    this.endSnippet();
+    return true;
+  }
+
+  // Selects the next placeholder or the one before, and takes the focus. False without a snippet.
+  moveStop(forward: boolean): boolean {
+    if (this.destroyed || !this.snippet.active) return false;
+    let moved = false;
+    this.perform(() => {
+      moved = this.core.snippets.move(forward);
+    });
+    if (moved) this.choseStop = true;
+    if (moved && !this.focused) this.focus();
+    return moved;
+  }
+
+  // The text and the selection stay.
+  private endSnippet(): void {
+    if (this.snippet.active) this.apply(() => this.core.snippets.end());
+  }
+
   private drawList(on: boolean): void {
     if (on === (this.suggestionsView !== null)) return;
     this.suggestionsView?.destroy();
@@ -1060,6 +1169,9 @@ export class EditorView {
           wordBox: (start, end) => this.wordBox(start, end),
           accept: (id) => this.acceptItem(() => this.completions.acceptId(id)),
           tapTaken: (x, y, time) => this.pointer.tapTaken(x, y, time),
+          tapRepeats: (x, y, time) => this.pointer.tapRepeats(x, y, time),
+          snippet: () => this.snippet.current,
+          next: () => this.moveStop(true) && this.snippet.active,
           wake: requestPump,
         })
       : null;
@@ -1097,7 +1209,9 @@ export class EditorView {
     let accepted = false;
     this.perform(() => {
       accepted = accept();
+      if (accepted) this.snippet.sync(true);
     });
+    if (accepted) this.choseStop = true;
     if (accepted && !this.focused) this.focus();
     return accepted;
   }
@@ -1106,8 +1220,12 @@ export class EditorView {
     if (!this.destroyed) this.completions.answer(id, answer);
   }
 
-  private leaveList(): void {
-    if (!this.destroyed && !this.focused) this.completions.hide();
+  // Nobody types here any more, so the list and the snippet end.
+  private focusLeft(): void {
+    if (this.destroyed || this.focused) return;
+    this.completions.hide();
+    // Chrome blurs the textarea while a finger selects, and its release focuses it again.
+    if (!this.pointer.holdsTouch) this.endSnippet();
   }
 
   private listenForList(on: boolean): void {
@@ -1120,7 +1238,7 @@ export class EditorView {
   }
 
   // Runs an edit or a move from a key or the ref, then shows the caret.
-  private perform(edit: () => void, typed = false): void {
+  private perform(edit: Edit, typed = false): void {
     this.hideMenu();
     this.pointer.endWait();
     this.revealing = true;
@@ -1136,7 +1254,7 @@ export class EditorView {
     const target = this.mover.target(this.core, this.geometry, head, rows);
     this.movingVertically = true;
     try {
-      this.perform(() => this.core.setSelection(extend ? anchor : target, target));
+      this.perform((at) => this.core.setSelection(at(extend ? anchor : target), at(target)));
     } finally {
       this.movingVertically = false;
     }
@@ -1266,6 +1384,7 @@ export class EditorView {
     const to = Math.max(anchor, head);
     const selected = from < to ? this.rangeRects(from, to) : [];
     const writeDecorations = this.planDecorations();
+    const writeStops = this.snippet.active || this.stopMarks.size > 0 ? this.planStops() : null;
     const writeMatches = this.planMatches(rootBox, from, to);
     const writeBrackets = this.planBrackets();
     const ends = this.handleEnds(from, to, rootBox, box);
@@ -1313,6 +1432,7 @@ export class EditorView {
       );
     }
     writeDecorations();
+    writeStops?.();
     writeMatches();
     writeBrackets();
     this.handles.place(ends, this.css.cursor, handleHeight);
@@ -1344,10 +1464,10 @@ export class EditorView {
   }
 
   // The page boxes of columns a to b of a drawn line, read per text node so an underline span's padded box is left out.
-  private columnRects(entry: Entry, a: number, b: number): DOMRect[] {
+  private columnRects(entry: Entry, a: number, b: number, runs = textRuns(entry.el)): DOMRect[] {
     const range = document.createRange();
     const rects: DOMRect[] = [];
-    for (const { node, at } of textRuns(entry.el)) {
+    for (const { node, at } of runs) {
       const end = at + node.data.length;
       if (end <= a || at >= b) continue;
       range.setStart(node, Math.max(a, at) - at);
@@ -1713,6 +1833,62 @@ export class EditorView {
       }
       return marks;
     });
+  }
+
+  // Reads where the placeholders stand on the lines they changed on and returns the writes. Without a snippet they go.
+  private planStops(): () => void {
+    if (!this.stopLayer) {
+      this.stopLayer = div('position:absolute;left:0;top:0;pointer-events:none;');
+      this.matchLayer.before(this.stopLayer);
+    }
+    const { first, last } = this.drawnWindow;
+    const shown = this.snippet.active && last >= first;
+    const lo = shown ? this.core.lineStart(first) : 0;
+    const hi = shown ? this.core.lineEnd(last) : -1;
+    const parts = new Map<number, { stop: SnippetStop; a: number; b: number }[]>();
+    for (const stop of this.snippet.stops) {
+      const { start, end } = stop.range;
+      if (end < lo || start > hi) continue;
+      const to = Math.min(this.core.lineAt(end), last);
+      for (let line = Math.max(this.core.lineAt(start), first); line <= to; line++) {
+        const from = this.core.lineStart(line);
+        const a = Math.max(start, from) - from;
+        const b = Math.min(end, this.core.lineEnd(line)) - from;
+        // A line break alone has nothing to stand behind.
+        if (b === a && start !== end) continue;
+        const list = parts.get(line);
+        if (list) list.push({ stop, a, b });
+        else parts.set(line, [{ stop, a, b }]);
+      }
+    }
+    const wanted = new Map<number, string>();
+    for (const [line, list] of parts) {
+      const marks = list.map(({ stop: { current, copy, last }, a, b }) =>
+        [a, b, Number(current || copy), Number(last)].join(),
+      );
+      wanted.set(line, `${this.overlayVersion}|${marks.join(';')}`);
+    }
+    return this.planLines(this.stopLayer, this.stopMarks, wanted, (line, entry, lineBox) => {
+      const runs = textRuns(entry.el);
+      return (parts.get(line) ?? []).flatMap(({ stop, a, b }) => {
+        const { fill, line: edge } = stopColors(stop, this.css.foreground);
+        const look = `${fill ? `background:${fill};` : ''}${edge ? `border:1px solid ${edge};` : ''}`;
+        const rects = b > a ? this.columnRects(entry, a, b, runs) : [this.emptyRect(entry, a)];
+        return stopBoxes(rects, lineBox, this.rowHeight, this.textBox).map((box) => {
+          const el = div(
+            `position:absolute;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;border-radius:3px;box-sizing:border-box;${look}`,
+          );
+          el.dataset.stop = '';
+          return el;
+        });
+      });
+    });
+  }
+
+  // The place of the caret at a column of a drawn line, with no width.
+  private emptyRect(entry: Entry, column: number): DOMRect {
+    const { x, top, height } = caretEdge(entry.el, column);
+    return new DOMRect(x, top, 0, height);
   }
 
   // Scrolls to the caret when it is out of view, to the line start too when both fit.
@@ -2132,6 +2308,7 @@ export class EditorView {
     this.followList();
     this.suggestionsView?.draw(this.listSeen);
     this.completions.report();
+    this.snippet.report();
   }
 
   private drawFrame(): void {
@@ -2222,6 +2399,8 @@ export class EditorView {
 
   destroy(): void {
     if (this.destroyed) return;
+    // The copies that wait for the end of a composition, which the app would miss.
+    if (this.session.holds) this.apply(() => {});
     this.destroyed = true;
     this.unregister();
     this.offRegistered();
@@ -2245,6 +2424,7 @@ export class EditorView {
     this.watchList(false);
     this.drawList(false);
     this.completions.close();
+    this.snippet.close();
     this.core.close();
     // The engine finishes closing in the pump, which may have no other editor to run for.
     requestPump();
@@ -2833,85 +3013,86 @@ export class EditorView {
     return span;
   }
 
-  // Moves the cache along an edit and keeps the edited line's spans shifted until the parse catches up.
-  private changed(change: WebChange, count: number): void {
-    if (count > 1) {
+  // Moves the cache along a batch of edits and keeps the edited lines' spans shifted until the parse catches up.
+  private changed(changes: WebChange[]): void {
+    if (changes.length > MAX_KEPT) {
       this.urgent = this.languageReady;
       this.kept = null;
       this.dropLines();
       return;
     }
-    const first = this.core.lineAt(change.start);
-    const oldCount = lineSpan(change.removed);
-    const newCount = lineSpan(change.inserted);
-    // Colors the edited lines show, from the cache or from an earlier edit since the last frame.
-    const inside = (line: number) => line >= first && line < first + oldCount;
-    const kept = this.kept;
-    let colored =
-      kept !== null &&
-      ((inside(kept.line) && kept.spans !== null) || (inside(kept.line + 1) && kept.tail !== null));
-    for (const [line, entry] of this.cache) {
-      if (colored) break;
-      colored = inside(line) && entry.spans !== null;
-    }
-    this.keepSpans(first, oldCount, newCount, change);
-    if (colored && this.kept === null) this.urgent = true;
-    const delta = newCount - oldCount;
+    for (const change of changes) this.changedOnce(change);
+    if (this.kept) this.kept.revision = this.core.revision;
+  }
+
+  // A letter in a linked placeholder comes as one change for each copy, each with the lines as they were then.
+  private changedOnce(change: WebChange): void {
+    const { line, column, removed, removedLength, inserted, insertedLength } = change;
+    const last = line + lineSpan(removed) - 1;
+    const added = lineSpan(inserted) - 1;
+    const head = this.shownSpans(line);
+    const entry = this.cache.get(line);
     // An edit inside one line moves no other line.
-    if (oldCount === 1 && newCount === 1) {
-      const entry = this.cache.get(first);
+    if (last === line && added === 0) {
+      if (!head && entry?.spans) this.urgent = true;
       if (entry) entry.stale = true;
+      this.keep(line, head && shiftSpans(this.m, head, column, removedLength, insertedLength));
       return;
     }
+    const inside = (at: number) => at >= line && at <= last;
+    const colored =
+      [...this.cache].some(([at, { spans }]) => inside(at) && spans) ||
+      [...(this.kept?.spans.keys() ?? [])].some(inside);
+    const enter = last === line && removedLength === 0 && added === 1 && inserted.startsWith('\n');
+    if (colored && !(enter && head)) this.urgent = true;
+    // What stands in front of the edit and behind it, where the lines it is on begin and end now.
+    const tail = last === line ? head : this.shownSpans(last);
+    const from = last === line ? column + removedLength : afterBreak(removed);
+    const to = added === 0 ? column + insertedLength : afterBreak(inserted);
+    const before = head && shiftSpans(this.m, head, column, REST_OF_LINE, 0);
+    const behind = tail && shiftSpans(this.m, tail, 0, from, to);
+    const delta = line + added - last;
+    const kept = [...(this.kept?.spans ?? [])];
+    this.kept?.spans.clear();
+    for (const [at, spans] of kept) if (!inside(at)) this.keep(at > last ? at + delta : at, spans);
+    if (added === 0) this.keep(line, Int32Array.from([...(before ?? []), ...(behind ?? [])]));
+    else {
+      this.keep(line, before);
+      this.keep(line + added, behind);
+    }
     const moved: [number, Entry][] = [];
-    for (const [line, entry] of this.cache) {
-      if (line < first) moved.push([line, entry]);
-      else if (line >= first + oldCount) moved.push([line + delta, entry]);
-      else entry.el.remove();
+    for (const [at, one] of this.cache) {
+      if (at < line) moved.push([at, one]);
+      else if (at > last) moved.push([at + delta, one]);
+      else one.el.remove();
     }
     this.cache.clear();
     this.attached.clear();
-    for (const [line, entry] of moved) {
-      entry.el.dataset.line = String(line);
-      this.cache.set(line, entry);
-      if (entry.el.isConnected) this.attached.add(line);
+    for (const [at, one] of moved) {
+      one.el.dataset.line = String(at);
+      this.cache.set(at, one);
+      if (one.el.isConnected) this.attached.add(at);
     }
+  }
+
+  // Only lines with colors, so an editor that shows none keeps nothing.
+  private keep(line: number, spans: Int32Array | null): void {
+    if (!spans?.length) {
+      this.kept?.spans.delete(line);
+      return;
+    }
+    this.kept ??= { revision: this.core.revision, spans: new Map() };
+    this.kept.spans.set(line, spans);
   }
 
   // The spans a line shows now: its cache entry, else what an edit since the last frame kept for it.
   private shownSpans(line: number): Int32Array | null {
     const entry = this.cache.get(line);
-    if (entry && !entry.stale) return entry.spans;
-    const kept = this.kept;
-    if (!kept) return null;
-    if (line === kept.line) return kept.spans;
-    return line === kept.line + 1 ? kept.tail : null;
-  }
-
-  private keepSpans(first: number, oldCount: number, newCount: number, change: WebChange): void {
-    const spans = this.shownSpans(first);
-    this.kept = null;
-    if (oldCount !== 1 || !spans) return;
-    const column = change.start - this.core.lineStart(first);
-    const revision = this.core.revision;
-    if (newCount === 1) {
-      const kept = shiftSpans(this.m, spans, column, change.removedLength, change.insertedLength);
-      this.kept = { line: first, revision, spans: kept, tail: null };
-    } else if (newCount === 2 && change.removedLength === 0 && change.inserted.startsWith('\n')) {
-      const added = change.insertedLength - 1;
-      const tail = shiftSpans(this.m, spans, 0, column, added);
-      const lineLength = this.core.lineEnd(first + 1) - this.core.lineStart(first + 1);
-      const head = shiftSpans(this.m, spans, column, lineLength - added, 0);
-      this.kept = { line: first, revision, spans: head, tail };
-    }
+    return entry && !entry.stale ? entry.spans : (this.kept?.spans.get(line) ?? null);
   }
 
   private keptSpans(line: number, revision: number): Int32Array | null {
-    const kept = this.kept;
-    if (!kept || kept.revision !== revision) return null;
-    if (line === kept.line) return kept.spans;
-    if (line === kept.line + 1) return kept.tail;
-    return null;
+    return this.kept?.revision === revision ? (this.kept.spans.get(line) ?? null) : null;
   }
 }
 
@@ -2995,6 +3176,12 @@ function blinkStyle(): void {
   document.head.append(style);
 }
 
+// Where an offset is after a change. One in the text that went away goes to the end of the new one at most.
+function movedBy(offset: number, { start, removedLength, insertedLength }: WebChange): number {
+  if (offset >= start + removedLength) return offset + insertedLength - removedLength;
+  return offset > start ? Math.min(offset, start + insertedLength) : offset;
+}
+
 // Beyond the rounding a page position leaves in a measured size.
 function differs(a: number, b: number): boolean {
   return Math.abs(a - b) > 0.01;
@@ -3008,6 +3195,11 @@ function measureChar(root: HTMLElement): number {
   const width = probe.getBoundingClientRect().width / 10;
   probe.remove();
   return width || 8;
+}
+
+// How many units stand behind the last line break of a text.
+function afterBreak(text: string): number {
+  return text.length - text.lastIndexOf('\n') - 1;
 }
 
 function lineSpan(text: string): number {

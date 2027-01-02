@@ -42,6 +42,7 @@ export default {
     "completions": true,
     "onCompletionRequest": true,
     "onCompletionsChange": true,
+    "onSnippetChange": true,
     "hybridRef": true
   }
 } as const;

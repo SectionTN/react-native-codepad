@@ -76,3 +76,5 @@ These methods open, close and use the list of the [`completions`](/reference/pro
 | `hideCompletions()` | `Promise<void>` | Closes the list until the next word. |
 | `selectCompletion(index)` | `Promise<void>` | Highlights an item, which Enter and Tab then put in. `-1` removes the highlight. |
 | `acceptCompletion(index?)` | `Promise<boolean>` | Puts an item in, together with its extra edits, as one undo step. Without an index it takes the highlighted item, or the first one. It resolves with `false` when the list is closed or the index isn't one of its items. |
+| `nextSnippetStop()` | `Promise<boolean>` | Selects the next [placeholder](/reference/types/#placeholders) of the accepted suggestion, as Tab does, and focuses the editor. After the last one it puts the caret at the end of the suggestion, or at its `$0`. It resolves with `false` when no placeholder is left to fill in. |
+| `previousSnippetStop()` | `Promise<boolean>` | Selects the placeholder before, as Shift+Tab does, and focuses the editor. On the first one nothing moves. It resolves with `false` when no placeholder is left to fill in. |

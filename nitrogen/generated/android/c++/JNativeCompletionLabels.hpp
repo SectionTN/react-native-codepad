@@ -40,6 +40,10 @@ namespace margelo::nitro::codepad {
       jni::local_ref<jni::JArrayClass<jni::JString>> counts = this->getFieldValue(fieldCounts);
       static const auto fieldKinds = clazz->getField<jni::JArrayClass<jni::JString>>("kinds");
       jni::local_ref<jni::JArrayClass<jni::JString>> kinds = this->getFieldValue(fieldKinds);
+      static const auto fieldNext = clazz->getField<jni::JString>("next");
+      jni::local_ref<jni::JString> next = this->getFieldValue(fieldNext);
+      static const auto fieldDone = clazz->getField<jni::JString>("done");
+      jni::local_ref<jni::JString> done = this->getFieldValue(fieldDone);
       return NativeCompletionLabels(
         loading->toStdString(),
         empty->toStdString(),
@@ -62,7 +66,9 @@ namespace margelo::nitro::codepad {
             __vector.push_back(__element->toStdString());
           }
           return __vector;
-        }(kinds)
+        }(kinds),
+        next->toStdString(),
+        done->toStdString()
       );
     }
 
@@ -72,7 +78,7 @@ namespace margelo::nitro::codepad {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeCompletionLabels::javaobject> fromCpp(const NativeCompletionLabels& value) {
-      using JSignature = JNativeCompletionLabels(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayClass<jni::JString>>);
+      using JSignature = JNativeCompletionLabels(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -98,7 +104,9 @@ namespace margelo::nitro::codepad {
             __array->setElement(__i, *__elementJni);
           }
           return __array;
-        }(value.kinds)
+        }(value.kinds),
+        jni::make_jstring(value.next),
+        jni::make_jstring(value.done)
       );
     }
   };

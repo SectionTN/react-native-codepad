@@ -160,6 +160,10 @@ export interface CoreModule {
     incomplete: number,
   ): number;
   _cp_completion_fit_box(space: Ptr, out: Ptr): void;
+  _cp_snippet_state(ed: Ptr, out: Ptr): void;
+  _cp_snippet_move(ed: Ptr, forward: number): number;
+  _cp_snippet_end(ed: Ptr): void;
+  _cp_snippet_ranges(ed: Ptr, out: Ptr, cap: number): number;
   _cp_language_id(language: Ptr): Ptr;
 
   _cp_layout_configure(layout: Ptr, config: Ptr): number;

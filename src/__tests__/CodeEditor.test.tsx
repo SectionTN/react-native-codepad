@@ -482,7 +482,7 @@ describe('CodeEditor', () => {
       triggerCharacters: '',
       minLength: 2,
       display: 'none',
-      labels: { loading: '', empty: '', counts: [], kinds: [] },
+      labels: { loading: '', empty: '', counts: [], kinds: [], next: '', done: '' },
     });
     const latest = jest.fn(() => []);
     await api.rerender(
@@ -686,6 +686,57 @@ describe('CodeEditor', () => {
       await api.unmount();
       expect(handler.mock.calls).toEqual(open ? [[null]] : []);
     }
+  });
+
+  it('hands the placeholder to onSnippetChange, and null at the end or when it unmounts', async () => {
+    const api = await render(<CodeEditor completions onCompletionsChange={listen} />);
+    expect(host(api).onSnippetChange).toBeUndefined();
+    const handler = jest.fn();
+    const editor = (props: CodeEditorProps) => (
+      <CodeEditor completions onCompletionsChange={listen} {...props} />
+    );
+    await api.rerender(editor({ onSnippetChange: handler }));
+    const wired = host(api).onSnippetChange;
+    const snippet = { active: true, start: 4, end: 8, hasPrevious: false, last: true };
+    const event = { range: { start: 4, end: 8 }, hasPrevious: false, last: true };
+    wired.f(snippet);
+    wired.f({ ...snippet, active: false });
+    expect(handler.mock.calls).toEqual([[event], [null]]);
+    // A prop that goes away would reach native as null.
+    await api.rerender(editor({}));
+    expect(host(api).onSnippetChange).toBe(wired);
+    await api.rerender(editor({ onSnippetChange: handler }));
+    wired.f(snippet);
+    handler.mockClear();
+    await api.unmount();
+    expect(handler.mock.calls).toEqual([[null]]);
+  });
+
+  it('says nothing about a snippet that ended before it unmounts', async () => {
+    const handler = jest.fn();
+    const api = await render(<CodeEditor onSnippetChange={handler} />);
+    const ended = { active: false, start: 0, end: 0, hasPrevious: false, last: false };
+    host(api).onSnippetChange.f({ ...ended, active: true });
+    host(api).onSnippetChange.f(ended);
+    handler.mockClear();
+    await api.unmount();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('maps the snippet methods onto the native object, false before there is one', async () => {
+    const ref = createRef<CodeEditorRef>();
+    const props = host(await render(<CodeEditor ref={ref} />));
+    expect(await ref.current?.nextSnippetStop()).toBe(false);
+    expect(await ref.current?.previousSnippetStop()).toBe(false);
+    const native = {
+      nextSnippetStop: jest.fn(() => Promise.resolve(true)),
+      previousSnippetStop: jest.fn(() => Promise.resolve(true)),
+    };
+    props.hybridRef.f(native);
+    expect(await ref.current?.nextSnippetStop()).toBe(true);
+    expect(native.previousSnippetStop).not.toHaveBeenCalled();
+    expect(await ref.current?.previousSnippetStop()).toBe(true);
+    expect(native.nextSnippetStop).toHaveBeenCalledTimes(1);
   });
 
   it('maps the completion methods onto the native object', async () => {

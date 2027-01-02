@@ -54,6 +54,7 @@ class MockView {
   gapRect = jest.fn(() => null);
   selectCompletion = jest.fn();
   acceptCompletion = jest.fn(() => true);
+  moveStop = jest.fn((_forward: boolean) => true);
   destroy() {}
 }
 
@@ -138,6 +139,25 @@ test('a handle kept after unmount neither reads nor writes the closed editor', a
   expect(handle.getText()).toBe('');
   expect(view.core.setText).not.toHaveBeenCalled();
   expect(view.core.text).not.toHaveBeenCalled();
+});
+
+// The copies of a placeholder that wait for the end of a composed word go in as the editor closes.
+test('sends onChangeText what the editor writes while it unmounts', async () => {
+  const texts: string[] = [];
+  const api = await render(
+    <CodeEditor initialValue="f(aa, count)" onChangeText={(text) => texts.push(text)} />,
+  );
+  await act(async () => {
+    mockCore.resolve({});
+    await tick();
+  });
+  const view = mockViews[0] as MockView;
+  view.destroy = () => {
+    view.core.text.mockReturnValue('f(count, count)');
+    view.options.onText?.();
+  };
+  await api.unmount();
+  expect(texts).toEqual(['f(count, count)']);
 });
 
 test('settles a write made after the core failed to load', async () => {
@@ -413,4 +433,48 @@ test('acceptCompletion and selectCompletion take rows only', async () => {
   expect(view.acceptCompletion).toHaveBeenLastCalledWith(99);
   await ref.current?.selectCompletion(-1);
   expect(view.selectCompletion).toHaveBeenLastCalledWith(-1);
+});
+
+test('the snippet methods reach the view, also when called before the core loads, and its event the app', async () => {
+  const ref = createRef<CodeEditorRef>();
+  const first = jest.fn();
+  const api = await render(
+    <CodeEditor ref={ref} completions onCompletionsChange={() => {}} onSnippetChange={first} />,
+  );
+  const early = ref.current?.nextSnippetStop();
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  await expect(settled(early as Promise<boolean>)).resolves.toBe(true);
+  expect(view.moveStop).toHaveBeenLastCalledWith(true);
+  expect(await ref.current?.previousSnippetStop()).toBe(true);
+  expect(view.moveStop).toHaveBeenLastCalledWith(false);
+  const event = { range: { start: 1, end: 2 }, hasPrevious: false, last: true };
+  view.options.onSnippet?.(event);
+  expect(first).toHaveBeenLastCalledWith(event);
+  // Another function of the app needs no new options.
+  const setOptions = jest.spyOn(view, 'setOptions');
+  const second = jest.fn();
+  await api.rerender(
+    <CodeEditor ref={ref} completions onCompletionsChange={() => {}} onSnippetChange={second} />,
+  );
+  expect(setOptions).not.toHaveBeenCalled();
+  view.options.onSnippet?.(null);
+  expect(second).toHaveBeenLastCalledWith(null);
+  await api.rerender(<CodeEditor ref={ref} completions onCompletionsChange={() => {}} />);
+  expect(view.options.onSnippet).toBeUndefined();
+});
+
+test('onChangeText comes from the edit as a whole and not from each of its changes', async () => {
+  const changed = jest.fn();
+  const text = jest.fn();
+  await render(<CodeEditor initialValue="ab" onChange={changed} onChangeText={text} />);
+  await act(async () => mockCore.resolve({}));
+  const view = mockViews.at(-1) as MockView;
+  const change = { start: 0, removedLength: 0, inserted: 'x', origin: 'api', revision: 1 };
+  view.options.onChange?.(change as never);
+  view.options.onChange?.({ ...change, revision: 2 } as never);
+  expect(changed).toHaveBeenCalledTimes(2);
+  expect(text).not.toHaveBeenCalled();
+  view.options.onText?.();
+  expect(text.mock.calls).toEqual([['ab']]);
 });

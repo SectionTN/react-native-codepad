@@ -50,10 +50,10 @@ const cp_language *engine_language(Engine &engine);
 // Main thread. The editor suggests words, so the worker reads those of each language it parses ahead of the first key.
 // names: it keeps the names of the text too, from now on.
 void engine_read_words(Engine &engine, bool names);
-// Main thread. The names of the text that typed matches, near the word at [start, end) of doc, which is left out.
-// behind_sign: a # stands before the word, and only names that begin with one can.
-Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed,
-                            bool behind_sign);
+// Main thread. The names of the text that typed matches, near the word at the first of ranges. It is left out, and so
+// are the names in the others. behind_sign: a # stands before the word, and only names that begin with one can.
+Names::Matches engine_names(Engine &engine, const Document &doc, std::vector<OffsetRange> ranges,
+                            std::u16string_view typed, bool behind_sign);
 // Main thread. The text uses this very name, as far as the worker has read it.
 bool engine_has_name(Engine &engine, std::u16string_view label);
 // Main thread. The snapshot has every edit of doc up to the unit at offset.

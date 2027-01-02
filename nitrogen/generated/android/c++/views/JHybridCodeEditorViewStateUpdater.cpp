@@ -238,6 +238,11 @@ void JHybridCodeEditorViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCla
         : !newProps->onCompletionsChange.hasSameValue(oldProps->onCompletionsChange)) {
     hybridView->setOnCompletionsChange(newProps->onCompletionsChange.get());
   }
+  if (oldProps == nullptr
+        ? newProps->onSnippetChange.isProvided()
+        : !newProps->onSnippetChange.hasSameValue(oldProps->onSnippetChange)) {
+    hybridView->setOnSnippetChange(newProps->onSnippetChange.get());
+  }
 
   // Update hybridRef if it changed
   if (oldProps == nullptr

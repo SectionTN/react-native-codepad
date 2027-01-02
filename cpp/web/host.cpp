@@ -93,8 +93,11 @@ void on_change(void *ctx, const cp_change *c, const cp_unit *removed, const cp_u
   if (c->removed_len > 0) ed->text.insert(ed->text.end(), removed, removed + c->removed_len);
   auto inserted_at = static_cast<int32_t>(ed->text.size());
   if (c->inserted_len > 0) ed->text.insert(ed->text.end(), inserted, inserted + c->inserted_len);
-  ed->changes.insert(ed->changes.end(),
-                     {c->start, c->removed_len, c->inserted_len, c->revision, origin, removed_at, inserted_at});
+  // The start has the same place before and after the change, and another one after the next.
+  int32_t line = cp_doc_line_at(ed->editor, static_cast<uint32_t>(c->start));
+  int32_t column = c->start - static_cast<int32_t>(cp_doc_line_start(ed->editor, line));
+  ed->changes.insert(ed->changes.end(), {c->start, c->removed_len, c->inserted_len, c->revision, origin, removed_at,
+                                         inserted_at, line, column});
 }
 
 void release(Editor *ed) {
@@ -267,9 +270,9 @@ CPW int32_t cpw_pump(double budget_ms, double slice_ms) {
   return static_cast<int32_t>(worker_q.size() + main_q.size());
 }
 
-// Moves the changes since the last call into out, 7 ints each: start, removed length, inserted length, revision,
-// origin, then the offsets of the removed and inserted units in text. Returns the ints needed and sets *text_len
-// to the units needed. Nothing moves unless both fit.
+// Moves the changes since the last call into out, 9 ints each: start, removed length, inserted length, revision,
+// origin, the offsets of the removed and inserted units in text, then the line and column of the start. Returns the
+// ints needed and sets *text_len to the units needed. Nothing moves unless both fit.
 CPW uint32_t cpw_take_changes(int32_t e, int32_t *out, uint32_t cap, cp_unit *text, uint32_t text_cap,
                               uint32_t *text_len) {
   Editor *ed = at(e);

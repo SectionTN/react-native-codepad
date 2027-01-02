@@ -16,6 +16,7 @@ import {
   isRow,
   listenerOf,
   providerOf,
+  snippetEvent,
 } from './completions';
 import type {
   CodeEditorViewMethods,
@@ -31,6 +32,7 @@ import type {
   NativeScrollEvent,
   NativeSearchHit,
   NativeSelection,
+  NativeSnippet,
   NativeTheme,
   NativeTokenStyle,
 } from './specs/CodeEditorView.nitro';
@@ -144,6 +146,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
     onGapLayout,
     completions,
     onCompletionsChange,
+    onSnippetChange,
     ...viewProps
   },
   ref,
@@ -287,12 +290,29 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       }),
     [requests],
   );
+  const snippetListener = listenerOf(onSnippetChange);
+  const onSnippetChangeRef = useRef(snippetListener);
+  onSnippetChangeRef.current = snippetListener;
+  // Once wired it stays, like onCompletionsChange.
+  const snippetsListened = useRef(false);
+  if (snippetListener) snippetsListened.current = true;
+  const inSnippet = useRef(false);
+  const onSnippetChangeCallback = useMemo(
+    () =>
+      callback((snippet: NativeSnippet) => {
+        inSnippet.current = snippet.active;
+        onSnippetChangeRef.current?.(snippetEvent(snippet));
+      }),
+    [],
+  );
   useEffect(
     () => () => {
       requests.close();
-      // The native view is gone, so the app would keep the list it draws next to the editor.
+      // The native view is gone, so the app would keep the list and the bar it draws next to the editor.
       if (listOpen.current) onCompletionsChangeRef.current?.(null);
       listOpen.current = false;
+      if (inSnippet.current) onSnippetChangeRef.current?.(null);
+      inSnippet.current = false;
     },
     [requests],
   );
@@ -365,6 +385,8 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       if (index !== undefined && !isRow(index)) return false;
       return (await native.current?.acceptCompletion(index ?? -1)) ?? false;
     },
+    nextSnippetStop: () => native.current?.nextSnippetStop() ?? Promise.resolve(false),
+    previousSnippetStop: () => native.current?.previousSnippetStop() ?? Promise.resolve(false),
   }));
 
   return (
@@ -408,6 +430,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
       completions={nativeCompletions}
       onCompletionRequest={onCompletionRequestCallback}
       onCompletionsChange={completionsListened.current ? onCompletionsChangeCallback : undefined}
+      onSnippetChange={snippetsListened.current ? onSnippetChangeCallback : undefined}
       hybridRef={hybridRef}
       ref={host}
     />

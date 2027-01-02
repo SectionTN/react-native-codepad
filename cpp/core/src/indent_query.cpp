@@ -171,12 +171,8 @@ bool goes_on_from_above(const Document &doc, uint32_t offset) {
   return std::u16string_view(u"([=,?:>&|+").find(line.back()) != std::u16string_view::npos;
 }
 
-// The step of the lines around row, where nothing above row is less deep: two in a file indented by two while tab_size
-// says four. It is the most common step from a line that opens something to the next one, so aligned lines do not count.
-int32_t usual_step(const Context &cx, int32_t row, int32_t tab) {
-  const Document &doc = cx.doc;
-  int32_t first = std::max(row - kSampledLines, cx.row(ts_node_start_byte(cx.root)));
-  int32_t last = std::min(row + kSampledLines, cx.row(ts_node_end_byte(cx.root)));
+// The usual step of the lines from first to last, counted only behind a line that opens something, so aligned lines are out.
+int32_t usual_step(const Document &doc, int32_t first, int32_t last, int32_t tab) {
   int32_t steps[9] = {};
   int32_t opened = -1;
   for (int32_t l = first; l <= last; l++) {
@@ -195,6 +191,39 @@ int32_t usual_step(const Context &cx, int32_t row, int32_t tab) {
     if (steps[step] > 1 && steps[step] > steps[best]) best = step;
   }
   return best == 0 ? tab : best;
+}
+
+// Around row, where nothing above row is less deep.
+int32_t usual_step(const Context &cx, int32_t row, int32_t tab) {
+  return usual_step(cx.doc, std::max(row - kSampledLines, cx.row(ts_node_start_byte(cx.root))),
+                    std::min(row + kSampledLines, cx.row(ts_node_end_byte(cx.root))), tab);
+}
+
+// The tabs or spaces line starts with. Empty on a blank line.
+std::u16string lead_of(const Document &doc, int32_t line) {
+  std::u16string text = line_text(doc, line);
+  size_t n = 0;
+  while (n < text.size() && (text[n] == u' ' || text[n] == u'\t')) n++;
+  return n < text.size() ? text.substr(0, n) : std::u16string();
+}
+
+// Whether the lines around line are indented with tabs. With tree, lines inside strings and comments do not count.
+bool tabs_around(const TSTree *tree, const Document &doc, int32_t line, const Settings &settings) {
+  bool tabs = !settings.insert_spaces;
+  int32_t top = std::max(line - kLinesUp, 0);
+  int32_t bottom = std::min(line + kLinesUp, doc.line_count() - 1);
+  bool found = false;
+  auto style = [&](int32_t l) {
+    std::u16string own = lead_of(doc, l);
+    // One space is how a comment aligns its lines, not an indent.
+    if (own.empty() || own == u" " || (own.back() == u' ' && doc.unit_at(doc.line_start(l) + static_cast<uint32_t>(own.size())) == u'*')) return false;
+    if (tree && in_text(Context{doc, ts_tree_root_node(tree)}, l)) return false;
+    tabs = own[0] == u'\t';
+    return true;
+  };
+  for (int32_t l = line - 1; l >= top && !found; l--) found = style(l);
+  for (int32_t l = line + 1; l <= bottom && !found; l++) found = style(l);
+  return tabs;
 }
 
 bool starts_its_line(const Context &cx, TSNode node) {
@@ -375,6 +404,22 @@ int32_t measure(const Document &doc, int32_t line, int32_t tab_size) {
   return width(std::u16string_view(text).substr(0, n), tab_size);
 }
 
+// The nearest line above row that is less deep than indent, or -1.
+int32_t less_deep(const Document &doc, int32_t row, int32_t indent, int32_t tab) {
+  int32_t outer = previous_text_line(doc, row);
+  while (outer >= 0 && measure(doc, outer, tab) >= indent) outer = row - outer < kLinesUp ? previous_text_line(doc, outer) : -1;
+  return outer;
+}
+
+// The step to row, as deep as indent, from a less deep line. Only one under tab_size, or that every level of row has, is the file's.
+int32_t step_to(const Context &cx, int32_t row, int32_t indent, const Result &at, int32_t tab) {
+  int32_t outer = less_deep(cx.doc, row, indent, tab);
+  if (outer < 0 || at.levels <= 0) return usual_step(cx, row, tab);
+  int32_t step = indent - measure(cx.doc, outer, tab);
+  int32_t inside = indent - (at.columns - at.levels * tab);
+  return step < tab || step * at.levels == inside ? step : tab;
+}
+
 // The brackets line leaves open, past the closers it starts with, or -1 when it closes one opened above it.
 int32_t left_open(std::u16string_view line) {
   constexpr std::u16string_view openers = u"([{", closers = u")]}";
@@ -470,19 +515,7 @@ std::optional<int32_t> line_indent(const cp_language &language, const TSTree *tr
     return std::max(columns, ended ? floor : above_indent ? *above_indent : own);
   };
   if (target.kind == Result::Kind::Absolute) return at_least(std::max(target.columns, 0));
-  // The step to row from the nearest line above that is less deep, when it is this file's unit: smaller than tab_size, or
-  // the one every level of row has. A line someone put elsewhere is no unit.
-  auto unit_at = [&](int32_t row, const Result &at) {
-    int32_t indent = measure(doc, row, tab);
-    int32_t outer = row;
-    while (outer >= 0 && (outer == row || measure(doc, outer, tab) >= indent)) {
-      outer = row - outer < kLinesUp ? previous_text_line(doc, outer) : -1;
-    }
-    if (outer < 0 || at.levels <= 0) return usual_step(cx, row, tab);
-    int32_t step = indent - measure(doc, outer, tab);
-    int32_t inside = indent - (at.columns - at.levels * tab);
-    return step < tab || step * at.levels == inside ? step : tab;
-  };
+  auto unit_at = [&](int32_t row, const Result &at) { return step_to(cx, row, measure(doc, row, tab), at, tab); };
 
   char16_t head = text.empty() ? u'\0' : text[0];
   bool bracket = head == u')' || head == u']' || head == u'}';
@@ -603,31 +636,12 @@ int32_t shallower_side(const Document &doc, int32_t line, int32_t tab_size) {
 }
 
 std::u16string whitespace(const TSTree *tree, const Document &doc, int32_t line, int32_t columns, const Settings &settings) {
-  auto lead = [&](int32_t l) {
-    std::u16string text = line_text(doc, l);
-    size_t n = 0;
-    while (n < text.size() && (text[n] == u' ' || text[n] == u'\t')) n++;
-    return n < text.size() ? text.substr(0, n) : std::u16string();
-  };
-  bool tabs = !settings.insert_spaces;
-  int32_t top = std::max(line - kLinesUp, 0);
-  int32_t bottom = std::min(line + kLinesUp, doc.line_count() - 1);
-  bool found = false;
-  auto style = [&](int32_t l) {
-    std::u16string own = lead(l);
-    // One space is how a comment aligns its lines, not an indent.
-    if (own.empty() || own == u" " || (own.back() == u' ' && doc.unit_at(doc.line_start(l) + static_cast<uint32_t>(own.size())) == u'*')) return false;
-    if (tree && in_text(Context{doc, ts_tree_root_node(tree)}, l)) return false;
-    tabs = own[0] == u'\t';
-    return true;
-  };
-  for (int32_t l = line - 1; l >= top && !found; l--) found = style(l);
-  for (int32_t l = line + 1; l <= bottom && !found; l++) found = style(l);
+  bool tabs = tabs_around(tree, doc, line, settings);
   int32_t above = previous_text_line(doc, line);
   std::u16string out;
   int32_t wide = 0;
   if (above >= 0) {
-    for (char16_t c : lead(above)) {
+    for (char16_t c : lead_of(doc, above)) {
       int32_t next = wide + (c == u'\t' ? settings.tab_size - wide % settings.tab_size : 1);
       if (next > columns) break;
       out += c;
@@ -639,6 +653,23 @@ std::u16string whitespace(const TSTree *tree, const Document &doc, int32_t line,
     wide += settings.tab_size - wide % settings.tab_size;
   }
   return out + std::u16string(static_cast<size_t>(std::max(columns - wide, 0)), u' ');
+}
+
+std::u16string unit(const cp_language *language, const TSTree *tree, const Document &doc, int32_t line, std::u16string_view own,
+                    const Settings &settings, Limit *limit) {
+  if (own.empty() ? tabs_around(tree, doc, line, settings) : own.back() == u'\t') return u"\t";
+  int32_t tab = settings.tab_size;
+  int32_t indent = width(own, tab);
+  int32_t step = 0;
+  if (language && tree) {
+    Context cx{doc, ts_tree_root_node(tree)};
+    step = step_to(cx, line, indent, compute(*language, tree, doc, line, tab, tab, limit), tab);
+  } else {
+    int32_t outer = less_deep(doc, line, indent, tab);
+    step = outer < 0 ? tab : indent - measure(doc, outer, tab);
+    if (step >= tab) step = usual_step(doc, std::max(line - kSampledLines, 0), std::min(line + kSampledLines, doc.line_count() - 1), tab);
+  }
+  return std::u16string(static_cast<size_t>(step), u' ');
 }
 
 Result compute(const cp_language &language, const TSTree *tree, const Document &doc, int32_t line,

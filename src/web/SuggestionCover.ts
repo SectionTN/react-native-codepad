@@ -3,6 +3,8 @@ import { makeLayer, raiseLayer } from './suggestionLayer';
 
 // How long the two halves of a double click lie apart at most.
 const COVER_MS = 300;
+// Half of the smallest place a finger needs.
+export const FINGER_REACH = 24;
 // The most time between a finger that lifts and its click.
 export const TAP_MS = 400;
 

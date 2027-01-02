@@ -94,6 +94,7 @@ typedef struct cp_editor_host {
 
 // \r\n and a lone \r in text become \n.
 CP_API cp_editor *cp_editor_new(const cp_editor_host *host, const cp_unit *text, uint32_t length);
+// Never from inside a callback of the same editor.
 CP_API void cp_editor_free(cp_editor *editor);
 
 // The reads below run on the main thread, or on any thread between these two calls.
@@ -119,7 +120,8 @@ CP_API void cp_doc_word_at(const cp_editor *editor, uint32_t offset, uint32_t *s
 // The current text, retained for the caller.
 CP_API cp_text *cp_editor_text(cp_editor *editor);
 
-// Editing, on the main thread unless marked. Text is normalized like cp_editor_new's.
+// Editing, on the main thread unless marked. Text is normalized like cp_editor_new's. An edit with the origin UNDO or
+// REDO is in no undo step. In a linked stop of a snippet it ends the snippet.
 enum { CP_ORIGIN_INPUT, CP_ORIGIN_API, CP_ORIGIN_UNDO, CP_ORIGIN_REDO };
 enum { CP_MOVE_CHAR, CP_MOVE_WORD, CP_MOVE_LINE_START, CP_MOVE_LINE_END, CP_MOVE_DOC_START, CP_MOVE_DOC_END };
 enum {
@@ -166,7 +168,9 @@ CP_API void cp_editor_move(cp_editor *editor, int32_t unit, int32_t forward, int
 CP_API void cp_editor_select_word_at(cp_editor *editor, uint32_t offset);
 // 1 when a backspace at caret sits between an empty pair the auto closer removes together.
 CP_API int32_t cp_editor_deletes_pair(const cp_editor *editor, uint32_t caret);
-// Several edits as one undo step. Groups nest.
+// Several edits as one undo step. Groups nest. With the caret in a later one of a snippet's linked stops, the copies in
+// front of it wait for the end of the outermost group. So the end can edit the text, move the selection and run
+// callbacks.
 CP_API void cp_editor_begin_group(cp_editor *editor);
 CP_API void cp_editor_end_group(cp_editor *editor);
 // 1 when the selection moved for a reason other than an edit, so the next typed unit starts a new undo step.
@@ -363,6 +367,9 @@ CP_API void cp_completion_hide(cp_editor *editor);
 CP_API void cp_completion_select(cp_editor *editor, int32_t index);
 enum { CP_KEY_UP, CP_KEY_DOWN, CP_KEY_PAGE_UP, CP_KEY_PAGE_DOWN, CP_KEY_TAB, CP_KEY_ENTER, CP_KEY_ESCAPE };
 // PASS: the key does what it does without a list. ACCEPT: end the keyboard's word, then cp_completion_accept(-1).
+// Enter passes on a highlighted row that is typed in full already, unless the user picked it and it has an extra edit.
+// Tab passes on one only while a snippet is active, for its next stop, and never on one with an extra edit. On a strip
+// without a highlight Tab means the first row.
 enum { CP_COMPLETION_PASS, CP_COMPLETION_HANDLED, CP_COMPLETION_ACCEPT };
 CP_API int32_t cp_completion_key(cp_editor *editor, int32_t key, int32_t flags);
 // id is a row's id, -1 for the highlighted row, or the first one without a highlight. Returns 1 when it accepted, as
@@ -394,9 +401,10 @@ enum { CP_INSIDE_CODE, CP_INSIDE_STRING, CP_INSIDE_COMMENT, CP_INSIDE_TEXT };
 // The word's start and end, the caret's line and column, inside, reason (0 typing, 1 character, 2 by hand), revision.
 // language is the caret's. The answer's ranges belong to the text at this call. Returns 0 when id is no longer wanted.
 CP_API int32_t cp_completion_request(cp_editor *editor, int32_t id, int32_t out[7], const cp_language **language);
-// Per item 10 ints: lengths of label, insert, detail, filter and sort (-1: absent), kind, snippet, start, end (-1: the
-// typed word), extra count, then start, end and length per extra edit. text holds them in that order, count is in ints.
-// Returns 0 for a request nobody waits for or a malformed buffer, and changes nothing then.
+// Per item 10 ints: lengths of label, insert, detail, filter and sort (-1: absent), kind, snippet (1: the insert may
+// hold placeholders, see cp_snippet), start, end (-1: the typed word), extra count, then start, end and length per
+// extra edit. text holds them in that order, count is in ints. Returns 0 for a request nobody waits for or a malformed
+// buffer, and changes nothing then.
 CP_API int32_t cp_completion_answer(cp_editor *editor, int32_t id, const int32_t *items, uint32_t count,
                                     const cp_unit *text, uint32_t length, int32_t incomplete);
 // The side of the caret's line the popup is on. Unplaced until there was room for a row.
@@ -425,6 +433,32 @@ typedef struct {
 // Any thread. All but the side is 0 for a list without rows, which can be open while it loads, and where no row fits.
 // With rows above 0 and a view that has its size it is the second: close the list, or a key takes a row nobody sees.
 CP_API void cp_completion_fit_box(const cp_completion_box_in *in, cp_completion_box *out);
+
+// The stops of an accepted suggestion, on the main thread. The insert of an item sent with the snippet flag may hold
+// the placeholders $1, ${1:text}, ${1|one,two|}, ${NAME:text} and $0. The accept selects the first stop, and the linked
+// ones with its number follow each edit in it, in the same undo step. An edit with more than 4,194,304 units to copy
+// goes into none of them and ends the snippet. Without a snippet all is 0, except version.
+typedef struct {
+  int32_t active;
+  int32_t has_previous;
+  int32_t next_is_last;  // the next move forward ends this snippet
+  int32_t start;         // the current stop
+  int32_t end;
+  int32_t version;       // moves whenever a stop moved, went away or became the current one
+} cp_snippet;
+// Cheap enough after each key.
+CP_API void cp_snippet_state(const cp_editor *editor, cp_snippet *out);
+// Tab is a move forward and Shift+Tab one back. Returns 1 when the key is used up, 0 when it does what it does without
+// a snippet. An open suggestion list takes Tab and Escape first: call cp_completion_key, and this only on PASS.
+// End the keyboard's word before the call, as for an accept. It selects the whole stop.
+CP_API int32_t cp_snippet_move(cp_editor *editor, int32_t forward);
+// Escape. The text stays, and so does the selection.
+CP_API void cp_snippet_end(cp_editor *editor);
+// COPY: follows the current stop. LAST: the caret goes there at the end, empty where the suggestion has no $0.
+enum { CP_SNIPPET_CURRENT = 1, CP_SNIPPET_COPY = 2, CP_SNIPPET_LAST = 4 };
+// Start, end and flags of every stop, in the order of the text, one that holds others before them. Those of a snippet
+// around this one are in it too. Returns the ints there are. Nothing is written unless they fit.
+CP_API uint32_t cp_snippet_ranges(const cp_editor *editor, int32_t *out, uint32_t cap);
 
 // Capture names interned into small ids shared by every language.
 CP_API int32_t cp_style_id(const char *name);
@@ -537,6 +571,10 @@ CP_API int32_t cp_test_white_space(uint32_t code_point);
 // The completion::Rank of typed in label, or -1 when the letter bits refuse a match. out receives the matched offsets.
 CP_API int32_t cp_test_completion_match(const cp_unit *typed, uint32_t typed_len, const cp_unit *label,
                                         uint32_t label_len, int32_t *out, uint32_t cap, uint32_t *count);
+// Reads a suggestion's text with placeholders. out receives number, start and end of each stop, in text order. Returns
+// the ints there are and sets *text_len to the units of the text. Nothing is written unless both fit.
+CP_API uint32_t cp_test_snippet(const cp_unit *text, uint32_t length, int32_t *out, uint32_t cap, cp_unit *text_out,
+                                uint32_t text_cap, uint32_t *text_len);
 // The end offset of every chunk of the editor's text. Returns the chunk count.
 CP_API uint32_t cp_test_chunk_ends(cp_editor *editor, uint32_t *out, uint32_t cap);
 // Units copied out of existing chunks since the last call.

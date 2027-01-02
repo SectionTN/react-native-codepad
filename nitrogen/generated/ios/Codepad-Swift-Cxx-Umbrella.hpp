@@ -64,6 +64,8 @@ namespace margelo::nitro::codepad { struct NativeSearchQuery; }
 namespace margelo::nitro::codepad { struct NativeSearchResult; }
 // Forward declaration of `NativeSelection` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeSelection; }
+// Forward declaration of `NativeSnippet` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeSnippet; }
 // Forward declaration of `NativeSuggestions` to properly resolve imports.
 namespace margelo::nitro::codepad { enum class NativeSuggestions; }
 // Forward declaration of `NativeTheme` to properly resolve imports.
@@ -104,6 +106,7 @@ namespace margelo::nitro::codepad { struct NativeVisibleLines; }
 #include "NativeSearchQuery.hpp"
 #include "NativeSearchResult.hpp"
 #include "NativeSelection.hpp"
+#include "NativeSnippet.hpp"
 #include "NativeSuggestions.hpp"
 #include "NativeTheme.hpp"
 #include "NativeTokenStyle.hpp"

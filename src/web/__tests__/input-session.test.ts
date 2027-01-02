@@ -1,5 +1,7 @@
-import { expect, test } from '@jest/globals';
+import { describe, expect, test } from '@jest/globals';
 import { builtCore, loadCore } from '../../../tests/web/core';
+import { packAnswer } from '../../completions';
+import { CompletionFlags } from '../core/Completions';
 import { EditorCore, type EditorSettings } from '../core/EditorCore';
 import { type InputLike, type TextareaState, WebInputSession } from '../input/WebInputSession';
 import { WINDOW_CAP } from '../input/window';
@@ -213,3 +215,187 @@ run(
     expect(core.text()).toBe(committed);
   },
 );
+
+describe('in a linked placeholder behind one with the same number', () => {
+  // f(aa, aa) with the caret behind the second aa, whose letters go into the first too.
+  async function accepted(insertText: string) {
+    const { core, s } = await open('', 0);
+    core.completions.configure({
+      enabled: true,
+      builtIn: false,
+      provider: true,
+      triggerCharacters: '',
+      minLength: 1,
+    });
+    core.typeText('f');
+    const { request } = core.completions.sync(0, CompletionFlags.Typed);
+    core.completions.request(request);
+    const { items, text } = packAnswer([{ label: 'f', insertText, snippet: true }]);
+    core.completions.answer(request, items, text, false);
+    core.completions.sync(0, 0);
+    expect(core.completions.accept()).toBe(true);
+    return { core, s };
+  }
+
+  async function inCopy() {
+    const { core, s } = await accepted(`f(\${1:aa}, $1);`);
+    core.setSelection(8, 8);
+    expect(s.sync()).toEqual(ta('f(aa, aa);', 8));
+    return { core, s };
+  }
+
+  run('Backspace keeps the caret where the letter was', async () => {
+    const { core, s } = await inCopy();
+    s.beforeInput(ta('f(aa, aa);', 8));
+    expect(s.input(back, ta('f(aa, a);', 7))).toEqual(ta('f(a, a);', 6));
+    expect(core.snippets.state).toMatchObject({ active: true, range: { start: 5, end: 6 } });
+  });
+
+  run('Delete does too', async () => {
+    const { core, s } = await inCopy();
+    core.setSelection(6, 6);
+    s.sync();
+    s.beforeInput(ta('f(aa, aa);', 6));
+    const forward = { inputType: 'deleteContentForward', data: null, isComposing: false };
+    expect(s.input(forward, ta('f(aa, a);', 6))).toEqual(ta('f(a, a);', 5));
+  });
+
+  run('a word put in at once keeps the caret behind it', async () => {
+    const { s } = await inCopy();
+    s.beforeInput(ta('f(aa, aa);', 8));
+    expect(s.input(typed('bcd'), ta('f(aa, aabcd);', 11))).toEqual(ta('f(aabcd, aabcd);', 14));
+  });
+
+  run('a correction of the word around the caret puts the caret behind it', async () => {
+    const { core, s } = await accepted(`f(\${1:abcd}, $1);`);
+    core.setSelection(10, 10);
+    s.sync();
+    s.beforeInput(ta('f(abcd, abcd);', 10));
+    const fix = { inputType: 'insertReplacementText', data: 'wxyz', isComposing: false };
+    s.input(fix, ta('f(abcd, wxyz);', 12));
+    expect(core.text()).toBe('f(wxyz, wxyz);');
+    expect(core.selection).toEqual({ anchor: 12, head: 12 });
+  });
+
+  run('a word put in over the selected one does too', async () => {
+    const { core, s } = await inCopy();
+    core.setSelection(6, 8);
+    s.sync();
+    s.beforeInput(ta('f(aa, aa);', 6, 8));
+    expect(s.input(typed('b'), ta('f(aa, b);', 7))).toEqual(ta('f(b, b);', 6));
+    core.setSelection(5, 6);
+    s.sync();
+    s.beforeInput(ta('f(b, b);', 5, 6));
+    expect(s.input(typed('cde'), ta('f(b, cde);', 8))).toEqual(ta('f(cde, cde);', 10));
+  });
+
+  // Composes text over the second aa, as the browser shows it.
+  function compose(s: WebInputSession, core: EditorCore, text: string) {
+    core.setSelection(6, 8);
+    s.sync();
+    s.compositionStart(ta('f(aa, aa);', 6, 8));
+    s.beforeInput(ta('f(aa, aa);', 6, 8));
+    const shown = ta(`f(aa, ${text});`, 6 + text.length);
+    expect(s.input(composed(text), shown)).toBeNull();
+    return shown;
+  }
+
+  run(
+    'a composed word goes into the one in front once it settled, then the textarea follows',
+    async () => {
+      const { core, s } = await inCopy();
+      const shown = compose(s, core, 'bc');
+      s.compositionEnd();
+      expect([core.text(), s.composing]).toEqual(['f(aa, bc);', null]);
+      expect(s.settle(shown)).toEqual(ta('f(bc, bc);', 8));
+      expect(s.settle(ta('f(bc, bc);', 8))).toBeNull();
+      core.undo();
+      expect(core.text()).toBe('f(aa, aa);');
+    },
+  );
+
+  // A syllable changes once more when the next one takes its last letter.
+  run('what a browser sends after the end of a composition still counts, as one step', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, '하');
+    s.beforeInput(ta('f(aa, 하);', 6, 7));
+    s.input(composed('한'), ta('f(aa, 한);', 7));
+    s.compositionEnd();
+    s.beforeInput(ta('f(aa, 한);', 6, 7));
+    s.input(typed('하'), ta('f(aa, 하);', 7));
+    expect(s.settle(ta('f(aa, 하);', 7))).toEqual(ta('f(하, 하);', 6));
+    core.undo();
+    expect(core.text()).toBe('f(aa, aa);');
+  });
+
+  run('a composition that follows at once goes on in the same text and the same step', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, '하');
+    s.compositionEnd();
+    s.compositionStart(ta('f(aa, 하);', 7));
+    s.beforeInput(ta('f(aa, 하);', 7));
+    s.input(composed('나'), ta('f(aa, 하나);', 8));
+    expect(s.settle(ta('f(aa, 하나);', 8))).toBeNull();
+    s.compositionEnd();
+    expect(s.settle(ta('f(aa, 하나);', 8))).toEqual(ta('f(하나, 하나);', 8));
+    core.undo();
+    expect(core.text()).toBe('f(aa, aa);');
+  });
+
+  run('an edit of the app right after a composition comes after its copies', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, 'bcd');
+    s.compositionEnd();
+    expect(s.holds).toBe(true);
+    s.external();
+    expect([core.text(), s.holds]).toEqual(['f(bcd, bcd);', false]);
+  });
+
+  run('a blur writes the copies at once', async () => {
+    const { core, s } = await inCopy();
+    compose(s, core, 'bcd');
+    expect(s.leave()).toEqual(ta('f(bcd, bcd);', 10));
+    expect(core.text()).toBe('f(bcd, bcd);');
+    expect(s.leave()).toBeNull();
+  });
+
+  // The copy above is outside of what the textarea holds, so the browser sees nothing change and goes on composing.
+  for (const [what, act] of [
+    ['a tap', (core: EditorCore, caret: number) => core.setSelection(caret, caret)],
+    ['an edit of the app', (core: EditorCore) => core.replace(0, 0, '/**/ ')],
+  ] as const)
+    run(`a composition goes on in its place after ${what} in the middle of it`, async () => {
+      const lines = '() {\n  one;\n  two;\n  three;\n  return ';
+      const { core, s } = await accepted(`function \${1:aa}${lines}$1;\n}`);
+      const at = core.text().indexOf('return ') + 7;
+      core.setSelection(at, at + 2);
+      const from = s.sync() as TextareaState;
+      const show = (word: string) => ta(from.value.replace('aa', word), from.start + word.length);
+      s.compositionStart(from);
+      s.beforeInput(from);
+      expect(s.input(composed('co'), show('co'))).toBeNull();
+      s.external();
+      act(core, core.selection.head);
+      expect(s.sync()?.value).toBe(show('co').value);
+      const upToCaret = () => core.text(0, core.selection.head).split('return ')[1];
+      s.beforeInput(show('co'));
+      expect(s.input(composed('cou'), show('cou'))).toBeNull();
+      expect(upToCaret()).toBe('cou');
+      s.beforeInput(show('cou'));
+      expect(s.input(composed('counts'), show('counts'))).toBeNull();
+      expect(upToCaret()).toBe('counts');
+      s.compositionEnd();
+      s.settle(show('counts'));
+      type(s, show('counts'), show('countsQ'), 'Q');
+      expect(core.text()).toContain(`function countsQ${lines}countsQ;\n}`);
+    });
+
+  run('with no copy in front the group ends with the composition', async () => {
+    const { s } = await open('ab', 2);
+    s.compositionStart(ta('ab', 2));
+    s.input(composed('c'), ta('abc', 3));
+    expect(s.holds).toBe(true);
+    s.compositionEnd();
+    expect(s.holds).toBe(false);
+  });
+});

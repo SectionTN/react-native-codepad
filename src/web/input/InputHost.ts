@@ -119,7 +119,7 @@ export class InputHost {
       this.hooks.focusChanged(true);
     });
     this.on(ta, 'blur', () => {
-      this.session.finishComposition();
+      this.write(this.session.leave());
       this.hooks.focusChanged(false);
     });
     this.on(document, 'selectionchange', () => {

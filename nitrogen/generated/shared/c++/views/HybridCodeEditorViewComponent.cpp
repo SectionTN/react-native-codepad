@@ -58,6 +58,7 @@ namespace margelo::nitro::codepad::views {
     completions(nitro::ReactProp<std::optional<NativeCompletionOptions>>::fromRawValue("CodeEditorView", "completions", rawProps, sourceProps.completions)),
     onCompletionRequest(nitro::ReactProp<std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>>::fromRawValue("CodeEditorView", "onCompletionRequest", rawProps, sourceProps.onCompletionRequest)),
     onCompletionsChange(nitro::ReactProp<std::optional<std::function<void(const NativeCompletions& /* e */)>>>::fromRawValue("CodeEditorView", "onCompletionsChange", rawProps, sourceProps.onCompletionsChange)),
+    onSnippetChange(nitro::ReactProp<std::optional<std::function<void(const NativeSnippet& /* e */)>>>::fromRawValue("CodeEditorView", "onSnippetChange", rawProps, sourceProps.onSnippetChange)),
     hybridRef(nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridCodeEditorViewSpec>& /* ref */)>>>::fromRawValue("CodeEditorView", "hybridRef", rawProps, sourceProps.hybridRef)) {
 #ifdef ANDROID
     nitro::RawPropsCompat::initializeDynamicProps(*this, sourceProps, rawProps, filterObjectKeys);
@@ -103,6 +104,7 @@ namespace margelo::nitro::codepad::views {
       case hashString("completions"): return true;
       case hashString("onCompletionRequest"): return true;
       case hashString("onCompletionsChange"): return true;
+      case hashString("onSnippetChange"): return true;
       case hashString("hybridRef"): return true;
       default: return false;
     }

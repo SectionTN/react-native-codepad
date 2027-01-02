@@ -54,6 +54,8 @@ struct Item {
   int32_t end = -1;
   uint32_t first_extra = 0;
   uint32_t extra_count = 0;
+  // The insert may hold placeholders, see snippet::read.
+  bool snippet = false;
 };
 
 // An edit an item makes elsewhere, in the text of the request.
@@ -197,12 +199,18 @@ class Completion {
   void highlight_first();
   // What accepting item puts in for the word: its insert, without the signs that stand behind the word already.
   std::u16string_view insert_of(const completion::Item &item, const Word &word) const;
+  // The word is what item puts in, and nothing is left to fill in there.
+  bool typed_in_full(const completion::Item &item) const;
   bool is_typed_word(const completion::Item &item) const;
   const completion::Item *find(int32_t id) const;
 
   Asked asked_now(const Word &word) const;
   // A range outside the word after the edits since the request, or none when one of them changed its text.
   std::optional<Range> moved(Range range) const;
+  // Whether offsets of the last answer can be found in the text.
+  bool knows_answer() const;
+  // What accepting item replaces, the word when its own range is lost.
+  Range replaced(const completion::Item &item, const Word &word) const;
   // What accepting item replaces now that the word is this.
   Range target(const completion::Item &item, const Word &word) const;
   const cp_completion_state &publish();

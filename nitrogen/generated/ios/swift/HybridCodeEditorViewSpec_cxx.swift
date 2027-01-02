@@ -1080,6 +1080,38 @@ open class HybridCodeEditorViewSpec_cxx {
       }()
     }
   }
+  
+  public final var onSnippetChange: bridge.std__optional_std__function_void_const_NativeSnippet_____e______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_const_NativeSnippet_____e______ in
+        if let __unwrappedValue = self.__implementation.onSnippetChange {
+          return bridge.create_std__optional_std__function_void_const_NativeSnippet_____e______({ () -> bridge.Func_void_NativeSnippet in
+            let __closureWrapper = Func_void_NativeSnippet(__unwrappedValue)
+            return bridge.create_Func_void_NativeSnippet(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onSnippetChange = { () -> ((_ e: NativeSnippet) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_const_NativeSnippet_____e______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_const_NativeSnippet_____e______(newValue)
+          return { () -> (NativeSnippet) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_NativeSnippet(__unwrapped)
+            return { (__e: NativeSnippet) -> Void in
+              __wrappedFunction.call(__e)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
 
   // Methods
   @inline(__always)
@@ -1840,6 +1872,44 @@ open class HybridCodeEditorViewSpec_cxx {
   public final func acceptCompletion(index: Double) -> bridge.Result_std__shared_ptr_Promise_bool___ {
     do {
       let __result = try self.__implementation.acceptCompletion(index: index)
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_bool__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_bool__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_bool__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve(__result) })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func nextSnippetStop() -> bridge.Result_std__shared_ptr_Promise_bool___ {
+    do {
+      let __result = try self.__implementation.nextSnippetStop()
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_bool__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_bool__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_bool__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve(__result) })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_bool___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func previousSnippetStop() -> bridge.Result_std__shared_ptr_Promise_bool___ {
+    do {
+      let __result = try self.__implementation.previousSnippetStop()
       let __resultCpp = { () -> bridge.std__shared_ptr_Promise_bool__ in
         let __promise = bridge.create_std__shared_ptr_Promise_bool__()
         let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_bool__(__promise)

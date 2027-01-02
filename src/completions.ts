@@ -9,6 +9,7 @@ import type {
   NativeCompletionRequest,
   NativeCompletionRow,
   NativeCompletions,
+  NativeSnippet,
 } from './specs/CodeEditorView.nitro';
 import type {
   Completion,
@@ -17,6 +18,7 @@ import type {
   CompletionProvider,
   CompletionsEvent,
   Range,
+  SnippetEvent,
 } from './types';
 
 const MAX_ITEMS = 20_000;
@@ -37,7 +39,14 @@ const DRAWN: Record<'web' | 'android' | 'ios', readonly CompletionDisplay[]> = {
 };
 // The most suggestions with a text of their own.
 export const COUNTED = 100;
-const NO_LABELS: NativeCompletionLabels = { loading: '', empty: '', counts: [], kinds: [] };
+const NO_LABELS: NativeCompletionLabels = {
+  loading: '',
+  empty: '',
+  counts: [],
+  kinds: [],
+  next: '',
+  done: '',
+};
 // A list on its way from native can still show an answer that newer ones replaced.
 const KEPT_ANSWERS = 3;
 
@@ -161,6 +170,9 @@ export function completionOptions(
             empty: labelOf(labels?.empty, 'empty', 'No suggestions'),
             counts: countsOf(labels?.count),
             kinds: kindsOf(labels?.kinds),
+            // A button without a text has no name.
+            next: labelOf(labels?.next, 'next', '') || 'Next',
+            done: labelOf(labels?.done, 'done', '') || 'Done',
           }
         : NO_LABELS,
   };
@@ -247,6 +259,9 @@ export function packAnswer(
     );
     const kind = item.kind ? COMPLETION_KINDS.indexOf(item.kind) : TEXT_KIND;
     if (kind < 0) warn(`"${item.kind}" is not a kind, the item counts as text.`);
+    const { snippet } = item;
+    if (snippet !== undefined && snippet !== null && typeof snippet !== 'boolean')
+      warn('snippet has to be true or false, the text goes in to the letter.');
     const range = item.range ? offsetsOf(item.range) : null;
     if (item.range && !range) {
       warn('a range needs a start and an end in order, the typed word is replaced instead.');
@@ -255,7 +270,13 @@ export function packAnswer(
     if (!holds) warn('a range has to hold the caret, the typed word is replaced instead.');
     // What accepting replaces so far, which the next extra edit has to leave alone. Compared for the warning only.
     const taken = asked && inDevelopment() ? [(holds && range) || asked.word] : null;
-    ints.push(kind < 0 ? TEXT_KIND : kind, 0, range?.start ?? -1, range?.end ?? -1, 0);
+    ints.push(
+      kind < 0 ? TEXT_KIND : kind,
+      snippet === true ? 1 : 0,
+      range?.start ?? -1,
+      range?.end ?? -1,
+      0,
+    );
     const count = ints.length - 1;
     if (!item.extraEdits) continue;
     for (const edit of Array.isArray(item.extraEdits) ? item.extraEdits : [null]) {
@@ -401,4 +422,15 @@ export function completionsEvent(
     rect,
     loading,
   };
+}
+
+/** The snippet as an app hears about it, null once it ended. */
+export function snippetEvent({
+  active,
+  start,
+  end,
+  hasPrevious,
+  last,
+}: NativeSnippet): SnippetEvent | null {
+  return active ? { range: { start, end }, hasPrevious, last } : null;
 }

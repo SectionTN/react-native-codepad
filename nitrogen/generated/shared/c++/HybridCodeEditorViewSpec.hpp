@@ -37,6 +37,8 @@ namespace margelo::nitro::codepad { struct NativeCompletionOptions; }
 namespace margelo::nitro::codepad { struct NativeCompletionRequest; }
 // Forward declaration of `NativeCompletions` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativeCompletions; }
+// Forward declaration of `NativeSnippet` to properly resolve imports.
+namespace margelo::nitro::codepad { struct NativeSnippet; }
 // Forward declaration of `NativePosition` to properly resolve imports.
 namespace margelo::nitro::codepad { struct NativePosition; }
 // Forward declaration of `NativeRect` to properly resolve imports.
@@ -68,6 +70,7 @@ namespace margelo::nitro::codepad { enum class NativeCaretDirection; }
 #include "NativeCompletionOptions.hpp"
 #include "NativeCompletionRequest.hpp"
 #include "NativeCompletions.hpp"
+#include "NativeSnippet.hpp"
 #include "NativePosition.hpp"
 #include "NativeRect.hpp"
 #include "NativeVisibleLines.hpp"
@@ -179,6 +182,8 @@ namespace margelo::nitro::codepad {
       virtual void setOnCompletionRequest(const std::optional<std::function<void(const NativeCompletionRequest& /* r */)>>& onCompletionRequest) = 0;
       virtual std::optional<std::function<void(const NativeCompletions& /* e */)>> getOnCompletionsChange() = 0;
       virtual void setOnCompletionsChange(const std::optional<std::function<void(const NativeCompletions& /* e */)>>& onCompletionsChange) = 0;
+      virtual std::optional<std::function<void(const NativeSnippet& /* e */)>> getOnSnippetChange() = 0;
+      virtual void setOnSnippetChange(const std::optional<std::function<void(const NativeSnippet& /* e */)>>& onSnippetChange) = 0;
 
     public:
       // Methods
@@ -228,6 +233,8 @@ namespace margelo::nitro::codepad {
       virtual std::shared_ptr<Promise<void>> hideCompletions() = 0;
       virtual std::shared_ptr<Promise<void>> selectCompletion(double index) = 0;
       virtual std::shared_ptr<Promise<bool>> acceptCompletion(double index) = 0;
+      virtual std::shared_ptr<Promise<bool>> nextSnippetStop() = 0;
+      virtual std::shared_ptr<Promise<bool>> previousSnippetStop() = 0;
 
     protected:
       // Hybrid Setup

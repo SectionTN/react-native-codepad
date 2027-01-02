@@ -7,6 +7,7 @@
 #include <iterator>
 #include <optional>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 
 #include "regex.hpp"
@@ -254,7 +255,7 @@ void Names::compact() {
 }
 
 Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint64_t epoch,
-                               const WordAt &word_at) const {
+                               std::vector<OffsetRange> ranges, const Back &back) const {
   Matches out;
   out.whole = false;
   Typed wanted{typed, behind_sign ? kPrivate : 0};
@@ -266,9 +267,8 @@ Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint
   };
   std::vector<Seen> seen;
   std::lock_guard lock(mutex_);
-  std::optional<OffsetRange> found_word = epoch_ == epoch ? word_at(revision_) : std::nullopt;
-  if (!found_word) return out;
-  OffsetRange word = *found_word;
+  if (epoch_ != epoch || !back(revision_, ranges)) return out;
+  OffsetRange word = ranges.front();
   out.labels = table_.labels;
   // By name: 0 until it is looked at, 1 when it does not match, else two more than its place in seen.
   std::vector<int32_t> known(table_.names.size());
@@ -299,29 +299,43 @@ Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint
     seen.push_back({name, near, rank});
     index = as_int(seen.size()) + 1;
   };
-  auto look_at = [&](const Place &place) { look(place.name, std::abs(place.at - word.start)); };
   const std::vector<Place> &places = table_.places;
+  // The uses that count for nothing: at the caret, and in the copies of what is typed there.
+  std::vector<int32_t> typed_here;
+  std::unordered_set<size_t> left_out;
+  auto look_at = [&](size_t place) {
+    if (!left_out.empty() && left_out.contains(place)) return;
+    look(places[place].name, std::abs(places[place].at - word.start));
+  };
   size_t left = table_.first_near(word.start);
   size_t right = left;
-  std::vector<int32_t> typed_here;
+  for (size_t i = 1; i < ranges.size(); i++) {
+    for (size_t at = table_.first_near(ranges[i].start); at < places.size() && places[at].at < ranges[i].end; at++) {
+      bool word_too = places[at].at <= word.end && table_.end(places[at]) >= word.start;
+      if (word_too || table_.end(places[at]) <= ranges[i].start || !left_out.insert(at).second) continue;
+      typed_here.push_back(places[at].name);
+    }
+  }
   for (; right < places.size() && places[right].at <= word.end; right++) {
     if (table_.end(places[right]) >= word.start) {
       typed_here.push_back(places[right].name);
     } else {
-      look_at(places[right]);
+      look_at(right);
     }
   }
+  std::sort(typed_here.begin(), typed_here.end());
   // Names that start like the word come first, so none further away is missed once there are enough of them.
   auto enough = [&] { return full(completion::Rank::kPrefix); };
   for (int32_t reach = kReach; reach <= kFar && !enough(); reach *= 2) {
-    while (left > 0 && places[left - 1].at >= word.start - reach) look_at(places[--left]);
-    while (right < places.size() && places[right].at <= word.start + reach) look_at(places[right++]);
+    while (left > 0 && places[left - 1].at >= word.start - reach) look_at(--left);
+    while (right < places.size() && places[right].at <= word.start + reach) look_at(right++);
   }
   auto look_far = [&](int32_t id) {
     // Most names go here, before anything else of theirs is read.
     if (known[static_cast<size_t>(id)] != 0 || !wanted.may_match(table_.outlines[static_cast<size_t>(id)])) return;
     const Name &name = table_.names[static_cast<size_t>(id)];
-    if (name.count == 0 || name.count == std::count(typed_here.begin(), typed_here.end(), id)) return;
+    auto [first, last] = std::equal_range(typed_here.begin(), typed_here.end(), id);
+    if (name.count == last - first) return;
     look(id, INT32_MAX);
   };
   // The word typed in full stands above all others, so it is there even when there are enough names.
@@ -370,7 +384,10 @@ Names::Matches Names::matching(std::u16string_view typed, bool behind_sign, uint
   return out;
 }
 
-Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_view typed) {
+Names::Matches words_near(const Document &doc, std::vector<OffsetRange> ranges, std::u16string_view typed) {
+  OffsetRange word = ranges.front();
+  ranges.erase(ranges.begin());
+  std::sort(ranges.begin(), ranges.end(), [](OffsetRange a, OffsetRange b) { return a.start < b.start; });
   int32_t line = doc.line_at(static_cast<uint32_t>(word.start));
   auto first = static_cast<int32_t>(doc.line_start(std::max(line - kTextLines, 0)));
   auto last = static_cast<int32_t>(doc.line_end(std::min(line + kTextLines, doc.line_count() - 1)));
@@ -386,6 +403,8 @@ Names::Matches words_near(const Document &doc, OffsetRange word, std::u16string_
     while (end < size && unicode::is_name_unit((*text)[static_cast<size_t>(end)])) end++;
     std::u16string_view label(text->data() + start, static_cast<size_t>(end - start));
     if (!has_name_size(label) || from + start == word.start) continue;
+    auto copy = std::partition_point(ranges.begin(), ranges.end(), [&](OffsetRange r) { return r.end <= from + start; });
+    if (copy != ranges.end() && copy->start < from + end) continue;
     // A long line is cut anywhere, which can be inside a word.
     if ((start == 0 && from > first) || (end == size && to < last)) continue;
     uint64_t letters = completion::letters_of(label);

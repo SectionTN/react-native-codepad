@@ -320,6 +320,12 @@ using namespace margelo::nitro::codepad::views;
           : !newViewProps.onCompletionsChange.hasSameValue(oldViewProps->onCompletionsChange)) {
       swiftPart.setOnCompletionsChange(newViewProps.onCompletionsChange.get());
     }
+    // onSnippetChange: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onSnippetChange.isProvided()
+          : !newViewProps.onSnippetChange.hasSameValue(oldViewProps->onSnippetChange)) {
+      swiftPart.setOnSnippetChange(newViewProps.onSnippetChange.get());
+    }
 
     // Update hybridRef if it changed
     if (oldViewProps == nullptr

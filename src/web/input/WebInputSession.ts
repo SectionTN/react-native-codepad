@@ -15,6 +15,8 @@ export class WebInputSession {
   private win = { start: 0, value: '', line: 0 };
   private before: Range | null = null;
   private composed: Range | null = null;
+  // The core's group of a composition is open, for a moment longer than the composition when copies wait for its end.
+  private grouped = false;
   // The textarea state sync last handed out.
   private written: TextareaState | null = null;
 
@@ -30,6 +32,11 @@ export class WebInputSession {
   // The document range the keyboard is composing, drawn underlined.
   get composing(): Range | null {
     return this.composed ? { ...this.composed } : null;
+  }
+
+  // Whether the end of a composition is still to come for the core, which can move the text.
+  get holds(): boolean {
+    return this.grouped;
   }
 
   // The window around the core's selection, to write into the textarea. Null while composing.
@@ -88,7 +95,10 @@ export class WebInputSession {
       end = Math.max(end, selEnd);
     }
     const composing = this.composed !== null || e.isComposing;
+    // A tap or an edit of the app ended the composition here, and the browser goes on with it.
+    if (composing) this.hold();
     const lengthBefore = this.core.length;
+    const { revision } = this.core;
     let coreCaret = false;
     this.apply(() => {
       const removed = this.core.text(start, end);
@@ -119,7 +129,13 @@ export class WebInputSession {
       }
       const caret = start + inserted.length;
       if (grown) this.select(caret, caret);
-      else if (!coreCaret) this.select(ws + ta.start, ws + ta.end);
+      else if (!coreCaret) {
+        // One edit is one revision, so more of them are the copies of a linked placeholder, and one in front moves the caret.
+        const alone = selEnd >= end ? selEnd + caret - end : selEnd > start ? caret : selEnd;
+        const now = this.core.selection;
+        const by = this.core.revision - revision > 1 ? Math.max(now.anchor, now.head) - alone : 0;
+        this.select(ws + ta.start + by, ws + ta.end + by);
+      }
     });
     const coreWindow = this.core.text(ws, winEnd + this.core.length - lengthBefore);
     const caret = this.core.selection;
@@ -139,17 +155,32 @@ export class WebInputSession {
   compositionStart(ta: TextareaState): void {
     const ws = this.win.start;
     this.composed = { start: ws + ta.start, end: ws + ta.end };
-    this.core.beginGroup();
+    this.hold();
   }
 
-  // The window stays as the textarea shows it, since a browser may still send the composition's last input.
+  // One that follows at once goes on in the group of the last.
+  private hold(): void {
+    if (!this.grouped) this.core.beginGroup();
+    this.grouped = true;
+  }
+
+  // The textarea and the copies in front of the caret wait, since a browser may still send the composition's last input.
   compositionEnd(): void {
-    this.finishComposition();
+    this.composed = null;
+    if (!this.copyWaits()) this.finishComposition();
   }
 
-  // After compositionend has settled: a new window when the caret left the window's middle line.
+  // After compositionend has settled: a new window when the caret left the window's middle line, or when copies went in.
   settle(ta: TextareaState): TextareaState | null {
-    return this.composed ? null : this.follow(ta);
+    return this.composed ? null : (this.leave() ?? this.follow(ta));
+  }
+
+  // Ends the composition and its group at once. The new window when that moved the text, else null.
+  leave(): TextareaState | null {
+    if (!this.grouped) return null;
+    const { revision } = this.core;
+    this.apply(() => this.finishComposition());
+    return this.core.revision === revision ? null : this.sync();
   }
 
   // The user moved the caret, ignored while composing and for the echo of what sync wrote.
@@ -169,9 +200,17 @@ export class WebInputSession {
   }
 
   finishComposition(): void {
-    if (!this.composed) return;
     this.composed = null;
+    if (!this.grouped) return;
+    this.grouped = false;
     this.core.endGroup();
+  }
+
+  // Whether a placeholder in front of the caret takes its text once the group ends.
+  private copyWaits(): boolean {
+    const { snippets, selection } = this.core;
+    if (!this.grouped || !snippets.state.active) return false;
+    return snippets.stops.some(({ copy, range }) => copy && range.start < selection.head);
   }
 
   // A new window once the head left the window's middle line or the core no longer matches the textarea.

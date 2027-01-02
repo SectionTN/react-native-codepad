@@ -428,6 +428,8 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
       editor.onCompletionsListener = value?.let { cb -> { list -> cb(toNativeList(list)) } }
     }
 
+  override var onSnippetChange: ((e: NativeSnippet) -> Unit)? = null
+
   // Copied here, since the buffer belongs to JavaScript and its memory is gone once this returns.
   override fun answerCompletions(id: Double, items: ArrayBuffer, text: String, incomplete: Boolean) {
     val ints = IntArray(items.size / Int.SIZE_BYTES)
@@ -442,6 +444,10 @@ class HybridCodeEditorView(val context: ThemedReactContext) : HybridCodeEditorVi
   override fun selectCompletion(index: Double): Promise<Unit> = onMain { editor.selectCompletion(toRow(index)) }
 
   override fun acceptCompletion(index: Double): Promise<Boolean> = deferred { it.resolve(editor.acceptCompletion(toRow(index))) }
+
+  override fun nextSnippetStop(): Promise<Boolean> = Promise.resolved(false)
+
+  override fun previousSnippetStop(): Promise<Boolean> = Promise.resolved(false)
 
   private fun toConfig(o: NativeCompletionOptions): CompletionConfig = CompletionConfig(
     enabled = o.enabled,

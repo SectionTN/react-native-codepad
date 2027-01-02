@@ -132,6 +132,18 @@ export class PointerHost {
     this.gestures.tapTaken(x, y, time);
   }
 
+  // Whether a click at this point is the second half of that tap.
+  tapRepeats(x: number, y: number, time: number): boolean {
+    return this.gestures.tapRepeats(x, y, time);
+  }
+
+  // The text moved in the middle of a drag, which goes on from where its start is now.
+  follow(at: (offset: number) => number): void {
+    const moved = ({ start, end }: Span) => ({ start: at(start), end: at(end) });
+    this.wordAnchor = moved(this.wordAnchor);
+    if (this.drag) this.drag.anchor = moved(this.drag.anchor);
+  }
+
   // True while the text must not move under a pointer.
   get pressed(): boolean {
     return this.held.size > 0 || this.settling !== undefined;

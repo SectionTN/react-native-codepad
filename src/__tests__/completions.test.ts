@@ -6,6 +6,7 @@ import {
   completionsEvent,
   type PackedAnswer,
   packAnswer,
+  snippetEvent,
 } from '../completions';
 import type { NativeCompletionRequest } from '../specs/CodeEditorView.nitro';
 import type { Completion, CompletionAnswer, CompletionProvider, CompletionRequest } from '../types';
@@ -300,6 +301,15 @@ describe('packAnswer', () => {
     expect(incomplete).toBe(false);
   });
 
+  it('says which items hold placeholders, and takes any other value than true as none', () => {
+    const given = [true, false, undefined, null, 'true', 1];
+    const { items } = packAnswer(
+      wrong(given.map((snippet, i) => ({ label: `f${i}`, insertText: 'f($1)', snippet }))),
+    );
+    expect(given.map((_, i) => items[i * 10 + 6])).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('snippet has to be true or false')]]);
+  });
+
   it('takes null and undefined as no items, without a warning', () => {
     for (const answer of [null, undefined, [], { items: [] }]) {
       expect(packAnswer(answer).items).toHaveLength(0);
@@ -380,7 +390,14 @@ describe('completionOptions', () => {
     triggerCharacters: '',
     minLength: 2,
     display: 'none',
-    labels: { loading: '', empty: '', counts: [] as string[], kinds: [] as string[] },
+    labels: {
+      loading: '',
+      empty: '',
+      counts: [] as string[],
+      kinds: [] as string[],
+      next: '',
+      done: '',
+    },
   };
   it.each([
     ['nothing', undefined, off],
@@ -468,8 +485,9 @@ describe('the texts of the list', () => {
     completionOptions({ display: 'auto', labels } as StyledCompletionOptions, true).labels;
 
   it('are English without labels, with one suggestion in the singular', () => {
-    const { loading, empty, counts } = texts();
+    const { loading, empty, next, done, counts } = texts();
     expect([loading, empty]).toEqual(['Loading suggestions', 'No suggestions']);
+    expect([next, done]).toEqual(['Next', 'Done']);
     expect(counts).toHaveLength(100);
     expect([counts[0], counts[1], counts[99]]).toEqual([
       '1 suggestion',
@@ -477,6 +495,19 @@ describe('the texts of the list', () => {
       '100 suggestions',
     ]);
     expect(texts(null)).toEqual(texts());
+  });
+
+  it("take the app's words for the chip on the keyboard", () => {
+    const { next, done } = texts({ next: 'Suivant', done: 4 });
+    expect([next, done]).toEqual(['Suivant', 'Done']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('labels.done has to be a string'));
+  });
+
+  it('never leave that chip without a text, since it would be a button nobody can name', () => {
+    const { next, done, empty } = texts({ next: '', done: '', empty: '' });
+    expect([next, done]).toEqual(['Next', 'Done']);
+    // The row of a list that found nothing can be left out.
+    expect(empty).toBe('');
   });
 
   it('say each kind by its name in English, and nothing for a plain name', () => {
@@ -554,7 +585,7 @@ describe('the texts of the list', () => {
   it('are not worked out for an app that draws the list itself', () => {
     const count = jest.fn(() => 'some');
     const labels = { loading: 'x', empty: 'y', count };
-    const none = { loading: '', empty: '', counts: [], kinds: [] };
+    const none = { loading: '', empty: '', counts: [], kinds: [], next: '', done: '' };
     expect(completionOptions({ display: 'none', labels }, true).labels).toEqual(none);
     expect(count).not.toHaveBeenCalled();
   });
@@ -642,5 +673,17 @@ describe('completionsEvent', () => {
     const old = items(list(0));
     requests.ask(ask(2));
     expect(items(list(0))).not.toBe(old);
+  });
+});
+
+describe('snippetEvent', () => {
+  it('gives the placeholder while there is one, and null after', () => {
+    const native = { active: true, start: 4, end: 8, hasPrevious: true, last: false };
+    expect(snippetEvent(native)).toEqual({
+      range: { start: 4, end: 8 },
+      hasPrevious: true,
+      last: false,
+    });
+    expect(snippetEvent({ ...native, active: false })).toBeNull();
   });
 });

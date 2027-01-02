@@ -91,6 +91,7 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
       }
     }
   }
+  var onSnippetChange: ((_ e: NativeSnippet) -> Void)?
 
   override init() {
     editor = MainActor.assumeIsolated { CodeEditorView() }
@@ -456,6 +457,14 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   func acceptCompletion(index: Double) throws -> Promise<Bool> {
     let row = Self.row(index)
     return deferred { editor, promise in promise.resolve(withResult: editor.acceptCompletion(row)) }
+  }
+
+  func nextSnippetStop() throws -> Promise<Bool> {
+    Promise.resolved(withResult: false)
+  }
+
+  func previousSnippetStop() throws -> Promise<Bool> {
+    Promise.resolved(withResult: false)
   }
 
   /// The app's number as it is. NaN and a fraction are no row, where a clamp would make them the first one.

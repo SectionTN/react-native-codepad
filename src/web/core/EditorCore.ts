@@ -2,6 +2,7 @@ import type { Decoration } from '../../types';
 import type { Span } from '../input/units';
 import { Completions } from './Completions';
 import { type CoreModule, clampInt, type Heap, heapOf, withCString } from './module';
+import { Snippets } from './Snippets';
 
 export type Selection = { anchor: number; head: number };
 export type Position = { line: number; column: number };
@@ -30,6 +31,9 @@ export type ChangeOrigin = 'input' | 'api' | 'undo' | 'redo';
 export type MoveUnit = 'char' | 'word' | 'lineStart' | 'lineEnd' | 'docStart' | 'docEnd';
 export type WebChange = {
   start: number;
+  // Where the start was in the text between this change and the next one.
+  line: number;
+  column: number;
   removedLength: number;
   insertedLength: number;
   revision: number;
@@ -43,6 +47,8 @@ export class SearchError extends Error {}
 // The engine's parse budget per slice, so the page's pump stays inside a frame.
 export const DEFAULT_BUDGET_MICROS = 3000;
 
+// The ints of one change in cpw_take_changes.
+const CHANGE_INTS = 9;
 const ORIGINS: ChangeOrigin[] = ['input', 'api', 'undo', 'redo'];
 const MOVES: MoveUnit[] = ['char', 'word', 'lineStart', 'lineEnd', 'docStart', 'docEnd'];
 const Command = {
@@ -68,6 +74,7 @@ export class EditorCore {
   readonly index: number;
   readonly handle: number;
   readonly completions: Completions;
+  readonly snippets: Snippets;
   private readonly heap: Heap;
   private payloads: Decoration[] = [];
   private cachedVersion = -1;
@@ -89,6 +96,7 @@ export class EditorCore {
     this.index = m._cpw_open(this.heap.units(text), text.length, BigInt(budgetMicros));
     this.handle = m._cpw_editor(this.index);
     this.completions = new Completions(this);
+    this.snippets = new Snippets(this);
     this.pushSettings();
   }
 
@@ -332,7 +340,8 @@ export class EditorCore {
     this.m._cp_editor_set_selection(this.handle, clampInt(anchor), clampInt(head));
   }
 
-  // Edits between beginGroup and endGroup undo as one step, as a keyboard's composed word does.
+  // Edits between beginGroup and endGroup undo as one step, as a keyboard's composed word does. The end can write the
+  // copies of a snippet's linked stops, so the changes have to be taken after it too.
   beginGroup(): void {
     this.m._cp_editor_begin_group(this.handle);
   }
@@ -521,11 +530,13 @@ export class EditorCore {
       m._cpw_take_changes(this.index, ints, needed, text, units, lenPtr);
       const raw = this.heap.readInts(ints, needed);
       const out: WebChange[] = [];
-      for (let i = 0; i < needed; i += 7) {
+      for (let i = 0; i < needed; i += CHANGE_INTS) {
         const removedLength = raw[i + 1] as number;
         const insertedLength = raw[i + 2] as number;
         out.push({
           start: raw[i] as number,
+          line: raw[i + 7] as number,
+          column: raw[i + 8] as number,
           removedLength,
           insertedLength,
           revision: raw[i + 3] as number,

@@ -45,6 +45,14 @@ export function completionKey(k: KeyLike): CompletionKey | null {
   return COMPLETION_KEYS[k.key] ?? null;
 }
 
+// What a key does to the placeholders of a suggestion, or null for one that is not theirs. An open list comes first.
+export function snippetKey(k: KeyLike): 'next' | 'previous' | 'end' | null {
+  if (k.isComposing || k.keyCode === COMPOSING_KEY_CODE) return null;
+  if (k.altKey || k.ctrlKey || k.metaKey) return null;
+  if (k.key === 'Tab') return k.shiftKey ? 'previous' : 'next';
+  return k.key === 'Escape' && !k.shiftKey ? 'end' : null;
+}
+
 // What a hardware key asks the editor to do, or null for a key the textarea handles itself.
 export function keyCommand(k: KeyLike, mac: boolean): KeyCommand | null {
   if (k.isComposing || k.keyCode === COMPOSING_KEY_CODE) return null;

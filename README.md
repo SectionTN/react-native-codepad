@@ -98,7 +98,7 @@ export function Screen() {
 | `decorationsRevision` | `number` | undefined | The revision the decorations were computed for, from `getRevision()`. The editor moves them through the edits made since then. |
 | `onReady` | `() => void` | | Called once after the first draw. Ref methods are valid from here. |
 | `onChange` | `(event) => void` | | Called after every edit with the replaced range, the new text and its origin. |
-| `onChangeText` | `(text) => void` | | Called with the full text after every change. Prefer `onChange` on large documents. |
+| `onChangeText` | `(text) => void` | | Called with the full text after every edit. Prefer `onChange` on large documents. |
 | `onSelectionChange` | `(selection) => void` | | Called when the caret or the selection moves. |
 | `onFocus`, `onBlur` | `() => void` | | Called when the editor gains or loses focus. |
 | `onScroll` | `(event) => void` | | Called with the scroll offset and the content size, at most once per frame. |
