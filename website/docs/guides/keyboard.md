@@ -17,7 +17,7 @@ The editor measures how much the keyboard covers it on every frame of the keyboa
 On Android the prop does nothing in two window modes, which you set with `android:windowSoftInputMode`:
 
 - `adjustPan`: Android moves the whole window up, and an inset would move the text a second time.
-- `adjustResize` without edge-to-edge: the window already got smaller. React Native apps are edge-to-edge since 0.81.
+- `adjustResize` without edge-to-edge: the window already got smaller. New React Native apps are edge-to-edge since 0.87, where the template sets `edgeToEdgeEnabled=true` in `gradle.properties`.
 
 On iPad, the editor follows only a keyboard docked at the bottom of the screen. A floating or undocked keyboard can cover the caret.
 

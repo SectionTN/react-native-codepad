@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { builtCore, loadCore } from '../../../tests/web/core';
-import type { StyledCompletionOptions } from '../../completionStyle';
 import { completionOptions, packAnswer } from '../../completions';
 import type { NativeCompletionRequest, NativeCompletions } from '../../specs/CodeEditorView.nitro';
-import type { CompletionAnswer } from '../../types';
+import type { CompletionAnswer, CompletionOptions } from '../../types';
 import { CompletionController } from '../CompletionController';
 import { EditorCore } from '../core/EditorCore';
 import type { CoreModule } from '../core/module';
@@ -21,7 +20,7 @@ afterEach(() => {
 });
 
 // An editor with its controller, typing through the core as the view does.
-function open(options: StyledCompletionOptions | false, text = '', asStrip = false) {
+function open(options: CompletionOptions | false, text = '', asStrip = false) {
   const core = new EditorCore(m, text);
   const requests: NativeCompletionRequest[] = [];
   const events: NativeCompletions[] = [];
@@ -307,7 +306,7 @@ suite('CompletionController', () => {
   });
 
   it('keeps the highlight inside the 100 items an app gets', () => {
-    const t = open(never);
+    const t = open({ ...never, display: 'none' });
     t.type('co');
     jest.advanceTimersByTime(100);
     t.answer(t.requests[0]?.id ?? 0, words(250));
@@ -508,8 +507,8 @@ suite('CompletionController', () => {
 
   // A strip has no highlight, so an app could mark nothing in a list that began as one.
   it('closes an open list when the app begins or ends to draw it, until the next letter', () => {
-    const strip: StyledCompletionOptions = { display: 'strip' };
-    const own: StyledCompletionOptions = { display: 'none' };
+    const strip: CompletionOptions = { display: 'strip' };
+    const own: CompletionOptions = { display: 'none' };
     for (const [before, after] of [
       [strip, own],
       [own, strip],

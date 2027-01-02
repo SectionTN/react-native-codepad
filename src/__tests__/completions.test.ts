@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { StyledCompletionOptions } from '../completionStyle';
 import {
   CompletionRequests,
   completionOptions,
@@ -9,7 +8,13 @@ import {
   snippetEvent,
 } from '../completions';
 import type { NativeCompletionRequest } from '../specs/CodeEditorView.nitro';
-import type { Completion, CompletionAnswer, CompletionProvider, CompletionRequest } from '../types';
+import type {
+  Completion,
+  CompletionAnswer,
+  CompletionOptions,
+  CompletionProvider,
+  CompletionRequest,
+} from '../types';
 
 const ask = (id: number, word = 'co'): NativeCompletionRequest => ({
   id,
@@ -389,7 +394,7 @@ describe('completionOptions', () => {
     provider: false,
     triggerCharacters: '',
     minLength: 2,
-    display: 'none',
+    display: 'auto',
     labels: {
       loading: '',
       empty: '',
@@ -399,17 +404,21 @@ describe('completionOptions', () => {
       done: '',
     },
   };
+  const on = {
+    ...off,
+    enabled: true,
+    labels: expect.objectContaining({ loading: 'Loading suggestions', next: 'Next' }),
+  };
   it.each([
     ['nothing', undefined, off],
     ['false', false, off],
-    ['true', true, { ...off, enabled: true }],
-    ['no options', {}, { ...off, enabled: true }],
+    ['true', true, on],
+    ['no options', {}, on],
     [
       'every option',
       { provider: () => null, builtIn: false, triggerCharacters: ['.', ':'], minLength: 3 },
       {
-        ...off,
-        enabled: true,
+        ...on,
         builtIn: false,
         provider: true,
         triggerCharacters: '.:',
@@ -417,72 +426,55 @@ describe('completionOptions', () => {
       },
     ],
     // A longer one asks at its last character, where it is complete.
-    [
-      'a long trigger',
-      { triggerCharacters: ['->', ''] },
-      { ...off, enabled: true, triggerCharacters: '>' },
-    ],
+    ['a long trigger', { triggerCharacters: ['->', ''] }, { ...on, triggerCharacters: '>' }],
     // Not what the types allow, and a render must not fail on it.
     [
       'a string of triggers',
       { triggerCharacters: '.:' as unknown as string[] },
-      { ...off, enabled: true, triggerCharacters: '.:' },
+      { ...on, triggerCharacters: '.:' },
     ],
-    [
-      'null for the triggers',
-      { triggerCharacters: null as unknown as string[] },
-      { ...off, enabled: true },
-    ],
-    ['no length', { minLength: 0 }, { ...off, enabled: true, minLength: 1 }],
-    ['NaN', { minLength: Number.NaN }, { ...off, enabled: true }],
-    [
-      'a length that is a text',
-      { minLength: 'abc' as unknown as number },
-      { ...off, enabled: true },
-    ],
-    ['null for a length', { minLength: null as unknown as number }, { ...off, enabled: true }],
-    ['null for builtIn', { builtIn: null as unknown as boolean }, { ...off, enabled: true }],
+    ['null for the triggers', { triggerCharacters: null as unknown as string[] }, on],
+    ['no length', { minLength: 0 }, { ...on, minLength: 1 }],
+    ['NaN', { minLength: Number.NaN }, on],
+    ['a length that is a text', { minLength: 'abc' as unknown as number }, on],
+    ['null for a length', { minLength: null as unknown as number }, on],
+    ['null for builtIn', { builtIn: null as unknown as boolean }, on],
     [
       'a length that never comes',
       { minLength: Number.POSITIVE_INFINITY },
-      { ...off, enabled: true, minLength: 20 },
+      { ...on, minLength: 20 },
     ],
   ])('%s', (_name, prop, expected) => {
     expect(completionOptions(prop, true)).toEqual(expected);
   });
 
-  it('is off without a listener and a display, since the keys of a list nobody sees would put in words', () => {
-    expect(completionOptions(true, false)).toEqual(off);
-    expect(completionOptions({ provider: () => null, display: 'none' }, false).enabled).toBe(false);
-    expect(completionOptions({ display: 'none' }, true).enabled).toBe(true);
+  it('needs a listener only for a list the app draws, whose keys would put in words nobody sees', () => {
+    const enabled = (display: CompletionOptions['display'], listens: boolean) =>
+      completionOptions({ display }, listens).enabled;
+    for (const display of ['auto', 'popup', 'strip', undefined] as const) {
+      expect(enabled(display, false)).toBe(true);
+    }
+    expect(completionOptions(true, false).enabled).toBe(true);
+    expect(enabled('none', false)).toBe(false);
+    expect(enabled('none', true)).toBe(true);
   });
 
-  it.each(['web', 'android', 'ios'] as const)(
-    'is on without a listener on %s once a display is asked for that the editor draws there',
-    (platform) => {
-      const enabled = (display?: string) =>
-        completionOptions({ display } as StyledCompletionOptions, false, platform).enabled;
-      expect(['auto', 'popup', 'strip'].map(enabled)).toEqual([true, true, true]);
-      expect(['none', 'Popup', undefined].map(enabled)).toEqual([false, false, false]);
-    },
-  );
-
-  it('passes a display it knows and takes anything else as none', () => {
+  it('passes a display it knows and takes anything else as auto', () => {
     const display = (value: unknown) =>
-      completionOptions({ display: value } as StyledCompletionOptions, true).display;
+      completionOptions({ display: value } as CompletionOptions, true).display;
     expect(['auto', 'popup', 'strip', 'none'].map(display)).toEqual([
       'auto',
       'popup',
       'strip',
       'none',
     ]);
-    expect(['Popup', '', null, undefined, 3].map(display)).toEqual(Array(5).fill('none'));
+    expect(['Popup', '', null, undefined, 3].map(display)).toEqual(Array(5).fill('auto'));
   });
 });
 
 describe('the texts of the list', () => {
   const texts = (labels?: unknown) =>
-    completionOptions({ display: 'auto', labels } as StyledCompletionOptions, true).labels;
+    completionOptions({ labels } as CompletionOptions, true).labels;
 
   it('are English without labels, with one suggestion in the singular', () => {
     const { loading, empty, next, done, counts } = texts();

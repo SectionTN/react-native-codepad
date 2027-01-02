@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { render } from '@testing-library/react-native';
 import { Activity, createRef } from 'react';
-import { Platform } from 'react-native';
 import { CodeEditor } from '../CodeEditor';
-import { popupColors, type StyledCompletionOptions } from '../completionStyle';
+import { popupColors } from '../completionStyle';
 import type { CodeEditorViewProps } from '../specs/CodeEditorView.nitro';
 import { textInputState } from '../textInputState';
 import { githubLight } from '../themes/githubLight';
-import type { CodeEditorProps, CodeEditorRef, Decoration } from '../types';
+import type { CodeEditorProps, CodeEditorRef, CompletionLabels, Decoration } from '../types';
 
 jest.mock('react-native-nitro-modules', () => ({
   getHostComponent: () => 'CodeEditorView',
@@ -481,8 +480,8 @@ describe('CodeEditor', () => {
       provider: true,
       triggerCharacters: '',
       minLength: 2,
-      display: 'none',
-      labels: { loading: '', empty: '', counts: [], kinds: [], next: '', done: '' },
+      display: 'auto',
+      labels: expect.objectContaining({ empty: 'No suggestions', done: 'Done' }),
     });
     const latest = jest.fn(() => []);
     await api.rerender(
@@ -501,15 +500,9 @@ describe('CodeEditor', () => {
   });
 
   it('sends the texts of the list again only when one says something else, whatever the function is', async () => {
-    const editor = (labels: StyledCompletionOptions['labels']) => {
-      const completions: StyledCompletionOptions = { display: 'popup', labels };
-      return (
-        <CodeEditor
-          completions={completions as CodeEditorProps['completions']}
-          onCompletionsChange={listen}
-        />
-      );
-    };
+    const editor = (labels: CompletionLabels) => (
+      <CodeEditor completions={{ display: 'popup', labels }} />
+    );
     const api = await render(editor({ count: (n) => `${n} words` }));
     const sent = host(api).completions;
     expect(sent).toMatchObject({ display: 'popup' });
@@ -545,40 +538,31 @@ describe('CodeEditor', () => {
     }
   });
 
-  it.each<'android' | 'ios'>(['android', 'ios'])(
-    'has completions with a popup on without a listener on %s',
-    async (os) => {
-      const platform = jest.replaceProperty(Platform, 'OS', os);
-      const completions: StyledCompletionOptions = { display: 'popup' };
-      try {
-        const api = await render(
-          <CodeEditor completions={completions as CodeEditorProps['completions']} />,
-        );
-        expect(host(api).completions).toMatchObject({ enabled: true });
-        expect(host(api).theme.popup).toBeDefined();
-      } finally {
-        platform.restore();
-      }
-    },
-  );
-
-  it('keeps completions without a display off while nobody listens, since nobody would see the list', async () => {
+  it('draws the list for completions alone', async () => {
     const api = await render(<CodeEditor completions />);
+    expect(host(api).completions).toMatchObject({ enabled: true, display: 'auto' });
+    expect(host(api).theme.popup).toEqual(popupColors(githubLight));
+  });
+
+  it('keeps a list the app draws off while nobody listens, since nobody would see it', async () => {
+    const own = { display: 'none' } as const;
+    const api = await render(<CodeEditor completions={own} />);
     expect(host(api).completions).toMatchObject({ enabled: false });
-    await api.rerender(<CodeEditor completions onCompletionsChange={listen} />);
+    await api.rerender(<CodeEditor completions={own} onCompletionsChange={listen} />);
     expect(host(api).completions).toMatchObject({ enabled: true });
-    await api.rerender(<CodeEditor completions />);
+    await api.rerender(<CodeEditor completions={own} />);
     expect(host(api).completions).toMatchObject({ enabled: false });
   });
 
   it.each([[null], [false], ['log']])('counts %p for a listener as none', async (wrong) => {
     const listener = wrong as unknown as undefined;
-    const api = await render(<CodeEditor completions onCompletionsChange={listener} />);
+    const own = { display: 'none' } as const;
+    const api = await render(<CodeEditor completions={own} onCompletionsChange={listener} />);
     expect(host(api).completions).toMatchObject({ enabled: false });
     expect(host(api).onCompletionsChange).toBeUndefined();
     // Native may still send the end of a list that was open for a listener before it.
-    await api.rerender(<CodeEditor completions onCompletionsChange={listen} />);
-    await api.rerender(<CodeEditor completions onCompletionsChange={listener} />);
+    await api.rerender(<CodeEditor completions={own} onCompletionsChange={listen} />);
+    await api.rerender(<CodeEditor completions={own} onCompletionsChange={listener} />);
     const closed = {
       open: false,
       rows: [],

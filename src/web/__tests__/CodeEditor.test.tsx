@@ -4,7 +4,7 @@ import { createRef, Suspense, startTransition, use, useLayoutEffect, useState } 
 import { TextInput } from 'react-native';
 import { popupColors } from '../../completionStyle';
 import { githubDark } from '../../themes/githubDark';
-import type { CodeEditorRef, CompletionOptions } from '../../types';
+import type { CodeEditorRef } from '../../types';
 import type { ViewOptions } from '../EditorView';
 
 // A view that draws in the microtask after its construction, as the page pump draws before React commits.
@@ -366,30 +366,31 @@ test('scrollToLine passes animated to the view', async () => {
   expect(mockViews[0]?.scrollToLine).toHaveBeenNthCalledWith(2, 6, false);
 });
 
-test('completions stay off while nobody listens, since nobody would see the list', async () => {
-  const api = await render(<CodeEditor completions />);
+test('a list the app draws stays off while nobody listens, since nobody would see it', async () => {
+  const own = { display: 'none' } as const;
+  const api = await render(<CodeEditor completions={own} />);
   await act(async () => mockCore.resolve({}));
   const options = () => mockViews.at(-1)?.options;
   expect(options()?.completions?.enabled).toBe(false);
-  await api.rerender(<CodeEditor completions onCompletionsChange={() => {}} />);
+  await api.rerender(<CodeEditor completions={own} onCompletionsChange={() => {}} />);
   expect(options()?.completions?.enabled).toBe(true);
   expect(options()?.onCompletions).toBeDefined();
-  await api.rerender(<CodeEditor completions />);
+  await api.rerender(<CodeEditor completions={own} />);
   expect(options()?.completions?.enabled).toBe(false);
 });
 
-test('a list the editor draws is on without a listener, with its colors', async () => {
-  const drawn = { display: 'popup' } as unknown as CompletionOptions;
-  await render(<CodeEditor theme={githubDark} completions={drawn} />);
+test('the editor draws the list for completions alone, with its colors', async () => {
+  await render(<CodeEditor theme={githubDark} completions />);
   await act(async () => mockCore.resolve({}));
   const options = mockViews.at(-1)?.options;
-  expect(options?.completions).toMatchObject({ enabled: true, display: 'popup' });
+  expect(options?.completions).toMatchObject({ enabled: true, display: 'auto' });
   expect(options?.popup).toEqual(popupColors(githubDark));
   expect(options?.onCompletions).toBeUndefined();
 });
 
 test.each([[null], [false], ['log']])('%p for a listener counts as none', async (wrong) => {
-  await render(<CodeEditor completions onCompletionsChange={wrong as unknown as undefined} />);
+  const listener = wrong as unknown as undefined;
+  await render(<CodeEditor completions={{ display: 'none' }} onCompletionsChange={listener} />);
   await act(async () => mockCore.resolve({}));
   expect(mockViews.at(-1)?.options.completions?.enabled).toBe(false);
   expect(mockViews.at(-1)?.options.onCompletions).toBeUndefined();

@@ -114,7 +114,7 @@ export const CodeEditor = forwardRef<CodeEditorRef, CodeEditorProps>(function Co
   const listens = listenerOf(onCompletionsChange) !== undefined;
   const hearsSnippets = listenerOf(onSnippetChange) !== undefined;
   // Compared by content, so inline options and an inline count do not reach the view at each render.
-  const completionsKey = JSON.stringify(completionOptions(completions, listens, 'web'));
+  const completionsKey = JSON.stringify(completionOptions(completions, listens));
   const completionConfig = useMemo<NativeCompletionOptions>(
     () => JSON.parse(completionsKey),
     [completionsKey],

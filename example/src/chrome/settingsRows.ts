@@ -13,6 +13,13 @@ export const SWITCHES: [keyof Settings, string][] = [
   ['decorations', 'Decorations demo'],
 ];
 
+export const LISTS: [Settings['list'], string][] = [
+  ['off', 'Off'],
+  ['auto', 'Auto'],
+  ['strip', 'Strip'],
+  ['popup', 'Popup'],
+];
+
 export const SUGGESTIONS: [Settings['suggestions'], string][] = [
   ['off', 'Off'],
   ['forceOff', 'Force off'],

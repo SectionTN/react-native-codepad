@@ -1,4 +1,4 @@
-import type { Suggestions } from 'react-native-codepad';
+import type { CompletionDisplay, Suggestions } from 'react-native-codepad';
 
 export type Settings = {
   softWrap: boolean;
@@ -10,6 +10,9 @@ export type Settings = {
   jetBrainsMono: boolean;
   readOnly: boolean;
   decorations: boolean;
+  /** How the editor lists words while you type. */
+  list: 'off' | Exclude<CompletionDisplay, 'none'>;
+  /** What the keyboard offers. */
   suggestions: Suggestions;
   fontSize: number;
 };
@@ -24,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   jetBrainsMono: false,
   readOnly: false,
   decorations: false,
+  list: 'auto',
   suggestions: 'off',
   fontSize: 14,
 };

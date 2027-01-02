@@ -3,7 +3,7 @@ import { githubLight } from '../themes/githubLight';
 import type { Theme, TokenStyle } from '../types';
 
 export type CssTokenStyle = { color: string; bold: boolean; italic: boolean };
-type ColorKey = Exclude<keyof Theme, 'tokens'>;
+type ColorKey = Exclude<keyof Theme, 'tokens' | 'popup'>;
 export type CssTheme = Record<ColorKey, string> & {
   // Longest dotted prefix wins: keyword.function falls back to keyword, then to null for the plain foreground.
   token(name: string): CssTokenStyle | null;
@@ -18,7 +18,7 @@ export function cssColor(value: string, fallback: string): string {
 export function cssTheme(theme: Theme): CssTheme {
   const colors = {} as Record<ColorKey, string>;
   for (const key of Object.keys(githubLight) as (keyof Theme)[]) {
-    if (key === 'tokens') continue;
+    if (key === 'tokens' || key === 'popup') continue;
     colors[key] = cssColor(theme[key], githubLight[key]);
   }
   const tokens = new Map<string, CssTokenStyle>();

@@ -13,7 +13,7 @@ import {
 import { fillMaxWidth, padding, weight } from '@expo/ui/jetpack-compose/modifiers';
 import { StyleSheet } from 'react-native';
 import { useAndroidColors } from './material';
-import { FONT_SIZE, SUGGESTIONS, SWITCHES } from './settingsRows';
+import { FONT_SIZE, LISTS, SUGGESTIONS, SWITCHES } from './settingsRows';
 import type { SettingsSheetProps } from './types';
 
 // A modal bottom sheet of list items: switches, segmented buttons and a slider, all Material 3.
@@ -49,26 +49,44 @@ export function SettingsSheet({ scheme, open, onClose, settings, onChange }: Set
                 </ListItem.TrailingContent>
               </ListItem>
             ))}
-            <ListItem colors={rowColors}>
-              <ListItem.HeadlineContent>
-                <Text>Suggestions</Text>
-              </ListItem.HeadlineContent>
-              <ListItem.TrailingContent>
-                <SingleChoiceSegmentedButtonRow>
-                  {SUGGESTIONS.map(([value, name]) => (
-                    <SegmentedButton
-                      key={value}
-                      selected={settings.suggestions === value}
-                      onClick={() => onChange({ suggestions: value })}
-                    >
-                      <SegmentedButton.Label>
-                        <Text>{name}</Text>
-                      </SegmentedButton.Label>
-                    </SegmentedButton>
-                  ))}
-                </SingleChoiceSegmentedButtonRow>
-              </ListItem.TrailingContent>
-            </ListItem>
+            <Column
+              verticalArrangement={{ spacedBy: 8 }}
+              modifiers={[fillMaxWidth(), padding(16, 8, 16, 8)]}
+            >
+              <Text color={colors.onSurface}>Autocomplete</Text>
+              <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth()]}>
+                {LISTS.map(([value, name]) => (
+                  <SegmentedButton
+                    key={value}
+                    selected={settings.list === value}
+                    onClick={() => onChange({ list: value })}
+                  >
+                    <SegmentedButton.Label>
+                      <Text>{name}</Text>
+                    </SegmentedButton.Label>
+                  </SegmentedButton>
+                ))}
+              </SingleChoiceSegmentedButtonRow>
+            </Column>
+            <Column
+              verticalArrangement={{ spacedBy: 8 }}
+              modifiers={[fillMaxWidth(), padding(16, 8, 16, 8)]}
+            >
+              <Text color={colors.onSurface}>Keyboard suggestions</Text>
+              <SingleChoiceSegmentedButtonRow modifiers={[fillMaxWidth()]}>
+                {SUGGESTIONS.map(([value, name]) => (
+                  <SegmentedButton
+                    key={value}
+                    selected={settings.suggestions === value}
+                    onClick={() => onChange({ suggestions: value })}
+                  >
+                    <SegmentedButton.Label>
+                      <Text>{name}</Text>
+                    </SegmentedButton.Label>
+                  </SegmentedButton>
+                ))}
+              </SingleChoiceSegmentedButtonRow>
+            </Column>
             <Row
               verticalAlignment="center"
               horizontalArrangement={{ spacedBy: 16 }}

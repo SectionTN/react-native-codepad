@@ -2,50 +2,7 @@ import { type Color, contrast, mix, over, parseColor, toHex } from './color';
 import { COMPLETION_KINDS, warn } from './completions';
 import type { NativeKindBadge, NativePopupColors } from './specs/CodeEditorView.nitro';
 import { githubLight } from './themes/githubLight';
-import type { CompletionKind, CompletionOptions, Theme } from './types';
-
-/** auto: a strip of chips above the on-screen keyboard, a popup at the word otherwise. none: your app draws the list from onCompletionsChange. */
-export type CompletionDisplay = 'auto' | 'popup' | 'strip' | 'none';
-
-/** The texts of the list, English by default. */
-export interface CompletionLabels {
-  /** The row of a list opened by hand while the provider still works. */
-  loading?: string;
-  /** The row of a list opened by hand that found nothing. */
-  empty?: string;
-  /** What a screen reader says when the list opens. Called for 1 to 100, and a longer list puts its number in place of the 100. A function defined outside the component is called least. */
-  count?: (n: number) => string;
-  /** What a screen reader says for the kind of a row, such as function. Text says nothing by default, as most names of a file have that kind. */
-  kinds?: Partial<Record<CompletionKind, string>>;
-  /** The chip on the keyboard that goes to the next placeholder of a suggestion, Next by default. */
-  next?: string;
-  /** The same chip at the last placeholder, where it ends the snippet. Done by default. */
-  done?: string;
-}
-
-/** Colors of the suggestion list. Each one that is missing comes from the theme's other colors. */
-export interface PopupColors {
-  background?: string;
-  foreground?: string;
-  /** The names on the highlighted row, the foreground while it can be read there. */
-  selectedForeground?: string;
-  /** The note at the end of a row. */
-  detail?: string;
-  border?: string;
-  /** The highlighted row. */
-  selected?: string;
-  /** The typed letters in a label, in bold. The highlighted row draws them in the color of its names when this one is hard to read there. */
-  match?: string;
-}
-
-/** CompletionOptions with what a drawn list adds to it. */
-export type StyledCompletionOptions = Omit<CompletionOptions, 'display'> & {
-  display?: CompletionDisplay;
-  labels?: CompletionLabels;
-};
-
-/** A Theme with what a drawn list adds to it. */
-export type StyledTheme = Theme & { popup?: PopupColors };
+import type { CompletionKind, PopupColors, Theme } from './types';
 
 const BLACK: Color = [0, 0, 0, 1];
 const WHITE: Color = [255, 255, 255, 1];
@@ -102,8 +59,8 @@ const isDark = (ground: Color) => contrast(WHITE, ground) > contrast(BLACK, grou
 const strongOn = (ground: Color) => (isDark(ground) ? WHITE : BLACK);
 
 /** Every color of the suggestion list, worked out here so that the three platforms draw the same. */
-export function popupColors(theme: StyledTheme): NativePopupColors {
-  const themed = (key: Exclude<keyof Theme, 'tokens'>): Color =>
+export function popupColors(theme: Theme): NativePopupColors {
+  const themed = (key: Exclude<keyof Theme, 'tokens' | 'popup'>): Color =>
     parseColor(theme[key]) ?? (parseColor(githubLight[key]) as Color);
   const token = (...names: string[]): Color | null => {
     for (const name of names) {

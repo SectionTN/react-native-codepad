@@ -49,7 +49,8 @@ for (const engine of [chromium, webkit]) {
           } else {
             // biome-ignore lint/security/noGlobalEval: the provider of a test runs in the page.
             const source = provider && eval(`(${provider})`);
-            window.app = complete(view, { ...options, ...(source && { provider: source }) });
+            const own = { display: 'none', ...options, ...(source && { provider: source }) };
+            window.app = complete(view, own);
           }
           if (language) {
             view.setLanguage(language);
