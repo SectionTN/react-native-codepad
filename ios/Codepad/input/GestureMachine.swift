@@ -2,6 +2,9 @@ import Foundation
 
 /// What the editor does with the machine's decisions. The view conforms on the main actor.
 protocol GestureHost: AnyObject {
+  /// A finger goes down on the text, and its press is over, also when it ended as a scroll.
+  func pressBegan()
+  func pressEnded()
   func offsetAt(x: CGFloat, y: CGFloat) -> Int
   /// True over empty space a decoration opened under a line, where taps leave the caret alone.
   func inGap(x: CGFloat, y: CGFloat) -> Bool
@@ -20,6 +23,8 @@ protocol GestureHost: AnyObject {
 }
 
 extension GestureHost {
+  func pressBegan() {}
+  func pressEnded() {}
   func inGap(x: CGFloat, y: CGFloat) -> Bool { false }
 }
 
@@ -70,13 +75,19 @@ final class GestureMachine {
     self.config = config
   }
 
-  /// A double tap that began on the suggestion list ends on the text when the list is gone by then.
+  var pressed: Bool { state != .idle }
+
+  /// A double tap that began on the suggestion list or the bar of a snippet ends on the text when that is gone by then.
   func tapTaken(x: CGFloat, y: CGFloat, time: TimeInterval) {
     taken = Tap(x: x, y: y, time: time)
   }
 
+  /// Whether a press is the second half of that one.
+  func tapRepeats(x: CGFloat, y: CGFloat, time: TimeInterval) -> Bool { near(taken, x, y, time) }
+
   func down(x: CGFloat, y: CGFloat, time: TimeInterval) {
-    secondHalf = near(taken, x, y, time)
+    host.pressBegan()
+    secondHalf = tapRepeats(x: x, y: y, time: time)
     downX = x
     downY = y
     state = .pressed
@@ -110,13 +121,19 @@ final class GestureMachine {
     case .idle, .passed:
       break
     }
-    state = .idle
+    end()
   }
 
   func cancel() {
     host.cancelLongPress()
     if state == .loupe { host.endLoupe() }
+    end()
+  }
+
+  private func end() {
+    if state == .idle { return }
     state = .idle
+    host.pressEnded()
   }
 
   /// The view's long press timer fired.

@@ -39,20 +39,25 @@ enum WaveGeometry {
   }
 }
 
-/// The app's line backgrounds and underlines: one shape layer per color, or per color and width for waves,
-/// reused from frame to frame. Paths are in content coordinates like the fills.
+/// The app's line backgrounds and underlines and the boxes of a snippet: one shape layer per color, or per color and
+/// width for strokes, reused from frame to frame. Paths are in content coordinates like the fills.
 final class DecorationLayers {
   /// Above the active line, below the search and selection fills.
   let backgrounds = StillLayer()
+  /// Above those.
+  let stops = StillLayer()
   /// Above the fills and the selection, below the text.
   let underlines = StillLayer()
   private var backgroundShapes: [StillShapeLayer] = []
   private var underlineShapes: [StillShapeLayer] = []
+  private var stopShapes: [StillShapeLayer] = []
 
   /// A shape's paint: a fill when `width` is 0, else a stroke of that width.
   struct Paint: Hashable {
     let color: UInt32
     let width: CGFloat
+    /// A box in a box has a shape of its own, so that it lies over the other.
+    var depth = 0
   }
 
   /// Paths grouped by paint in the order each paint first appears.
@@ -72,6 +77,10 @@ final class DecorationLayers {
   func set(backgrounds b: Batch, underlines u: Batch) {
     DecorationLayers.place(b, in: backgrounds, pool: &backgroundShapes)
     DecorationLayers.place(u, in: underlines, pool: &underlineShapes)
+  }
+
+  func set(stops s: Batch) {
+    DecorationLayers.place(s, in: stops, pool: &stopShapes)
   }
 
   func clear() {

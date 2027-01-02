@@ -117,6 +117,18 @@ final class ThemeColors: StyleResolver, @unchecked Sendable {
     return CGColor(colorSpace: space, components: [CGFloat(r) / 255, CGFloat(g) / 255, CGFloat(b) / 255, a]) ?? CGColor(gray: 0, alpha: 1)
   }
 
+  /// Alpha, red, green and blue, 8 bits each.
+  static func argb(_ color: CGColor) -> UInt32 {
+    let parts = color.components ?? []
+    // Gray and alpha, or red, green, blue and alpha.
+    let rgb = parts.count < 4 ? [parts.first ?? 0, parts.first ?? 0, parts.first ?? 0] : Array(parts.prefix(3))
+    var out = bits(color.alpha)
+    for part in rgb { out = out << 8 | bits(part) }
+    return out
+  }
+
+  private static func bits(_ part: CGFloat) -> UInt32 { UInt32((min(max(part, 0), 1) * 255).rounded()) }
+
   private static func token(_ r: Int, _ g: Int, _ b: Int, bold: Bool = false, italic: Bool = false) -> TokenStyle {
     TokenStyle(color: color(r, g, b), bold: bold, italic: italic)
   }

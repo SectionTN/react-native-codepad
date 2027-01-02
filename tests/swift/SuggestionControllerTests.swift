@@ -35,6 +35,7 @@ final class SuggestionControllerTests: XCTestCase {
     var vanished = 0
     var look: SuggestionLook? = SuggestionControllerTests.look()
     var stripStands = false { didSet { t.asStrip = stripStands } }
+    var chipWaits = false
 
     init(_ text: String = "console ", _ config: CompletionConfig = SuggestionControllerTests.drawn) {
       t = CompletionHarness(text, config)
@@ -143,6 +144,40 @@ final class SuggestionControllerTests: XCTestCase {
     XCTAssertEqual(s.controller.phase, .staying, "the time starts again")
     s.t.pass(1)
     XCTAssertEqual(s.controller.phase, .closing)
+  }
+
+  func testTheChipOfASnippetTakesThePlaceOfAStripInTheFrameItsListEnds() {
+    let ends: [(String, (Screen) -> Void)] = [
+      ("its word ends", { $0.t.type(" ") }), ("Escape", { _ = $0.list.key(.escape) }),
+    ]
+    for (how, end) in ends {
+      let s = Screen()
+      s.stripStands = true
+      s.chipWaits = true
+      s.t.type("co")
+      s.frame()
+      end(s)
+      s.frame()
+      XCTAssertEqual(s.controller.phase, .gone, how)
+      XCTAssertEqual(s.vanished, 1, how)
+      XCTAssertEqual(s.held, 0, how)
+    }
+    let staying = Screen()
+    staying.stripStands = true
+    staying.t.type("co")
+    staying.frame()
+    staying.t.type(" ")
+    staying.frame()
+    staying.chipWaits = true
+    staying.frame()
+    XCTAssertEqual(staying.controller.phase, .gone, "one that only stays")
+    let popup = Screen()
+    popup.chipWaits = true
+    popup.t.type("co")
+    popup.frame()
+    popup.t.type(" ")
+    popup.frame()
+    XCTAssertEqual(popup.controller.phase, .closing, "a popup has a place of its own")
   }
 
   func testAStripLeavesAtOnceAfterEscapeOrABlur() {

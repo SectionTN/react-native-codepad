@@ -9,6 +9,8 @@ final class RowMetrics {
   /// Row top to baseline, padding included.
   let ascent: CGFloat
   let descent: CGFloat
+  /// Where the letters begin in a row, below 0 when it is lower than they are.
+  let textTop: Int
   let spaceWidth: CGFloat
   let tabWidth: Int
   private let bold: CTFont
@@ -22,8 +24,9 @@ final class RowMetrics {
     fontHeight = Int((a + d).rounded())
     rowHeight = Int((CTFontGetSize(font) * lineHeight).rounded())
     let extra = rowHeight - fontHeight
-    ascent = a + CGFloat(extra / 2)
-    descent = d + CGFloat(extra - extra / 2)
+    textTop = extra / 2
+    ascent = a + CGFloat(textTop)
+    descent = d + CGFloat(extra - textTop)
     spaceWidth = RowMetrics.advance(of: " ", in: font)
     tabWidth = Int((spaceWidth * CGFloat(tabSize)).rounded())
     bold = RowMetrics.variant(font, .boldTrait)

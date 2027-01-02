@@ -15,6 +15,8 @@ protocol SuggestionOverlayHost: AnyObject {
   /// The bottom safe area of the window, as the keyboard's guide has it.
   var bottomBar: CGFloat { get }
 
+  var snippet: SnippetState { get }
+
   func wordInView() -> Bool
 
   /// The word in the editor's bounds: its left edge and all the rows it is on.
@@ -22,16 +24,22 @@ protocol SuggestionOverlayHost: AnyObject {
 
   func accept(_ id: Int) -> Bool
 
-  /// A tap at `point` of `list` took an item.
-  func tapTaken(at point: CGPoint, of list: UIView)
+  /// Selects the next stop of the snippet. False without one.
+  func nextStop() -> Bool
+
+  /// A tap at `point` of `view` took an item, or ended a snippet.
+  func tapTaken(at point: CGPoint, of view: UIView)
+
+  /// Whether one there now is the second half of that one.
+  func tapRepeats(at point: CGPoint, of view: UIView) -> Bool
 
   /// A list comes on the screen, where nothing may cover it.
   func listOpens()
 }
 
-/// The suggestions the editor draws itself, in its window: over everything, and never with the focus.
+/// The suggestions and the bar of a snippet, in the editor's window: over everything, and never with the focus.
 @MainActor
-final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
+final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost, SnippetBarHost {
   // Longer than the system moves a keyboard, for one whose end is never told.
   private static let longestRideMillis = 1000
 
@@ -51,6 +59,9 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
 
   /// The panel in the window, which shows while the phase is not gone.
   private(set) var panel: SuggestionPanel?
+
+  /// The chip on the keyboard while a snippet goes on, under any list. Made when it first shows.
+  private(set) var bar: SnippetBar?
   private let cover = SuggestionCover()
   private var ink: SuggestionInk?
   private var lookNow: (theme: ThemeColors, look: SuggestionLook)?
@@ -65,7 +76,8 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
   private var link: CADisplayLink?
   private var hearsApp = false
 
-  // What the keyboard took when the strip began to leave with it, 0 when it does not, and what to do at the end.
+  // What leaves with the keyboard, what that took when it began to, and what to do at the end.
+  private var rides: (any OnKeyboard)?
   private var ridesFrom: CGFloat = 0
   private var rideEnds: (() -> Void)?
   private var endRide: (any CompletionTask)?
@@ -83,22 +95,30 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
 
   func fontChanged() { controller.fontChanged() }
 
-  /// The room that a strip which any letter can bring takes over the keyboard, or at the bottom of the window.
+  /// The room that a strip which any letter can bring takes over the keyboard, or at the bottom of the window. With a
+  /// popup only the bar of a snippet needs it.
   func room() -> CGFloat {
+    let display = host.config.display
+    if display == .app || (display == .popup && !host.snippet.active) { return 0 }
     let height = styleNow().stripHeight
-    switch host.config.display {
-    case .strip: return height
-    case .auto: return KeyboardInset.roomOnKeyboard(host.keyboard, bar: host.bottomBar, strip: height)
-    case .popup, .app: return 0
-    }
+    if display == .strip { return height }
+    return KeyboardInset.roomOnKeyboard(host.keyboard, bar: host.bottomBar, strip: height)
+  }
+
+  private var stripShows: Bool { panel != nil && panel === strip && controller.phase != .gone }
+
+  private var busy: Bool {
+    list.open || controller.phase != .gone || host.snippet.active || bar?.shows == true
   }
 
   /// At the end of a frame of the editor, so the list is in the frame of its letter.
   func frame() {
     // The text is newer than the list. The frame that syncs them is on its way.
-    if list.stale || (!list.open && controller.phase == .gone) { return }
+    if list.stale || !busy { return }
+    let stood = stripShows
     controller.draw()
-    if panel === strip { placeStrip() }
+    drawBar(stood: stood)
+    placeStrip()
     follow(controller.phase == .open && panel === popup)
     hearApp(controller.phase != .gone)
   }
@@ -113,16 +133,21 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
     let bar = host.bottomBar
     func up(_ keyboard: Keyboard) -> Bool { keyboard.rest > bar + 0.5 }
     if list.open && up(before) && !up(host.keyboard) { list.hide() }
-    guard let strip, panel === strip, controller.phase != .gone else { return wake() }
     placeStrip()
-    if ridesFrom == 0 { return }
+    // A popup may have to make room for it, and the bar of a snippet comes and goes with it.
+    if !stripShows || host.snippet.active { wake() }
+    guard let rides else { return }
     let share = SuggestionLayout.shareLeft(host.keyboard, bar: bar, from: ridesFrom)
-    if share > 0 && !up(host.keyboard) { strip.sink(to: share) } else { rideOver() }
+    if share > 0 && !up(host.keyboard) { rides.slider.sink(to: share) } else { rideOver() }
   }
 
   /// The editor leaves its window, or draws no list any more.
   func stop() {
     controller.stop()
+    dropRide()
+    bar?.vanish()
+    bar?.removeFromSuperview()
+    bar = nil
     panel?.removeFromSuperview()
     panel = nil
     popup = nil
@@ -149,6 +174,15 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
   }
 
   private var docked: Bool { KeyboardInset.docked(host.keyboard, bar: host.bottomBar) }
+
+  var chipWaits: Bool { look != nil && chip(stripOpen: false) != nil }
+
+  // What the chip of a snippet says, nil without one.
+  private func chip(stripOpen: Bool) -> SnippetChip? {
+    let snippet = host.snippet
+    if !snippet.active { return nil }
+    return .of(snippet, display: host.config.display, docked: docked, stripOpen: stripOpen)
+  }
 
   func wordInView() -> Bool { host.wordInView() }
 
@@ -183,7 +217,8 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
     self.popup = popup
     let state = list.current
     let word = Self.shown(host.wordBox(start: state.start, end: state.end), of: editor)
-    let area = freeArea(window, offset: docked ? host.keyboardOffset : 0)
+    // The chip of a snippet stays free.
+    let area = freeArea(window, offset: (docked ? host.keyboardOffset : 0) + (chipWaits ? ink.style.stripHeight : 0))
     // Turned or with another size, the window gives the list another place.
     if area.right - area.left != freeWidth { box = nil }
     freeWidth = area.right - area.left
@@ -222,7 +257,7 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
   ) -> Bool {
     let strip = strip ?? SuggestionStrip(host: self)
     self.strip = strip
-    let enters = frame.enters || panel !== strip
+    let enters = (frame.enters || panel !== strip) && bar?.shows != true
     dropRide()
     attach(strip, to: window, inFront: frame.opens)
     if frame.opens { strip.open(ink) }
@@ -232,8 +267,47 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
         frame, look, name: name(frame, look), width: window.bounds.width, cutLeft: safe.left, cutRight: safe.right)
     }
     placeStrip()
-    if enters { strip.enter() }
+    if enters { strip.enter() } else if frame.enters { strip.stand() }
     return true
+  }
+
+  // `stood`: the chips of a list were on the screen until now, so the bar takes their place without a motion.
+  private func drawBar(stood: Bool) {
+    let stripOpen = stripShows && controller.phase == .open
+    if let says = chip(stripOpen: stripOpen), let look, let window = editor?.window {
+      let text = says == .done ? look.labels.done : look.labels.next
+      return showBar(window, text, look.colors, enters: !stood)
+    }
+    guard let bar, bar.shows else { return }
+    if stripOpen {
+      if rides === bar { dropRide() }
+      bar.vanish()
+    } else if !bar.leaves && rides !== bar {
+      leave(bar) { [weak bar] in bar?.vanish() }
+    }
+  }
+
+  private func showBar(_ window: UIWindow, _ text: String, _ colors: PopupColors, enters: Bool) {
+    let bar = bar ?? SnippetBar(host: self)
+    self.bar = bar
+    let comes = !bar.shows || bar.leaves || rides === bar
+    if rides === bar { dropRide() }
+    let safe = window.safeAreaInsets
+    UIView.performWithoutAnimation {
+      let holder = holder(in: window)
+      if !bar.shows || bar.superview !== holder {
+        // Under a popup, which can reach down to it.
+        if let panel, panel.shows, panel.superview === holder {
+          holder.insertSubview(bar, belowSubview: panel)
+        } else {
+          holder.addSubview(bar)
+        }
+        cover.stayInFront()
+        bar.isHidden = false
+      }
+      bar.show(text, colors, styleNow(), width: window.bounds.width, cutLeft: safe.left, cutRight: safe.right)
+    }
+    if comes { if enters { bar.enter() } else { bar.stand() } }
   }
 
   private func name(_ frame: SuggestionFrame, _ look: SuggestionLook) -> String {
@@ -242,10 +316,12 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
 
   // On the keyboard and the app's bar, or over the bottom safe area. A move of the keyboard lays nothing out.
   private func placeStrip() {
-    guard let strip, !strip.isHidden, let window = strip.window else { return }
-    let bottom = freeArea(window, offset: host.keyboardOffset).bottom
-    let size = strip.bounds.size
-    UIView.performWithoutAnimation { strip.center = CGPoint(x: size.width / 2, y: bottom - size.height / 2) }
+    for panel in [strip, bar] as [OverlayPanel?] {
+      guard let panel, panel.shows, let window = panel.window else { continue }
+      let bottom = freeArea(window, offset: host.keyboardOffset).bottom
+      let size = panel.bounds.size
+      UIView.performWithoutAnimation { panel.center = CGPoint(x: size.width / 2, y: bottom - size.height / 2) }
+    }
   }
 
   private func freeArea(_ window: UIWindow, offset: CGFloat) -> SuggestionArea {
@@ -256,7 +332,7 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
     return SuggestionLayout.freeArea(safe: safe, height: size.height, keyboard: host.keyboard, offset: offset)
   }
 
-  // One panel at a time is in the window. The app may have put a Modal into it since the last list.
+  // One list at a time is in the window. The app may have put a Modal into it since the last list.
   private func attach(_ next: SuggestionPanel, to window: UIWindow, inFront: Bool) {
     if panel !== next {
       panel?.vanish()
@@ -287,9 +363,18 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
 
   func close(_ done: @escaping () -> Void) {
     guard let panel else { return done() }
+    leave(panel, done)
+  }
+
+  // What stands on a keyboard that goes down goes with it.
+  private func leave(_ panel: OverlayPanel, _ done: @escaping () -> Void) {
     let bar = host.bottomBar
     let keyboard = host.keyboard
-    if panel !== strip || keyboard.rest > bar + 0.5 || keyboard.now <= bar + 0.5 { return panel.leave(done) }
+    guard let standing = panel as? any OnKeyboard, keyboard.rest <= bar + 0.5, keyboard.now > bar + 0.5 else {
+      return panel.leave(done)
+    }
+    rideOver()
+    rides = standing
     ridesFrom = keyboard.now
     rideEnds = done
     endRide = schedule(after: Self.longestRideMillis) { [weak self] in self?.rideOver() }
@@ -304,12 +389,14 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
   private func dropRide() {
     endRide?.cancel()
     endRide = nil
+    rides = nil
     ridesFrom = 0
     rideEnds = nil
   }
 
   func vanish() {
-    dropRide()
+    // A popup that fades out does not stop the bar on its way down.
+    if let rides, rides === strip { dropRide() }
     follow(false)
     hearApp(false)
     panel?.vanish()
@@ -327,7 +414,7 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
   }
 
   func wake() {
-    if list.open || controller.phase != .gone { editor?.setNeedsLayout() }
+    if busy { editor?.setNeedsLayout() }
   }
 
   // The editor's place
@@ -402,11 +489,17 @@ final class SuggestionOverlay: SuggestionScreen, SuggestionPanelHost {
 
   func accept(_ id: Int) -> Bool { open && host.accept(id) }
 
-  func tapTaken(at point: CGPoint, of panel: SuggestionPanel) {
+  func tapTaken(at point: CGPoint, of panel: OverlayPanel) {
     guard let holder = panel.superview else { return }
     host.tapTaken(at: point, of: panel)
     cover.show(in: holder, at: panel.convert(point, to: holder))
   }
+
+  func tapRepeats(at point: CGPoint, of panel: UIView) -> Bool { host.tapRepeats(at: point, of: panel) }
+
+  func next() -> Bool { host.nextStop() }
+
+  var goesOn: Bool { host.snippet.active }
 
   func hover(_ index: Int) { controller.hover(index) }
 

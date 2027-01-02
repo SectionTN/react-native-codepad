@@ -1,11 +1,14 @@
 import UIKit
 
-/// A position in the document as a UTF-16 offset, what UIKit hands back to the view.
+/// A position in the document as a UTF-16 offset, what UIKit hands back to the view. It can keep one over an edit that
+/// moves the text in front of it, so `stamp` tells the session which moves came after it.
 final class CPTextPosition: UITextPosition {
   let offset: Int
+  let stamp: Int
 
-  init(offset: Int) {
+  init(offset: Int, stamp: Int = .max) {
     self.offset = offset
+    self.stamp = stamp
     super.init()
   }
 }
@@ -14,15 +17,17 @@ final class CPTextPosition: UITextPosition {
 final class CPTextRange: UITextRange {
   let startOffset: Int
   let endOffset: Int
+  let stamp: Int
 
-  init(start: Int, end: Int) {
+  init(start: Int, end: Int, stamp: Int = .max) {
     startOffset = min(start, end)
     endOffset = max(start, end)
+    self.stamp = stamp
     super.init()
   }
 
-  override var start: UITextPosition { CPTextPosition(offset: startOffset) }
-  override var end: UITextPosition { CPTextPosition(offset: endOffset) }
+  override var start: UITextPosition { CPTextPosition(offset: startOffset, stamp: stamp) }
+  override var end: UITextPosition { CPTextPosition(offset: endOffset, stamp: stamp) }
   override var isEmpty: Bool { startOffset == endOffset }
 }
 

@@ -40,6 +40,9 @@ protocol SuggestionScreen: AnyObject {
   /// Whether a strip has its place: always for an app that asked for one, else on a docked keyboard.
   var stripStands: Bool { get }
 
+  /// The chip of a snippet stands in the strip's place while no list is open.
+  var chipWaits: Bool { get }
+
   /// Whether the caret's row shows, through everything around the editor that scrolls.
   func wordInView() -> Bool
 
@@ -156,11 +159,9 @@ final class SuggestionController {
     let state = list.current
     if state.open && state.strip && !screen.stripStands { list.hide() }
     if list.open && update(list.current) { return }
-    if phase == .open {
-      leave()
-    } else if phase == .staying && (list.dismissed || !screen.stripStands) {
-      close()
-    }
+    if phase == .open { return leave() }
+    if phase != .staying { return }
+    if screen.chipWaits { vanish() } else if list.dismissed || !screen.stripStands { close() }
   }
 
   /// The editor leaves the window, or draws no list any more.
@@ -260,7 +261,7 @@ final class SuggestionController {
     if !text.isEmpty { screen.say(text) }
   }
 
-  // The list closed in the core. A strip stays a moment, unless the person sent it away.
+  // The list closed in the core. A strip stays a moment, unless the person sent it away or something takes its place.
   private func leave() {
     look = nil
     version = -1
@@ -268,7 +269,9 @@ final class SuggestionController {
     head = []
     movedByKey = false
     movedByMouse = false
-    if strip && !list.dismissed && screen.stripStands && !resized {
+    if strip && screen.chipWaits {
+      vanish()
+    } else if strip && !list.dismissed && screen.stripStands && !resized {
       phase = .staying
       screen.stays()
       stay = screen.schedule(after: Self.stayMillis) { [weak self] in self?.close() }

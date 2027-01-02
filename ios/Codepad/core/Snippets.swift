@@ -28,9 +28,11 @@ struct SnippetStop: Hashable, Sendable {
 /// The stops of an accepted suggestion in one editor, kept in the core. Main thread only.
 final class Snippets {
   private let document: Document
+  private let edits: Edits
 
-  init(_ document: Document) {
+  init(_ document: Document, _ edits: Edits) {
     self.document = document
+    self.edits = edits
   }
 
   var state: SnippetState {
@@ -62,11 +64,11 @@ final class Snippets {
   /// the key does what it does without a snippet.
   @discardableResult
   func move(forward: Bool) -> Bool {
-    cp_snippet_move(document.handle, forward ? 1 : 0) != 0
+    edits.run { cp_snippet_move(document.handle, forward ? 1 : 0) } != 0
   }
 
   /// The text and the selection stay.
   func end() {
-    cp_snippet_end(document.handle)
+    edits.run { cp_snippet_end(document.handle) }
   }
 }

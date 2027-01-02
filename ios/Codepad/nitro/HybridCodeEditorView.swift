@@ -54,7 +54,13 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   var onScroll: ((NativeScrollEvent) -> Void)?
   var onSelectionChange: ((NativeSelection) -> Void)?
   var onChange: ((NativeChangeEvent) -> Void)?
-  var onChangeText: ((String) -> Void)?
+  // The editor makes the text only for a listener.
+  var onChangeText: ((String) -> Void)? {
+    didSet {
+      let listener = onChangeText
+      MainActor.assumeIsolated { editor.onChangeText = listener }
+    }
+  }
   var onEditorFocus: (() -> Void)?
   var onEditorBlur: (() -> Void)?
   var onContentSizeChange: ((NativeContentSize) -> Void)?
@@ -91,7 +97,14 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
       }
     }
   }
-  var onSnippetChange: ((_ e: NativeSnippet) -> Void)?
+  var onSnippetChange: ((_ e: NativeSnippet) -> Void)? {
+    didSet {
+      let listener = onSnippetChange
+      MainActor.assumeIsolated {
+        editor.onSnippet = listener.map { cb in { snippet in cb(Self.toNative(snippet)) } }
+      }
+    }
+  }
 
   override init() {
     editor = MainActor.assumeIsolated { CodeEditorView() }
@@ -118,7 +131,6 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
         NativeChangeEvent(
           start: Double(change.start), end: Double(change.end), text: change.inserted, origin: Self.toOrigin(origin),
           revision: Double(change.revision)))
-      onChangeText?(editor.core.document.text())
     }
     editor.onEditorFocus = { [weak self] in self?.onEditorFocus?() }
     editor.onEditorBlur = { [weak self] in self?.onEditorBlur?() }
@@ -211,12 +223,7 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   }
 
   private static func argb(_ css: String) -> UInt32? {
-    guard let c = ThemeColors.parse(css: css)?.components, c.count == 4 else { return nil }
-    var out: UInt32 = 0
-    for (i, shift) in [(3, 24), (0, 16), (1, 8), (2, 0)] as [(Int, UInt32)] {
-      out |= UInt32((c[i] * 255).rounded()) << shift
-    }
-    return out
+    ThemeColors.parse(css: css).map(ThemeColors.argb)
   }
 
   // Sync readers, on the JS thread under the core's read lock
@@ -328,12 +335,12 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   }
 
   func insertText(text: String) throws -> Promise<Void> {
-    onMain { $0.core.insertText(text) }
+    onMain { $0.insertText(text) }
   }
 
   func replaceRange(start: Double, end: Double, text: String) throws -> Promise<Void> {
     let (s, e) = (Self.int(start), Self.int(end))
-    return onMain { _ = $0.core.replace(s, e, text) }
+    return onMain { $0.replaceRange(s, e, text) }
   }
 
   func undo() throws -> Promise<Void> {
@@ -460,11 +467,11 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
   }
 
   func nextSnippetStop() throws -> Promise<Bool> {
-    Promise.resolved(withResult: false)
+    deferred { editor, promise in promise.resolve(withResult: editor.moveStop(forward: true)) }
   }
 
   func previousSnippetStop() throws -> Promise<Bool> {
-    Promise.resolved(withResult: false)
+    deferred { editor, promise in promise.resolve(withResult: editor.moveStop(forward: false)) }
   }
 
   /// The app's number as it is. NaN and a fraction are no row, where a clamp would make them the first one.
@@ -477,7 +484,8 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
       enabled: o.enabled, builtIn: o.builtIn, provider: o.provider, triggerCharacters: o.triggerCharacters,
       minLength: int(o.minLength), display: toDisplay(o.display),
       labels: CompletionLabels(
-        loading: o.labels.loading, empty: o.labels.empty, counts: o.labels.counts, kinds: o.labels.kinds))
+        loading: o.labels.loading, empty: o.labels.empty, counts: o.labels.counts, kinds: o.labels.kinds,
+        next: o.labels.next, done: o.labels.done))
   }
 
   private static func toDisplay(_ display: NativeCompletionDisplay) -> CompletionDisplay {
@@ -504,6 +512,15 @@ final class HybridCodeEditorView: HybridCodeEditorViewSpec, @unchecked Sendable 
     return NativeCompletions(
       open: list.open, rows: rows, total: total, selected: selected, start: start, end: end, rect: nativeRect(list.place),
       loading: list.loading)
+  }
+
+  /// One that is over says nothing but that.
+  private static func toNative(_ snippet: SnippetEvent?) -> NativeSnippet {
+    let start = Double(snippet?.range.start ?? 0)
+    let end = Double(snippet?.range.end ?? 0)
+    return NativeSnippet(
+      active: snippet != nil, start: start, end: end, hasPrevious: snippet?.hasPrevious ?? false,
+      last: snippet?.last ?? false)
   }
 
   /// Without a request the id is 0, which says that nobody waits for the last one any more.

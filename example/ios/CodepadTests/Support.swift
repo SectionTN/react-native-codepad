@@ -137,6 +137,40 @@ func spin(until condition: () -> Bool, timeout: TimeInterval = 2) {
   while !condition() && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
 }
 
+/// A finger or a mouse button that a test puts where it wants. UIKit makes no touches for others.
+final class Finger: UITouch {
+  var point = CGPoint.zero
+  var kind = UITouch.TouchType.direct
+
+  override var type: UITouch.TouchType { kind }
+
+  override func location(in view: UIView?) -> CGPoint { view?.convert(point, from: nil) ?? point }
+}
+
+final class Press: UIEvent {
+  var buttons: UIEvent.ButtonMask = []
+  override var buttonMask: UIEvent.ButtonMask { buttons }
+}
+
+extension ThemeColors {
+  /// The default one with the colors of the suggestion list.
+  static let withPopup: ThemeColors = {
+    func color(_ css: String) -> CGColor { ThemeColors.parse(css: css)! }
+    let base = ThemeColors.default
+    let popup = PopupColors(
+      background: color("#f6f6f6"), foreground: color("#1f2328"), selectedForeground: color("#1f2328"),
+      detail: color("#6a727a"), selectedDetail: color("#595f67"), border: color("#d8d8d9"),
+      selected: color("#c7daf0"), match: color("#8250df"), selectedMatch: color("#8250df"),
+      badges: [KindBadge(letter: "", color: "#6a727a", selectedColor: "#6a727a", fill: "#00000000")])
+    return ThemeColors(
+      background: base.background, foreground: base.foreground, gutterBackground: base.gutterBackground,
+      gutterForeground: base.gutterForeground, gutterActiveForeground: base.gutterActiveForeground,
+      activeLine: base.activeLine, selection: base.selection, cursor: base.cursor,
+      matchingBracket: base.matchingBracket, searchMatch: base.searchMatch, searchMatchActive: base.searchMatchActive,
+      tokens: [:], popup: popup)
+  }()
+}
+
 /// The number of rects in a path built with addRect: one move per rect.
 func rectCount(_ path: CGPath?) -> Int {
   var n = 0

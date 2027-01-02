@@ -33,6 +33,9 @@ struct CompletionLabels: Hashable, Sendable {
   var counts: [String] = []
   /// What it says for a kind, in the order of `CompletionKind`.
   var kinds: [String] = []
+  /// The chip on the keyboard while a snippet goes on, and `done` when the next move ends it.
+  var next = ""
+  var done = ""
 
   func kind(_ kind: CompletionKind) -> String {
     let index = Int(kind.rawValue)
@@ -224,9 +227,11 @@ struct CompletionBox: Hashable, Sendable {
 /// The suggestions for the word at the caret of one editor, kept in the core. Main thread only.
 final class Completions {
   private let document: Document
+  private let edits: Edits
 
-  init(_ document: Document) {
+  init(_ document: Document, _ edits: Edits) {
     self.document = document
+    self.edits = edits
   }
 
   func configure(_ config: CompletionConfig) {
@@ -269,7 +274,7 @@ final class Completions {
 
   /// `id` is a row's id, -1 for the highlighted row, or the first one without a highlight.
   func accept(_ id: Int = -1) -> Bool {
-    cp_completion_accept(document.handle, Int32(clamping: id)) != 0
+    edits.run { cp_completion_accept(document.handle, Int32(clamping: id)) } != 0
   }
 
   func rows(_ first: Int, _ count: Int) -> [CompletionRow] {

@@ -89,6 +89,27 @@ final class MarkedTextSessionTests: XCTestCase {
     XCTAssertFalse(core2.canUndo)
   }
 
+  // A typed letter beside one like it fits in two places. The copies of a placeholder need the one at the caret.
+  func testALetterBesideOneLikeItGoesBehindItWithoutASnippet() {
+    let (core, s) = session()
+    mark(s, "bal", caret: 2)
+    var starts: [Int] = []
+    core.onChange = { c, _ in starts.append(c.start) }
+    mark(s, "ball")
+    XCTAssertEqual(starts, [3])
+  }
+
+  func testABackspaceAfterAnEditOfTheAppIsAnUndoStepOfItsOwnWithoutASnippet() {
+    let (core, s) = session("xx ")
+    mark(s, "ll")
+    _ = s.onExternalChange(core.replace(0, 1, "Y"))
+    s.deleteBackward()
+    _ = s.onExternalChange(core.replace(0, 1, "Z"))
+    XCTAssertEqual(core.document.text(), "Zx l")
+    XCTAssertTrue(core.undo())
+    XCTAssertEqual(core.document.text(), "Yx l")
+  }
+
   func testExternalChangeEndsTheComposition() {
     let (core, s) = session("xx")
     mark(s, "ab")

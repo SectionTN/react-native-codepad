@@ -7,9 +7,11 @@ import Foundation
 /// The core's undo history for one editor. The keyboard sessions group their edits through it.
 final class UndoManager {
   private let document: Document
+  private let edits: Edits
 
-  init(_ document: Document) {
+  init(_ document: Document, _ edits: Edits) {
     self.document = document
+    self.edits = edits
   }
 
   var canUndo: Bool { cp_editor_history(document.handle) & 1 != 0 }
@@ -28,6 +30,6 @@ final class UndoManager {
 
   /// It can write the copies of a snippet's linked stops, so the listeners may run.
   func endGroup() {
-    cp_editor_end_group(document.handle)
+    edits.run { cp_editor_end_group(document.handle) }
   }
 }

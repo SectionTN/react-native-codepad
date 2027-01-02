@@ -8,8 +8,11 @@ final class GestureMachineTests: XCTestCase {
     var calls: [String] = []
     var selected: ClosedRange<Int>? = nil
     var caret = false
+    var presses: [String] = []
 
     var gap: ClosedRange<CGFloat>? = nil
+    func pressBegan() { presses.append("began") }
+    func pressEnded() { presses.append("ended") }
     func offsetAt(x: CGFloat, y: CGFloat) -> Int { Int(x) }
     func inGap(x: CGFloat, y: CGFloat) -> Bool { gap?.contains(y) ?? false }
     func insideSelection(_ offset: Int) -> Bool { selected?.contains(offset) ?? false }
@@ -152,5 +155,42 @@ final class GestureMachineTests: XCTestCase {
     XCTAssertEqual(Array(h.calls.suffix(2)), ["cancel", "loupe end"])
     tap(m, 100, 10, at: 1.0)
     XCTAssertEqual(h.calls.last, "caret 100")
+  }
+
+  func testAPressThatBeginsInTimeAndNearATakenTapRepeatsIt() {
+    let m = GestureMachine(host: RecordingHost(), config: config)
+    XCTAssertFalse(m.tapRepeats(x: 100, y: 10, time: 0))
+    m.tapTaken(x: 100, y: 10, time: 1)
+    XCTAssertTrue(m.tapRepeats(x: 130, y: 10, time: 1.2))
+    XCTAssertFalse(m.tapRepeats(x: 150, y: 10, time: 1.2), "another place")
+    XCTAssertFalse(m.tapRepeats(x: 100, y: 10, time: 1.4), "later")
+  }
+
+  func testAPressHasABeginningAndOneEnd() {
+    let ends: [(String, (GestureMachine) -> Void)] = [
+      ("a tap", { $0.up(x: 100, y: 10, time: 0.05) }),
+      ("a cancel", { $0.cancel() }),
+      ("a scroll", { m in
+        m.move(x: 200, y: 10, time: 0.05)
+        m.up(x: 200, y: 10, time: 0.1)
+      }),
+      ("a long press", { m in
+        m.longPress()
+        m.up(x: 100, y: 10, time: 1)
+      }),
+    ]
+    for (how, end) in ends {
+      let h = RecordingHost()
+      let m = GestureMachine(host: h, config: config)
+      XCTAssertFalse(m.pressed)
+      m.down(x: 100, y: 10, time: 0)
+      XCTAssertTrue(m.pressed, how)
+      XCTAssertEqual(h.presses, ["began"], how)
+      end(m)
+      XCTAssertFalse(m.pressed, how)
+      // The recognizer resets the machine after each touch.
+      m.cancel()
+      XCTAssertEqual(h.presses, ["began", "ended"], how)
+    }
   }
 }
