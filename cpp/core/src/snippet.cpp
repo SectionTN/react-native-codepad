@@ -612,17 +612,18 @@ void Snippets::wrote(const Change &change) {
       }
     }
   }
-  if (leaving_ == nullptr) return;
-  for (int32_t *offset : {&leaving_->anchor, &leaving_->head}) {
-    if (*offset >= edit.end || *offset > edit.start) *offset = edit.behind(*offset);
+  for (Selection *next : leaving_) {
+    for (int32_t *offset : {&next->anchor, &next->head}) {
+      if (*offset >= edit.end || *offset > edit.start) *offset = edit.behind(*offset);
+    }
   }
 }
 
 Selection Snippets::leave(Selection next) {
   if (!active() || holds(top().stops[top().current], next)) return next;
-  leaving_ = &next;
+  leaving_.push_back(&next);
   write_copies(true);
-  leaving_ = nullptr;
+  leaving_.pop_back();
   return next;
 }
 
