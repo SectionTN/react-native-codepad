@@ -80,6 +80,23 @@
     { "name": "the tabs or spaces of its own line win over those around", "text": "\ta\n  b", "ops": [
       {"op": "setSelection", "anchor": 5, "head": 5},
       {"op": "snippet", "text": "x {\n\t$1\n}", "expect": {"text": "\ta\n  x {\n      \n  }"}}] },
+    { "name": "an item that takes more than the typed word is not typed in full", "text": "()", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "setSelection", "anchor": 0, "head": 0},
+      {"op": "typed", "text": "foo"},
+      {"op": "answer", "items": [{"label": "foo", "insert": "foo$0", "snippet": true, "range": [0, 5]}], "expect": {"list": ["foo"]}},
+      {"op": "accept", "expect": {"text": "foo", "selection": {"anchor": 3, "head": 3}}}] },
+    { "name": "a plain item that takes more than the typed word is not typed in full", "text": "()", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "setSelection", "anchor": 0, "head": 0},
+      {"op": "typed", "text": "foo"},
+      {"op": "answer", "items": [{"label": "foo", "range": [0, 5]}], "expect": {"list": ["foo"]}},
+      {"op": "accept", "expect": {"text": "foo"}}] },
+    { "name": "an item that is there already opens no list", "text": "()", "ops": [
+      {"op": "completions", "provider": true},
+      {"op": "setSelection", "anchor": 0, "head": 0},
+      {"op": "typed", "text": "foo"},
+      {"op": "answer", "items": [{"label": "foo", "insert": "foo$0", "snippet": true}], "expect": {"list": null}}] },
     { "name": "a tab inside a line stays", "text": "", "ops": [
       {"op": "snippet", "text": "a\t$1", "expect": {"text": "a\t"}}] },
     { "name": "linked stops of two lines stay equal", "text": "  ", "ops": [
