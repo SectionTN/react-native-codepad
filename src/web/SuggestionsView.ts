@@ -352,7 +352,9 @@ export class SuggestionsView {
     }
     const left = Math.max(area.left, safe.left);
     const right = Math.min(area.right, document.documentElement.clientWidth - safe.right);
-    return this.popup?.show(frame, word, { ...area, left, right }, name) ?? false;
+    // The chip of a snippet stays free.
+    const bottom = area.bottom - (this.chip('popup') ? STRIP_HEIGHT : 0);
+    return this.popup?.show(frame, word, { ...area, left, right, bottom }, name) ?? false;
   }
 
   // Another list opened in the core.

@@ -4058,6 +4058,25 @@ for (const engine of [chromium, webkit]) {
           await page.close();
         });
 
+        test('a popup with more rows than fit leaves it free', async () => {
+          const items = [loop, ...words(8).map(({ label }) => ({ label: `in${label}` }))];
+          for (const lines of [8, 9, 10, 12]) {
+            const { page } = await tapped({
+              items,
+              text: '\n'.repeat(lines),
+              completions: { display: 'popup' },
+            });
+            await tapKeys(page, 'in');
+            const list = await opened(page);
+            const { box, chip } = await barOf(page);
+            assert.ok(list.box.bottom <= box.top, `${lines} ${list.box.bottom} ${box.top}`);
+            await page.touchscreen.tap(...middle(chip));
+            await settled(page);
+            assert.equal((await barOf(page))?.text, 'Done', String(lines));
+            await page.close();
+          }
+        });
+
         test('with popup it slides in, and stays under a list that opens', async () => {
           const items = [loop, { label: 'index' }, { label: 'infinite' }];
           const { page } = await tapped({
