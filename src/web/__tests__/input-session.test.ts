@@ -266,6 +266,17 @@ describe('in a linked placeholder behind one with the same number', () => {
     expect(s.input(typed('bcd'), ta('f(aa, aabcd);', 11))).toEqual(ta('f(aabcd, aabcd);', 14));
   });
 
+  run('a correction of the word around the caret puts the caret behind it', async () => {
+    const { core, s } = await accepted(`f(\${1:abcd}, $1);`);
+    core.setSelection(10, 10);
+    s.sync();
+    s.beforeInput(ta('f(abcd, abcd);', 10));
+    const fix = { inputType: 'insertReplacementText', data: 'wxyz', isComposing: false };
+    s.input(fix, ta('f(abcd, wxyz);', 12));
+    expect(core.text()).toBe('f(wxyz, wxyz);');
+    expect(core.selection).toEqual({ anchor: 12, head: 12 });
+  });
+
   run('a word put in over the selected one does too', async () => {
     const { core, s } = await inCopy();
     core.setSelection(6, 8);

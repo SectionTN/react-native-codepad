@@ -131,7 +131,7 @@ export class WebInputSession {
       if (grown) this.select(caret, caret);
       else if (!coreCaret) {
         // One edit is one revision, so more of them are the copies of a linked placeholder, and one in front moves the caret.
-        const alone = selEnd >= end ? selEnd + caret - end : Math.min(selEnd, caret);
+        const alone = selEnd >= end ? selEnd + caret - end : selEnd > start ? caret : selEnd;
         const now = this.core.selection;
         const by = this.core.revision - revision > 1 ? Math.max(now.anchor, now.head) - alone : 0;
         this.select(ws + ta.start + by, ws + ta.end + by);
