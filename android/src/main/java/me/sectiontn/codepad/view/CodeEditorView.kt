@@ -1722,8 +1722,12 @@ class CodeEditorView(context: Context) : View(context) {
     }
     // In page mode a resize leaves the page alone unless it gives a short reveal its room or moved the text.
     if (oldh != 0 && isFocused && (!watchingPage || pageStillShort() || moved)) revealPending = true
-    // React Native lays a view out alone, and no layout of the window follows.
-    if (stripRoom > 0) updateKeyboardInset()
+  }
+
+  // React Native lays a view out alone, and no layout of the window follows.
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    super.onLayout(changed, left, top, right, bottom)
+    if (changed) updateKeyboardInset()
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {

@@ -64,6 +64,19 @@ final class KeyboardInsetTests: XCTestCase {
     XCTAssertEqual(editor.keyboardInset, 0)
   }
 
+  // A bar under the editor opens or closes while the keyboard stays.
+  func testTheInsetFollowsAResizeOfTheEditor() {
+    let editor = launch(height: 300)
+    editor.setAvoidKeyboard(true)
+    editor.applyKeyboardTop(editor.convert(editor.bounds, to: nil).maxY - 200)
+    XCTAssertEqual(editor.keyboardInset, 200)
+    for (height, inset) in [(250, 150), (300, 200), (80, 0), (300, 200)] as [(CGFloat, CGFloat)] {
+      editor.frame.size.height = height
+      editor.layoutIfNeeded()
+      XCTAssertEqual(editor.keyboardInset, inset, "\(height) high")
+    }
+  }
+
   // UIKit lays the guide out after the keyboard's animation block, so only the notification's duration and curve can
   // give the frames in between.
   func testTheInsetFollowsTheKeyboardWhileItAnimates() {
