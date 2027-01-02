@@ -56,4 +56,8 @@ int32_t shallower_side(const Document &doc, int32_t line, int32_t tab_size);
 // lines around it use, whatever insert_spaces says. With tree, lines inside strings and comments do not count.
 std::u16string whitespace(const TSTree *tree, const Document &doc, int32_t line, int32_t columns, const Settings &settings);
 
+// One more level at line, which starts with own: a tab, or the spaces Enter adds there. Without a tree the lines around tell.
+std::u16string unit(const cp_language *language, const TSTree *tree, const Document &doc, int32_t line, std::u16string_view own,
+                    const Settings &settings, Limit *limit = nullptr);
+
 }  // namespace codepad::indent

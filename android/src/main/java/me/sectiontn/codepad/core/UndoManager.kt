@@ -12,5 +12,6 @@ class UndoManager internal constructor(private val core: EditorCore) {
   /** Opens a group at the current selection. Groups nest. */
   fun beginGroup() = CoreNative.editorBeginGroup(core.handle())
 
-  fun endGroup() = CoreNative.editorEndGroup(core.handle())
+  /** It can write the copies of a snippet's linked stops, so the listeners may run. */
+  fun endGroup() = core.endGroup()
 }

@@ -2,6 +2,7 @@ import type { Decoration } from '../../types';
 import type { Span } from '../input/units';
 import { Completions } from './Completions';
 import { type CoreModule, clampInt, type Heap, heapOf, withCString } from './module';
+import { Snippets } from './Snippets';
 
 export type Selection = { anchor: number; head: number };
 export type Position = { line: number; column: number };
@@ -68,6 +69,7 @@ export class EditorCore {
   readonly index: number;
   readonly handle: number;
   readonly completions: Completions;
+  readonly snippets: Snippets;
   private readonly heap: Heap;
   private payloads: Decoration[] = [];
   private cachedVersion = -1;
@@ -89,6 +91,7 @@ export class EditorCore {
     this.index = m._cpw_open(this.heap.units(text), text.length, BigInt(budgetMicros));
     this.handle = m._cpw_editor(this.index);
     this.completions = new Completions(this);
+    this.snippets = new Snippets(this);
     this.pushSettings();
   }
 
@@ -332,7 +335,8 @@ export class EditorCore {
     this.m._cp_editor_set_selection(this.handle, clampInt(anchor), clampInt(head));
   }
 
-  // Edits between beginGroup and endGroup undo as one step, as a keyboard's composed word does.
+  // Edits between beginGroup and endGroup undo as one step, as a keyboard's composed word does. The end can write the
+  // copies of a snippet's linked stops, so the changes have to be taken after it too.
   beginGroup(): void {
     this.m._cp_editor_begin_group(this.handle);
   }

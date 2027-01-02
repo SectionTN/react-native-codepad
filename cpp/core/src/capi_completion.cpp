@@ -62,6 +62,7 @@ std::unique_ptr<Answer> read_answer(const int32_t *ints, size_t count, std::u16s
     Item item;
     item.index = index;
     item.kind = static_cast<uint8_t>(in[5] < 0 || in[5] > CP_COMPLETION_TEXT ? CP_COMPLETION_TEXT : in[5]);
+    item.snippet = in[6] != 0;
     item.start = in[7];
     item.end = in[8];
     item.first_extra = static_cast<uint32_t>(answer->extras.size());

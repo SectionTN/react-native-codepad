@@ -718,6 +718,30 @@ FN(completionFitBox)(JNIEnv *e, jclass, jdoubleArray space, jint rows, jint side
   if (!e->ExceptionCheck()) e->SetIntArrayRegion(counts, 0, 2, numbers);
 }
 
+// The stops of an accepted suggestion. Main thread only. Their state crosses as the 6 ints of cp_snippet.
+static_assert(sizeof(cp_snippet) == 6 * sizeof(int32_t), "cp_snippet is 6 packed ints");
+
+FN(snippetState)(JNIEnv *e, jclass, jlong editor, jintArray out) -> void {
+  cp_snippet state{};
+  cp_snippet_state(ed(editor), &state);
+  e->SetIntArrayRegion(out, 0, 6, reinterpret_cast<const jint *>(&state));
+}
+
+FN(snippetMove)(JNIEnv *, jclass, jlong editor, jboolean forward) -> jboolean {
+  return cp_snippet_move(ed(editor), forward ? 1 : 0) != 0;
+}
+
+FN(snippetEnd)(JNIEnv *, jclass, jlong editor) -> void { cp_snippet_end(ed(editor)); }
+
+FN(snippetRanges)(JNIEnv *e, jclass, jlong editor) -> jintArray {
+  std::vector<int32_t> ints(cp_snippet_ranges(ed(editor), nullptr, 0));
+  auto count = static_cast<jsize>(ints.size());
+  cp_snippet_ranges(ed(editor), ints.data(), static_cast<uint32_t>(ints.size()));
+  jintArray out = e->NewIntArray(count);
+  if (out != nullptr) e->SetIntArrayRegion(out, 0, count, reinterpret_cast<const jint *>(ints.data()));
+  return out;
+}
+
 // The layout. Main thread only. Geometry crosses as the 17 ints of cp_geometry, in its field order.
 static_assert(sizeof(cp_geometry) == 17 * sizeof(int32_t), "cp_geometry is 17 packed ints");
 static_assert(sizeof(cp_layout_config) == 10 * sizeof(int32_t), "cp_layout_config is 10 packed ints");

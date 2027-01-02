@@ -55,6 +55,52 @@ class EditorCoreCallbackTest {
     core.close()
   }
 
+  // The caret leaves the stop, its waiting copies go in, and the listener of the first one moves the caret too.
+  @Test
+  fun aMoveInTheMiddleOfAMoveLeavesTheOuterOneItsPlace() {
+    val core = EditorCore(" tail")
+    core.completions.configure(CompletionConfig(enabled = true, builtIn = false, provider = true))
+    val request = core.completions.show(0L, 0).request
+    val text = "\${1:x} \$1 \$1"
+    core.completions.answer(request, intArrayOf(1, text.length, -1, 0, -1, 0, 1, -1, -1, 0), "x$text", incomplete = false)
+    core.completions.accept()
+    core.setSelection(5, 5)
+    core.undo.beginGroup()
+    core.inputReplace(5, 5, "jk")
+    assertEquals("x x xjk tail", core.document.text())
+    var moves = 0
+    core.onChange = { _, _ -> if (moves++ == 0) core.setSelection(0, 0) }
+    core.setSelection(core.document.length, core.document.length)
+    assertEquals("xjk xjk xjk tail", core.document.text())
+    assertEquals(core.document.length, core.selection.head)
+    core.undo.endGroup()
+    core.close()
+  }
+
+  // The copies of a linked stop in front of the caret are written when the keyboard's group ends.
+  @Test
+  fun aThrowingChangeListenerSurfacesFromTheEndOfAGroup() {
+    val core = EditorCore()
+    core.completions.configure(CompletionConfig(enabled = true, provider = true))
+    val request = core.completions.show(0L, 0).request
+    // A label of 1 unit, an insert of 9 and an empty filter, read as a snippet.
+    core.completions.answer(request, intArrayOf(1, 9, -1, 0, -1, 0, 1, -1, -1, 0), "x\${1:i} \$1", incomplete = false)
+    core.completions.accept()
+    core.setSelection(3, 3)
+    core.undo.beginGroup()
+    core.inputReplace(3, 3, "j")
+    assertEquals("i ij", core.document.text())
+    core.onChange = { _, _ -> throw IllegalStateException("change") }
+    val thrown = assertThrows(IllegalStateException::class.java) { core.undo.endGroup() }
+    assertEquals("change", thrown.message)
+    assertEquals("ij ij", core.document.text())
+    val changes = ArrayList<Change>()
+    core.onChange = { change, _ -> changes.add(change) }
+    core.typeText("k")
+    assertEquals(2, changes.size)
+    core.close()
+  }
+
   // "x\nco" with a suggestion that puts console over co and A over the x, and what the listener does to the first change.
   private fun accept(listen: (EditorCore) -> Unit): EditorCore {
     val core = EditorCore("x\nc")

@@ -9,6 +9,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 
 class VectorRunner(private val case: JSONObject) {
@@ -33,6 +34,7 @@ class VectorRunner(private val case: JSONObject) {
   // The id of the row the press op put a finger on, and the version of the list before the op.
   private var pressedId = -1
   private var versionBefore = 0
+  private var snippetBefore = 0
   // The next popup op starts from its side and width, as a view does while its list is open.
   private var box: CompletionBox? = null
 
@@ -94,6 +96,7 @@ class VectorRunner(private val case: JSONObject) {
         asked = null
         keyResult = null
         versionBefore = completionState?.version ?: 0
+        snippetBefore = core.snippets.state.version
         apply(op)
         op.optJSONObject("expect")?.let { check(it, "after op ${i + 1} (${op.getString("op")})") }
       }
@@ -103,13 +106,16 @@ class VectorRunner(private val case: JSONObject) {
 
   private fun apply(op: JSONObject) {
     when (val name = op.getString("op")) {
-      "replace" -> core.replace(op.getInt("start"), op.getInt("end"), op.getString("text"))
+      "replace" -> {
+        val origin = ChangeOrigin.valueOf(op.optString("origin", "api").replaceFirstChar(Char::uppercase))
+        core.replace(op.getInt("start"), op.getInt("end"), op.getString("text"), origin)
+      }
       "setSelection" -> core.setSelection(op.getInt("anchor"), op.getInt("head"))
       "selectAll" -> core.selectAll()
       "move" -> core.move(unitOf(op.getString("unit")), op.getInt("dir") > 0, op.optBoolean("extend", false))
       "selectWord" -> core.selectWordAt(op.getInt("offset"))
       "type" -> core.typeText(op.getString("text"))
-      "insertText" -> core.insertText(op.getString("text"))
+      "insertText" -> core.insertText(repeated(op))
       "setText" -> core.setText(op.getString("text"), op.optBoolean("keepHistory", false))
       "backspace" -> core.backspace()
       "delete" -> core.delete()
@@ -137,7 +143,7 @@ class VectorRunner(private val case: JSONObject) {
       "findNext" -> lastResult = core.findNext()
       "findPrevious" -> lastResult = core.findPrevious()
       "replaceCurrent" -> lastResult = core.replaceCurrent(op.getString("text"))
-      "replaceAll" -> lastResult = core.replaceAll(op.getString("text"))
+      "replaceAll" -> lastResult = core.replaceAll(repeated(op))
       "clearSearch" -> core.clearSearch()
       "config" -> core.settings = core.settings.copy(
         tabSize = op.optInt("tabSize", core.settings.tabSize),
@@ -247,9 +253,26 @@ class VectorRunner(private val case: JSONObject) {
         lastResult = core.completions.answer(id, items, text, op.optBoolean("incomplete", false))
         syncCompletions()
       }
+      // Opens the list by hand and takes the one row of the answer.
+      "snippet" -> {
+        core.completions.configure(CompletionConfig(enabled = true, builtIn = false, provider = true))
+        took(core.completions.show(engine.snapshot, completionFlags))
+        val item = JSONObject().put("label", "x").put("insert", op.getString("text")).put("snippet", true)
+        val (items, text) = packAnswer(JSONArray().put(item.put("filter", asked?.word)))
+        val answered = core.completions.answer(askedIds.lastOrNull() ?: 0, items, text, false)
+        assertTrue("nobody waits for the snippet", answered)
+        lastResult = core.completions.accept()
+        syncCompletions(CompletionFlags.TYPED)
+      }
+      "next" -> lastResult = core.snippets.move(true)
+      "previous" -> lastResult = core.snippets.move(false)
+      "endSnippet" -> core.snippets.end()
       else -> fail("op not implemented: $name")
     }
   }
+
+  // The op's text, times over for one too long to write out.
+  private fun repeated(op: JSONObject): String = op.getString("text").repeat(op.optInt("times", 1))
 
   // The on-screen keyboard and the strip stay as the last sync op set them.
   private fun keepCompletionFlags(op: JSONObject) {
@@ -321,7 +344,8 @@ class VectorRunner(private val case: JSONObject) {
       for (key in listOf("label", "insert", "detail", "filter", "sort")) items.add(add(o.opt(key)))
       val range = o.optJSONArray("range")
       val extra = o.optJSONArray("extra") ?: JSONArray()
-      items.addAll(listOf(o.optInt("kind", CompletionKind.Text.ordinal), 0, range?.getInt(0) ?: -1, range?.getInt(1) ?: -1, extra.length()))
+      items.addAll(listOf(o.optInt("kind", CompletionKind.Text.ordinal), if (o.optBoolean("snippet", false)) 1 else 0))
+      items.addAll(listOf(range?.getInt(0) ?: -1, range?.getInt(1) ?: -1, extra.length()))
       for (j in 0 until extra.length()) {
         val e = extra.getJSONArray(j)
         items.addAll(listOf(e.getInt(0), e.getInt(1), add(e.getString(2))))
@@ -426,8 +450,29 @@ class VectorRunner(private val case: JSONObject) {
       if (expect.getBoolean("error")) assertEquals("error expected $where", true, lastError != null)
       else assertNull("no error expected $where", lastError)
     }
+    checkSnippet(expect, where)
     checkLayout(expect, where)
     checkCompletions(expect, where)
+  }
+
+  // stop is the current one or null, stops the ranges and flags of all: c for current, = for its copies, 0 for the last.
+  private fun checkSnippet(expect: JSONObject, where: String) {
+    val state = core.snippets.state
+    fun list(key: String) = expect.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.get(it) } }
+    if (expect.has("stop")) {
+      assertEquals("stop $where", list("stop"), if (state.active) listOf(state.range.start, state.range.end) else null)
+    }
+    if (expect.has("hasPrevious")) assertEquals("hasPrevious $where", expect.getBoolean("hasPrevious"), state.hasPrevious)
+    if (expect.has("nextIsLast")) assertEquals("nextIsLast $where", expect.getBoolean("nextIsLast"), state.nextIsLast)
+    if (expect.has("stops")) {
+      val stops = core.snippets.stops.map { s ->
+        "${s.range.start} ${s.range.end}" + (if (s.current) " c" else "") + (if (s.copy) " =" else "") + (if (s.last) " 0" else "")
+      }
+      assertEquals("stops $where", list("stops"), stops)
+    }
+    if (expect.has("snippetMoved")) {
+      assertEquals("snippetMoved $where", expect.getBoolean("snippetMoved"), state.version != snippetBefore)
+    }
   }
 
   private fun checkCompletions(expect: JSONObject, where: String) {

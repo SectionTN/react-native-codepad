@@ -982,18 +982,19 @@ struct Engine : std::enable_shared_from_this<Engine> {
     return true;
   }
 
-  // Main thread. Where word of doc stands in the text of an older revision. The ends of an edit it holds stand for what
-  // the edit put in, so all it replaced is part of the word. None when an edit between the two is not kept any more.
-  std::optional<OffsetRange> range_at(const Document &doc, int32_t revision, OffsetRange word) {
+  // Main thread. Takes ranges of doc back to the text of an older revision. The ends of an edit in one stand for what
+  // the edit put in, so all it replaced is part of it. False when an edit between the two is not kept any more.
+  bool take_back(const Document &doc, int32_t revision, std::vector<OffsetRange> &ranges) {
     std::lock_guard lock(main_mutex);
     int32_t at = doc.revision();
     for (auto l = main_log.rbegin(); l != main_log.rend() && at != revision && l->revision == at; ++l, at--) {
       int32_t back = l->old_end - l->new_end;
-      word.start = word.start >= l->new_end ? word.start + back : std::min(word.start, l->start);
-      word.end = word.end >= l->new_end ? word.end + back : word.end > l->start ? l->old_end : word.end;
+      for (OffsetRange &r : ranges) {
+        r.start = r.start >= l->new_end ? r.start + back : std::min(r.start, l->start);
+        r.end = r.end >= l->new_end ? r.end + back : r.end > l->start ? l->old_end : r.end;
+      }
     }
-    if (at != revision) return std::nullopt;
-    return word;
+    return at == revision;
   }
 
   // A parse of text, a copy of the document edited once at p since tree. Null over the cap.
@@ -1217,10 +1218,10 @@ void engine_read_words(Engine &engine, bool names) {
   });
 }
 
-Names::Matches engine_names(Engine &engine, const Document &doc, OffsetRange word, std::u16string_view typed,
-                            bool behind_sign) {
-  return engine.names.matching(typed, behind_sign, engine.epoch.load(),
-                               [&](int32_t revision) { return engine.range_at(doc, revision, word); });
+Names::Matches engine_names(Engine &engine, const Document &doc, std::vector<OffsetRange> ranges,
+                            std::u16string_view typed, bool behind_sign) {
+  auto back = [&](int32_t revision, std::vector<OffsetRange> &all) { return engine.take_back(doc, revision, all); };
+  return engine.names.matching(typed, behind_sign, engine.epoch.load(), std::move(ranges), back);
 }
 
 bool engine_has_name(Engine &engine, std::u16string_view label) { return engine.names.has(label); }
