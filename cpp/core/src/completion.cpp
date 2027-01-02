@@ -274,11 +274,10 @@ bool Completion::accept(int32_t id) {
     return false;
   }
   const Document &doc = editor_.doc;
-  Range main{word->start, word->end()};
+  Range main = replaced(*item, *word);
   // Apart and in order, with the item's own text last among those at one offset.
   std::vector<TextEdit> edits;
-  if (answered_.revision == doc.revision() || editor_.decorations.knows(answered_.revision)) {
-    main = target(*item, *word);
+  if (knows_answer()) {
     for (uint32_t i = 0; i < item->extra_count; i++) {
       const Extra &extra = answer_->extras[item->first_extra + i];
       if (extra.start < 0 || extra.end < extra.start) continue;
@@ -846,9 +845,11 @@ std::u16string_view Completion::insert_of(const Item &item, const Word &word) co
 }
 
 bool Completion::typed_in_full(const Item &item) const {
-  if (!item.snippet) return insert_of(item, word_) == word_.text;
+  Range now = replaced(item, word_);
+  std::u16string there = editor_.doc.text(static_cast<uint32_t>(now.start), static_cast<uint32_t>(now.end));
+  if (!item.snippet) return insert_of(item, word_) == there;
   snippet::Read read = snippet::read(item.insert, u"", u"\t");
-  return read.plain() && read.text == word_.text;
+  return read.plain() && read.text == there;
 }
 
 bool Completion::is_typed_word(const Item &item) const { return item.extra_count == 0 && typed_in_full(item); }
@@ -875,6 +876,14 @@ Completion::Asked Completion::asked_now(const Word &word) const {
 
 std::optional<Completion::Range> Completion::moved(Range range) const {
   return editor_.decorations.moved(range, answered_.revision);
+}
+
+bool Completion::knows_answer() const {
+  return answered_.revision == editor_.doc.revision() || editor_.decorations.knows(answered_.revision);
+}
+
+Completion::Range Completion::replaced(const Item &item, const Word &word) const {
+  return knows_answer() ? target(item, word) : Range{word.start, word.end()};
 }
 
 Completion::Range Completion::target(const Item &item, const Word &word) const {

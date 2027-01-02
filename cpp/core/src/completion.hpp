@@ -207,6 +207,10 @@ class Completion {
   Asked asked_now(const Word &word) const;
   // A range outside the word after the edits since the request, or none when one of them changed its text.
   std::optional<Range> moved(Range range) const;
+  // Whether offsets of the last answer can be found in the text.
+  bool knows_answer() const;
+  // What accepting item replaces, the word when its own range is lost.
+  Range replaced(const completion::Item &item, const Word &word) const;
   // What accepting item replaces now that the word is this.
   Range target(const completion::Item &item, const Word &word) const;
   const cp_completion_state &publish();
